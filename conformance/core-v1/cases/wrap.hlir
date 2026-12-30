@@ -1,0 +1,8 @@
+(module core_wrap (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 4) (output 2) (depth 4)
+ (fn main (params) (locals (value u64)) (returns u64)
+  (block
+   (assign value (add (u64 18446744073709551615) (u64 2)))
+   (put output byte (u64 0) (cast u8 value))
+   (put output byte (u64 1) (cast u8 (len input)))
+   (return (u64 2)))))

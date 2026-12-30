@@ -1,0 +1,4 @@
+# The mean of two bytes, rounded down, without leaving u8 on the way.
+function average_u8(a: u8, b: u8) -> u8:
+    effects none
+    return quotient(a, 2) + quotient(b, 2) + quotient(remainder(a, 2) + remainder(b, 2), 2)

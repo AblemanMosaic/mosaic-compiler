@@ -1,0 +1,17 @@
+# The sieve of Eratosthenes in an array: how many primes are below n (n at most 1000).
+# An index outside the array halts with 4, as in Tessera.
+function count_primes(n: u32) -> u32:
+    require n <= 1000
+    effects none
+    var composite: u32[1000] = 0
+    var count: u32 = 0
+    var i: u32 = 0
+    var j: u32 = 0
+    for i from 2 to n limit 1000:
+        if composite[i] == 0:
+            count = count + 1
+            j = i * i
+            while j < n limit 500:
+                composite[j] = 1
+                j = j + i
+    return count

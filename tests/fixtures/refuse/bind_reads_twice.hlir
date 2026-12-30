@@ -1,0 +1,4 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ (arena a 4 (record (v u64)))
+ (bind s (class sink) (params) (reads a) (reads a))
+ (fn main (params) (locals) (returns u64) (block (return (u64 0)))))

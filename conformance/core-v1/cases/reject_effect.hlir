@@ -1,0 +1,4 @@
+(module core_effect (profile sh2) (entry main)
+ (fuel 100) (effects platform) (input 1) (output 1) (depth 4)
+ (fn main (params) (locals) (returns u64)
+  (block (return (u64 0)))))

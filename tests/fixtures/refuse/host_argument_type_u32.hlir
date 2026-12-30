@@ -1,0 +1,4 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ ; no widening: a u32 (or u8, or bool) is cast to u64 by the module
+ (bind s (class sink) (params (a u64)))
+ (fn main (params) (locals) (returns u64) (block (host s (u32 1)) (return (u64 0)))))

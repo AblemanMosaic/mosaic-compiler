@@ -1,0 +1,17 @@
+; A sparse, reordered system declaration saves to the first process argument.
+(module system_sparse (profile sh2) (entry main) (fuel 10000) (effects system) (input 1) (output 1)
+ (data contents (bytes "sparse save\n"))
+ (arena incoming 1 (bytes))
+ (arena receipt 16 (bytes))
+ (arena filepath 512 (bytes))
+ (bind console_read (class source) (params) (returns u64) (writes incoming))
+ (bind console_write (class source) (params) (returns u64) (reads receipt))
+ (bind file_write (class source) (params) (returns u64) (reads filepath contents))
+ (bind arg_read (class source) (params (index u64)) (returns u64) (writes filepath))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (host arg_read (u64 0)))
+   (require (lt (u64 0) n) 12)
+   (assign n (host file_write))
+   (require (eq n (u64 12)) 13)
+   (return (u64 0)))))

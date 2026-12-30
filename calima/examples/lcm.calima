@@ -1,0 +1,15 @@
+# Least common multiple through gcd. lcm(0, 0) divides by gcd(0, 0) = 0: halt 6.
+function gcd(a: u64, b: u64) -> u64:
+    effects none
+    var x: u64 = a
+    var y: u64 = b
+    var t: u64 = 0
+    while y != 0 limit 100:
+        t = remainder(x, y)
+        x = y
+        y = t
+    return x
+
+function lcm(a: u64, b: u64) -> u64:
+    effects none
+    return quotient(a, gcd(a, b)) * b

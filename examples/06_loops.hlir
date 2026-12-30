@@ -1,0 +1,20 @@
+; 06 loops: every loop has a limit, written as a plain number.
+; Teaches: (while LIMIT CONDITION (block ...)) may run its body LIMIT times; if the condition is
+; still true after that the module halts 9. The limit is a literal, never an expression or a
+; define. An inner loop counts from zero again each time it is entered.
+; Counts the input bytes before the first zero byte (at most 8), then writes a triangle of that
+; many rows: row r is r+1 bytes of value r.
+(module loops (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 16) (output 64)
+ (fn main (params) (locals (n u64) (r u64) (c u64) (at u64)) (returns u64)
+  (block
+   (while 8 (andthen (lt n (len input)) (not (eq (get input byte n) (u8 0)))) (block
+    (assign n (add n (u64 1)))))
+   (while 8 (lt r n) (block
+    (assign c (u64 0))
+    (while 8 (not (lt r c)) (block
+     (put output byte at (cast u8 r))
+     (assign at (add at (u64 1)))
+     (assign c (add c (u64 1)))))
+    (assign r (add r (u64 1)))))
+   (return at))))

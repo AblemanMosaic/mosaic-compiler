@@ -1,0 +1,46 @@
+; 20 a bound on how deep calls may go: (depth N) (r009).
+; Teaches: the optional header form (depth N) stands directly after (output N). With it at most
+; N calls made with (call F ...) may be active at once; the entry function is not counted. A
+; call that would be one more halts 32, on every target: the program stops with a stated code
+; where, without the form, a WebAssembly engine would run out of its own stack. The count goes
+; down again when a call returns, so calls one after another do not add up, and the test costs
+; no fuel.
+; The program reads groups of brackets, such as (()())(), with a function that calls itself for
+; every group inside a group. A group nested k deep has k calls of group active and, when it
+; looks at the next byte, one call of next_is on top of them: k + 1. Every call counts, a small
+; helper's too. So (depth 5) allows brackets nested 4 deep.
+; Output: one byte, the deepest nesting met, then one byte, the number of groups at the top.
+; Halts: 32 for a fifth level; 12 for a group that is not closed; 13 for anything else at the
+; top, such as a stray ).
+(module brackets (profile sh2) (entry main)
+ (fuel 2000) (effects bounded_stream) (input 64) (output 2)
+ (depth 5)
+ (define open (u8 40))
+ (define close (u8 41))
+ (define not_closed (u64 12))
+ (define stray (u64 13))
+ (arena at 1 (record (i u64)))
+ (fn next_is (params (c u8)) (locals (i u64)) (returns bool)
+  (block
+   (assign i (get at i (u64 0)))
+   (return (andthen (lt i (len input)) (eq (get input byte i) c)))))
+ (fn group (params) (locals (deepest u64) (inside u64)) (returns u64)
+  (block
+   (put at i (u64 0) (add (get at i (u64 0)) (u64 1)))
+   (while 64 (call next_is open) (block
+    (assign inside (call group))
+    (if (lt deepest inside) (block (assign deepest inside)) (block))))
+   (require (call next_is close) not_closed)
+   (put at i (u64 0) (add (get at i (u64 0)) (u64 1)))
+   (return (add deepest (u64 1)))))
+ (fn main (params) (locals (deepest u64) (inside u64) (groups u64)) (returns u64)
+  (block
+   (put at i (u64 0) (u64 0))
+   (while 64 (call next_is open) (block
+    (assign inside (call group))
+    (if (lt deepest inside) (block (assign deepest inside)) (block))
+    (assign groups (add groups (u64 1)))))
+   (require (eq (get at i (u64 0)) (len input)) stray)
+   (put output byte (u64 0) (cast u8 deepest))
+   (put output byte (u64 1) (cast u8 groups))
+   (return (u64 2)))))

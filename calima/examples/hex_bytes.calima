@@ -1,0 +1,13 @@
+# Encode each input byte as two lowercase hexadecimal output bytes.
+# The lookup table is initialized in source order on every function call.
+function hex_bytes() -> u64:
+    effects input 4096 output 8192
+    var digits: u64[16] = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]
+    var i: u64 = 0
+    var b: u64 = 0
+    while i < length(input) limit 4096:
+        b = input[i]
+        output[i * 2] = digits[quotient(b, 16)]
+        output[i * 2 + 1] = digits[remainder(b, 16)]
+        i = i + 1
+    return i * 2

@@ -1,0 +1,59 @@
+(module platform_demo (profile sh2) (entry main)
+ (fuel 20000) (effects platform) (input 64) (output 64)
+ ; The platform test module of the r004 qualification (tests/run.mjs): three sinks and three
+ ; sources, driven by a scripted platform, recorded and replayed.
+ ;
+ ; Input: word 0 = the frame number.
+ ; Each run: read the clock, poll events (16 bytes an event: kind u64, value f64), fold them
+ ; into a checksum and into vertices, upload and draw when there were events, every fifth
+ ; frame ask the store, and draw the label.  The arenas keep the totals from run to run.
+ ; Output, 6 words: clock bits, bytes polled, events in total, checksum, store count, frame.
+ (data pd_label (bytes "frame \xc3\xa9\0"))
+ (arena pd_events 8 (record (kind u64) (value f64)))
+ (arena pd_verts 8 (record (x f64) (y f64)))
+ (arena pd_state 2 (record (v u64)))
+ (arena pd_saved 4 (record (v u64)))
+ (bind gfx_upload (class sink) (params (slot u64) (count u64)) (reads pd_verts))
+ (bind gfx_draw (class sink) (params (first u64) (count u64) (scale f64)))
+ (bind text_draw (class sink) (params (x f64) (y f64) (n u64)) (reads pd_label))
+ (bind clock_ms (class source) (params) (returns f64))
+ (bind input_poll (class source) (params (limit u64)) (returns u64) (writes pd_events))
+ (bind store_get (class source) (params (key u64)) (returns u64) (reads pd_label) (writes pd_saved))
+ (fn main (params)
+  (locals (frame u64) (t f64) (n u64) (events u64) (i u64) (sum u64) (value f64) (k u64))
+  (returns u64)
+  (block
+   (require (eq (len input) (u64 8)) 20)
+   (assign frame (getword input byte (u64 0)))
+   (assign t (host clock_ms))
+   (assign n (host input_poll (u64 8)))
+   (assign events (udiv n (u64 16)))
+   (assign sum (get pd_state v (u64 1)))
+   (assign i (u64 0))
+   (while 8 (lt i events) (block
+     (assign value (get pd_events value i))
+     (assign sum (add (mul sum (u64 31)) (add (get pd_events kind i) (cast u64 value))))
+     (put pd_verts x i value)
+     (put pd_verts y i (mul value t))
+     (assign i (add i (u64 1)))))
+   (put pd_state v (u64 0) (add (get pd_state v (u64 0)) events))
+   (if (lt (u64 0) events)
+    (block
+     (host gfx_upload (band frame (u64 3)) events)
+     (host gfx_draw (u64 0) events (mul t (f64 0.001))))
+    (block))
+   (assign k (u64 0))
+   (if (eq (urem frame (u64 5)) (u64 0))
+    (block
+     (assign k (host store_get frame))
+     (if (lt (u64 7) k) (block (assign sum (add sum (get pd_saved v (u64 0))))) (block)))
+    (block))
+   (put pd_state v (u64 1) sum)
+   (host text_draw t (f64 2.0) (len pd_label))
+   (putword output byte (u64 0) (cast u64 t))
+   (putword output byte (u64 8) n)
+   (putword output byte (u64 16) (get pd_state v (u64 0)))
+   (putword output byte (u64 24) sum)
+   (putword output byte (u64 32) k)
+   (putword output byte (u64 40) frame)
+   (return (u64 48)))))

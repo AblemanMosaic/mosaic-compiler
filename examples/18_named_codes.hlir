@@ -1,0 +1,22 @@
+; 18 named codes: a require code may be the name of a define (r008).
+; Teaches: in (require CONDITION CODE) the code is a number 12..31 or the name of a define that
+; holds (u64 N) with N 12..31. The name compiles to the same bytes as the number; it is there
+; for the reader, and for tools: the JS target lists the names it met, by code
+; (compile(text).haltNames is {"12":["too_short"],"13":["bad_magic"],"14":["bad_count"]} here).
+; Only defines are looked up, not locals or parameters. The define is an ordinary u64 too.
+; The same message check as 13_require.hlir: at least 2 bytes (else too_short), first byte 'M'
+; (else bad_magic), second byte the count of bytes that follow (else bad_count). Echoes them.
+(module named_codes (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 34) (output 32)
+ (define too_short (u64 12))
+ (define bad_magic (u64 13))
+ (define bad_count (u64 14))
+ (fn main (params) (locals (n u64) (i u64)) (returns u64)
+  (block
+   (require (not (lt (len input) (u64 2))) too_short)
+   (require (eq (get input byte (u64 0)) (u8 77)) bad_magic)
+   (assign n (cast u64 (get input byte (u64 1))))
+   (require (eq (add n (u64 2)) (len input)) bad_count)
+   (for 32 i (u64 0) n (block
+    (put output byte i (get input byte (add i (u64 2))))))
+   (return n))))

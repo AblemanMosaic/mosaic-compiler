@@ -1,0 +1,16 @@
+(module bytes_arena (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; writable packed byte arenas beside an ordinary one: get, put, getword, putword, neighbours untouched
+ (arena ba_one 9 (bytes))
+ (arena ba_cells 1 (record (v u64)))
+ (arena ba_two 3 (bytes))
+ (fn main (params) (locals ) (returns u64)
+  (block
+   (putword ba_one byte (u64 1) (u64 72623859790382856))
+   (put ba_one byte (u64 0) (u8 255))
+   (put ba_two byte (u64 2) (get ba_one byte (u64 8)))
+   (put ba_cells v (u64 0) (getword ba_one byte (u64 0)))
+   (putword output byte (u64 0) (getword ba_one byte (u64 1)))
+   (putword output byte (u64 8) (get ba_cells v (u64 0)))
+   (put output byte (u64 16) (get ba_two byte (u64 2)))
+   (put output byte (u64 17) (get ba_two byte (u64 0)))
+   (return (u64 18)))))

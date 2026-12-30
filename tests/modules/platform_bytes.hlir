@@ -1,0 +1,26 @@
+(module platform_bytes (profile sh2) (entry main)
+ (fuel 2000) (effects platform) (input 8) (output 16)
+ ; Writable packed byte arenas (r005) at the platform's edge: the platform reads a key the module
+ ; wrote byte by byte, fills a text and returns its length; the module puts the letters a-z in
+ ; upper case and shows the text.  Output: the length, then the text's first 8 bytes.
+ (arena pb_key 5 (bytes))
+ (data pb_name (bytes "score"))
+ (arena pb_text 40 (bytes))
+ (bind fetch (class source) (params (slot u64)) (returns u64) (reads pb_key) (writes pb_text))
+ (bind show (class sink) (params (n u64)) (reads pb_text))
+ (fn main (params) (locals (i u64) (n u64) (c u8)) (returns u64)
+  (block
+   (while 5 (lt i (len pb_name)) (block
+    (put pb_key byte i (get pb_name byte i))
+    (assign i (add i (u64 1)))))
+   (assign n (host fetch (u64 7)))
+   (assign i (u64 0))
+   (while 40 (lt i n) (block
+    (assign c (get pb_text byte i))
+    (if (and (lt (u8 96) c) (lt c (u8 123))) (block
+     (put pb_text byte i (sub c (u8 32)))) (block))
+    (assign i (add i (u64 1)))))
+   (host show n)
+   (putword output byte (u64 0) n)
+   (putword output byte (u64 8) (getword pb_text byte (u64 0)))
+   (return (u64 16)))))

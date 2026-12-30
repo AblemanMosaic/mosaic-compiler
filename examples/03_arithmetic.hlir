@@ -1,0 +1,20 @@
+; 03 arithmetic: integer operators, and wrapping to the width of the type.
+; Teaches: add, sub and mul wrap (u8 here: modulo 256); udiv and urem halt 6 on a zero divisor;
+; both operands must have the same type, so a wider result needs (cast TYPE x) first;
+; shl takes its count in the type of the value.
+; Input: two bytes a b. Output: a+b, a-b, a*b, a/b, a%b as bytes, then a*b as a u64 word,
+; then a << 4 as a byte.
+(module arithmetic (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 2) (output 14)
+ (fn main (params) (locals (a u8) (b u8)) (returns u64)
+  (block
+   (assign a (get input byte (u64 0)))
+   (assign b (get input byte (u64 1)))
+   (put output byte (u64 0) (add a b))
+   (put output byte (u64 1) (sub a b))
+   (put output byte (u64 2) (mul a b))
+   (put output byte (u64 3) (udiv a b))
+   (put output byte (u64 4) (urem a b))
+   (putword output byte (u64 5) (mul (cast u64 a) (cast u64 b)))
+   (put output byte (u64 13) (shl a (u8 4)))
+   (return (u64 14)))))

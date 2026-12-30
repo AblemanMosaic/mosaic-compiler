@@ -1,0 +1,6 @@
+function max(a: i64, b: i64) -> i64:
+    effects none
+    var best: i64 = a
+    if b > best:
+        best = b
+    return best

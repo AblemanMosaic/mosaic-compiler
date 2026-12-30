@@ -1,0 +1,97 @@
+{
+ "note": "Expected results for qualify.py. Run fixtures: output as little-endian u64 words, or a halt code. Refusals: compiler exit code & 255 (category) and exit >> 8 (byte offset of the form being compiled). Values computed in Python: exact rational rounding for literals and ffma, math.sqrt/floor/ceil/trunc/round, and source/mosaic_libm.py model for fsin/fcos.",
+ "fixtures": {
+  "r002_literals_define.hlir": {
+   "input_hex": "00",
+   "output_words": [
+    4609434218613702656,
+    43,
+    7,
+    4599075939470750516,
+    9227875636482146304,
+    4845873199050653696
+   ]
+  },
+  "r002_maths.hlir": {
+   "input_hex": "00",
+   "output_words": [
+    4609047870845172685,
+    13837309855095848960,
+    13835058055282163712,
+    13835058055282163712,
+    13835058055282163712,
+    4612811918334230528,
+    4612811918334230528,
+    13842939354630062080,
+    4895412794951729152,
+    18446744073709551614,
+    4363988038922010624,
+    4605754516372524270,
+    4603041830072026764,
+    9223372036854775808,
+    4595293094915748584,
+    13830554455654793216
+   ]
+  },
+  "r002_words_short.hlir": {
+   "input_hex": "0102030405060708090a0b0c0d0e0f10",
+   "output_words": [
+    578437695752307201,
+    1157159078456920585,
+    3
+   ]
+  },
+  "r002_halt_sin_domain.hlir": {
+   "input_hex": "0000000000000000",
+   "halt": 5
+  },
+  "r002_halt_ftoi_range.hlir": {
+   "input_hex": "0000000000000000",
+   "halt": 5
+  },
+  "r002_halt_word_bounds.hlir": {
+   "input_hex": "0000000000000000",
+   "halt": 4
+  },
+  "reject_diag_bad_float.hlir": {
+   "refusal": 17,
+   "offset": 190
+  },
+  "reject_diag_define_twice.hlir": {
+   "refusal": 19,
+   "offset": 148
+  },
+  "reject_diag_maths_type.hlir": {
+   "refusal": 15,
+   "offset": 186
+  },
+  "reject_diag_reserved_name.hlir": {
+   "refusal": 13,
+   "offset": 148
+  },
+  "reject_diag_scanner.hlir": {
+   "refusal": 12,
+   "offset": 184
+  },
+  "reject_diag_unknown_name.hlir": {
+   "refusal": 14,
+   "offset": 193
+  },
+  "reject_float_bitwise.hlir": {
+   "refusal": 15,
+   "offset": 183
+  },
+  "reject_integer_fdiv.hlir": {
+   "refusal": 15,
+   "offset": 182
+  },
+  "reject_mixed_arithmetic.hlir": {
+   "refusal": 15,
+   "offset": 175
+  },
+  "reject_narrow_float_cast.hlir": {
+   "refusal": 15,
+   "offset": 180
+  }
+ }
+}

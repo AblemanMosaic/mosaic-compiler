@@ -1,0 +1,14 @@
+# Steps of the Collatz walk from n down to 1. The loop may run 100 times: 27 needs 111
+# steps, so collatz_steps(27) halts with code 9.
+function collatz_steps(n: u64) -> u64:
+    require n >= 1
+    effects none
+    var x: u64 = n
+    var steps: u64 = 0
+    while x != 1 limit 100:
+        if remainder(x, 2) == 0:
+            x = quotient(x, 2)
+        else:
+            x = 3 * x + 1
+        steps = steps + 1
+    return steps

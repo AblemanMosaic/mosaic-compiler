@@ -1,0 +1,13 @@
+; 02 bytes: read the input stream, write the output stream.
+; Teaches: (len input), (get input byte I), (put output byte I V), a bounded while loop, and that
+; locals start at zero (i is never assigned before the loop). Indexes are u64; a byte is a u8.
+; Writes the input bytes in reverse order.
+(module reverse (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 64) (output 64)
+ (fn main (params) (locals (n u64) (i u64)) (returns u64)
+  (block
+   (assign n (len input))
+   (while 64 (lt i n) (block
+    (put output byte i (get input byte (sub (sub n i) (u64 1))))
+    (assign i (add i (u64 1)))))
+   (return n))))

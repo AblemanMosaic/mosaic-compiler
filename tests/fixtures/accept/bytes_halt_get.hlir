@@ -1,0 +1,8 @@
+(module bytes_halt_get (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; 9 bytes: 8 is the last index, though the memory is rounded up to 16
+ (arena bh 9 (bytes))
+ (fn main (params) (locals ) (returns u64)
+  (block
+   (put output byte (u64 0) (get bh byte (u64 8)))
+   (put output byte (u64 0) (get bh byte (u64 9)))
+   (return (u64 1)))))

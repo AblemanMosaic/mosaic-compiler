@@ -1,0 +1,7 @@
+# Halt 9: the body may run 10 times. count_up(10) is 10; count_up(11) halts.
+function count_up(n: i32) -> i32:
+    effects none
+    var i: i32 = 0
+    while i < n limit 10:
+        i = i + 1
+    return i

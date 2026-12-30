@@ -1,0 +1,17 @@
+(module platform_fuel (profile sh2) (entry main)
+ (fuel 8) (effects platform) (input 8) (output 8)
+ ; Fuel accounting for host calls (tests/run.mjs runs it with every fuel from 0 to 9).
+ ; Ticks, in order, and the call each one pays for:
+ ;   1 statement = host fa        2 statement = host fa
+ ;   3 assign    4 host fq        5 assign    6 host fq    7 host fq
+ ;   8 return
+ ; So the whole run costs 8, and with fuel F it halts 8 after the calls of ticks 1..F.
+ (bind fa (class sink) (params (x u64)))
+ (bind fq (class source) (params) (returns u64))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (host fa (u64 1))
+   (host fa (u64 2))
+   (assign n (host fq))
+   (assign n (add (host fq) (host fq)))
+   (return (band n (u64 7))))))

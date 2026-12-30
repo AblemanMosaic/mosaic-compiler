@@ -1,0 +1,4 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects bounded_stream) (input 8) (output 8)
+ (data d (bytes "abc"))
+ (fn main (params) (locals) (returns u64)
+  (block (put d byte (u64 0) (u8 1)) (return (u64 0)))))

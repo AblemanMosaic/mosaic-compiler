@@ -1,0 +1,90 @@
+; Only a single zero byte admits the source. For a trusted binding, report
+; the original name's byte offset, line and column as three little-endian
+; u64 words. The compiler still checks the grammar.
+(module trusted_binding_scan (profile sh2) (entry main) (fuel 150000000)
+ (effects bounded_stream) (input 2097168) (output 24) (depth 8)
+ (data bind_name (bytes "bind"))
+ (data trusted_name (bytes "native_exec"))
+ (fn delimiter (params (ch u8)) (locals) (returns bool)
+  (block
+   (return (or (eq ch (u8 9)) (or (eq ch (u8 10))
+    (or (eq ch (u8 13)) (or (eq ch (u8 32))
+    (or (eq ch (u8 34)) (or (eq ch (u8 40))
+    (or (eq ch (u8 41)) (eq ch (u8 59))))))))))))
+ (fn same (params (at u64) (count u64) (piece (bytes read)) (piece_length u64))
+  (locals (j u64)) (returns bool)
+  (block
+   (if (not (eq count piece_length)) (block (return false)) (block))
+   (assign j (u64 0))
+   (while 16 (lt j count) (block
+    (if (not (eq (get input byte (add at j)) (get piece byte j)))
+     (block (return false)) (block))
+    (assign j (add j (u64 1)))))
+   (return true)))
+ (fn report (params (at u64)) (locals (i u64) (line u64) (start u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (assign line (u64 1))
+   (assign start (u64 0))
+   (while 2097168 (lt i at) (block
+    (if (eq (get input byte i) (u8 10)) (block
+     (assign line (add line (u64 1)))
+     (assign start (add i (u64 1)))) (block))
+    (assign i (add i (u64 1)))))
+   (putword output byte (u64 0) at)
+   (putword output byte (u64 8) line)
+   (putword output byte (u64 16) (add (sub at start) (u64 1)))
+   (return (u64 24))))
+ (fn main (params) (locals (i u64) (at u64) (ch u8) (state u64)
+  (escaped bool) (done bool) (handled bool)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (assign state (u64 0))
+   (while 2097168 (lt i (len input)) (block
+    (assign ch (get input byte i))
+    (assign handled false)
+    (if (eq ch (u8 59)) (block
+     (while 2097168 (andthen (lt i (len input))
+      (not (eq (get input byte i) (u8 10))))
+      (block (assign i (add i (u64 1)))))
+     (assign handled true)) (block))
+    (if (and (not handled) (eq ch (u8 34))) (block
+     (assign state (u64 0))
+     (assign i (add i (u64 1)))
+     (assign escaped false)
+     (assign done false)
+     (while 2097168 (andthen (lt i (len input)) (not done)) (block
+      (assign ch (get input byte i))
+      (if escaped (block (assign escaped false))
+       (block
+        (if (eq ch (u8 92)) (block (assign escaped true)) (block))
+        (if (or (eq ch (u8 34)) (eq ch (u8 10)))
+         (block (assign done true)) (block))))
+      (assign i (add i (u64 1)))))
+     (assign handled true)) (block))
+    (if (and (not handled) (eq ch (u8 40))) (block
+     (assign state (u64 1))
+     (assign i (add i (u64 1)))
+     (assign handled true)) (block))
+    (if (and (not handled) (eq ch (u8 41))) (block
+     (assign state (u64 0))
+     (assign i (add i (u64 1)))
+     (assign handled true)) (block))
+    (if (and (not handled) (call delimiter ch)) (block
+     (assign i (add i (u64 1)))
+     (assign handled true)) (block))
+    (if (not handled) (block
+     (assign at i)
+     (while 2097168 (andthen (lt i (len input))
+      (not (call delimiter (get input byte i))))
+      (block (assign i (add i (u64 1)))))
+     (if (and (eq state (u64 1))
+      (call same at (sub i at) bind_name (len bind_name)))
+      (block (assign state (u64 2)))
+      (block
+       (if (and (eq state (u64 2))
+        (call same at (sub i at) trusted_name (len trusted_name)))
+        (block (return (call report at))) (block))
+       (assign state (u64 0))))) (block))))
+   (put output byte (u64 0) (u8 0))
+   (return (u64 1)))))

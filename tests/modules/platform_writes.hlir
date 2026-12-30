@@ -1,0 +1,13 @@
+(module platform_writes (profile sh2) (entry main)
+ (fuel 100) (effects platform) (input 8) (output 16)
+ ; Halt 11 (tests/run.mjs): wfill may write up to 16 bytes (2 records of 8) and returns its
+ ; count; wtime returns an f64.  Output: the count, then the clock's bits.
+ (arena w_cells 2 (record (v u64)))
+ (bind wfill (class source) (params) (returns u64) (writes w_cells))
+ (bind wtime (class source) (params) (returns f64))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (host wfill))
+   (putword output byte (u64 0) n)
+   (putword output byte (u64 8) (cast u64 (host wtime)))
+   (return (u64 16)))))

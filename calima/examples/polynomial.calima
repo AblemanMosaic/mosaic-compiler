@@ -1,0 +1,12 @@
+# An f64 array and ffma: Horner's rule for 1 + x/1! + x^2/2! + ... + x^12/12!, each step one
+# fused multiply-add (a * b + c with one rounding).
+function exp_series(x: f64) -> f64:
+    effects none
+    var c: f64[13] = 1.0
+    var k: u64 = 0
+    var sum: f64 = 0.0
+    for k from 1 to 13 limit 12:
+        c[k] = c[k - 1] / f64(k)
+    for k from 0 to 13 limit 13:
+        sum = ffma(sum, x, c[12 - k])
+    return sum

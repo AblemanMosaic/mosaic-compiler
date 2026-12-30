@@ -1,0 +1,12 @@
+; A writable region must change between two native callbacks.
+(module native_exec_callback_region (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 2)
+ (arena scratch 4 (bytes))
+ (bind fill (class source) (params) (returns u64) (writes scratch))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (host fill))
+   (put output byte (u64 0) (get scratch byte (u64 0)))
+   (assign n (host fill))
+   (put output byte (u64 1) (get scratch byte (u64 0)))
+   (return (u64 2)))))

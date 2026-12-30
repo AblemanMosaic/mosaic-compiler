@@ -1,0 +1,3 @@
+(module reject_narrow_cast (profile sh2) (entry main) (fuel 1000) (effects bounded_stream) (input 1) (output 1)
+ (fn main (params) (locals (x u8)) (returns u64)
+  (block (assign x (cast u8 (f64bits 4607182418800017408))) (return (u64 0)))))

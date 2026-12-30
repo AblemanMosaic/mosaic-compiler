@@ -1,0 +1,5 @@
+# remainder has the sign of its first operand: remainder(-7, 2) is -1. The least value
+# by -1 is 0 (where quotient halts).
+function remainder_sign(a: i64, b: i64) -> i64:
+    effects none
+    return remainder(a, b)

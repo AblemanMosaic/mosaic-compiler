@@ -1,0 +1,17 @@
+; Mixed scalar, floating, read and write callbacks through three bindings.
+(module native_exec_callback_generic (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 16)
+ (arena scratch 4 (bytes))
+ (bind clock (class source) (params) (returns f64))
+ (bind fill (class source) (params (limit u64)) (returns u64)
+  (reads scratch) (writes scratch))
+ (bind report (class sink) (params (value f64)) (reads scratch))
+ (fn main (params) (locals (t f64) (n u64)) (returns u64)
+  (block
+   (assign t (host clock))
+   (assign n (host fill (u64 2)))
+   (host report t)
+   (putword output byte (u64 0) (cast u64 t))
+   (put output byte (u64 8) (get scratch byte (u64 0)))
+   (put output byte (u64 9) (get scratch byte (u64 1)))
+   (return (u64 10)))))

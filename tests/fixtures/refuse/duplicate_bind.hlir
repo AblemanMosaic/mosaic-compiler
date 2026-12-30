@@ -1,0 +1,4 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ (bind s (class sink) (params))
+ (bind s (class sink) (params (a u64)))
+ (fn main (params) (locals) (returns u64) (block (return (u64 0)))))

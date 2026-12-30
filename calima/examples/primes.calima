@@ -1,0 +1,22 @@
+# Two functions: count_primes (the last one, so the entry) calls is_prime.
+function is_prime(n: u32) -> u32:
+    effects none
+    var d: u32 = 2
+    if n < 2:
+        return 0
+    while d * d <= n limit 5000:
+        if remainder(n, d) == 0:
+            return 0
+        d = d + 1
+    return 1
+
+# How many primes are less than `below`.
+function count_primes(below: u32) -> u32:
+    require below <= 2000
+    effects none
+    var n: u32 = 0
+    var count: u32 = 0
+    while n < below limit 2000:
+        count = count + is_prime(n)
+        n = n + 1
+    return count

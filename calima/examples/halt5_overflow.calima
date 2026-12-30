@@ -1,0 +1,4 @@
+# Halt 5: successor(2147483647) does not fit i32.
+function successor(n: i32) -> i32:
+    effects none
+    return n + 1

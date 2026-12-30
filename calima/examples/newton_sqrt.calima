@@ -1,0 +1,17 @@
+# f64: the square root by Newton's iteration. It stops when a step changes the value by no
+# more than 1.0e-15 of it; the require keeps x where 100 steps are enough.
+function newton_sqrt(x: f64) -> f64:
+    require x >= 1.0e-6 and x <= 1.0e12
+    effects none
+    var guess: f64 = x
+    var better: f64 = 0.0
+    var steps: u32 = 0
+    if x < 1.0:
+        guess = 1.0
+    while steps < 100 limit 100:
+        better = 0.5 * (guess + x / guess)
+        if fabs(better - guess) <= 1.0e-15 * better:
+            return better
+        guess = better
+        steps = steps + 1
+    return guess

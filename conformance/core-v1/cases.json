@@ -1,0 +1,17 @@
+{
+  "schema": "mosaic.core.conformance.v1",
+  "profile": "core",
+  "cases": [
+    {"id": "wrap", "file": "cases/wrap.hlir", "accept": true,
+     "runs": [{"input_hex": "010203", "halt": 0, "output_hex": "0103"}]},
+    {"id": "depth", "file": "cases/depth.hlir", "accept": true,
+     "runs": [{"input_hex": "03", "halt": 0, "output_hex": "03"},
+              {"input_hex": "05", "halt": 32, "output_hex": ""}]},
+    {"id": "arena", "file": "cases/arena.hlir", "accept": true,
+     "runs": [{"input_hex": "010203", "halt": 0, "output_hex": "030201"}]},
+    {"id": "reject_effect", "file": "cases/reject_effect.hlir", "accept": false, "message": "requires (effects bounded_stream)"},
+    {"id": "reject_float", "file": "cases/reject_float.hlir", "accept": false, "message": "f64 form"},
+    {"id": "reject_depth", "file": "cases/reject_depth.hlir", "accept": false, "message": "expected (depth"},
+    {"id": "reject_cells", "file": "cases/reject_cells.hlir", "accept": false, "message": "body exceeds 131072 cells"}
+  ]
+}

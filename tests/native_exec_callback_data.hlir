@@ -1,0 +1,10 @@
+; Read a constant data region through the generic native callback.
+(module native_exec_callback_data (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 1)
+ (data label (bytes "byte-marker-297"))
+ (bind observe (class sink) (params (size u64)) (reads label))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (host observe (u64 15))
+   (put output byte (u64 0) (u8 1))
+   (return (u64 1)))))

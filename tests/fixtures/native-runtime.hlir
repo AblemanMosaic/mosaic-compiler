@@ -1,0 +1,76 @@
+; One sealed program for the runtime contract. Request is a selector and
+; two little-endian u64 operands. A normal answer is one u64.
+(module runtime_limits (profile sh2) (entry main)
+ (fuel 255) (effects bounded_stream) (input 24) (output 16) (depth 4)
+ (data alphabet (bytes "ABCDEFGHI"))
+ (arena scratch 9 (bytes))
+ (arena rows 9 (record (tag u8) (slots u64 3) (tail u64)))
+ (fn fetch (params (src (bytes read)) (i u64) (width u64)) (locals) (returns u64)
+  (block
+   (if (eq width (u64 1)) (block (return (cast u64 (get src byte i)))) (block))
+   (if (eq width (u64 4)) (block (return (cast u64 (get32 src byte i)))) (block))
+   (return (getword src byte i))))
+ (fn store (params (dst (bytes)) (i u64) (width u64)) (locals) (returns u64)
+  (block
+   (if (eq width (u64 1)) (block (put dst byte i (u8 90)))
+    (block (if (eq width (u64 4)) (block (put32 dst byte i (u32 16909060)))
+     (block (putword dst byte i (u64 72623859790382856))))))
+   (return (call fetch dst i width))))
+ (fn edit (params (items (record (tag u8) (slots u64 3) (tail u64))) (i u64) (j u64))
+  (locals) (returns u64)
+  (block
+   (puta items slots i j (u64 73))
+   (require (eq (get items tail i) (u64 0)))
+   (return (geta items slots i j))))
+ (fn descend (params (n u64)) (locals) (returns u64)
+  (block
+   (if (eq n (u64 1)) (block (return (u64 1))) (block))
+   (return (add (u64 1) (call descend (sub n (u64 1)))))))
+ (fn main (params) (locals (op u8) (i u64) (j u64) (k u64) (r u64)) (returns u64)
+  (block
+   (assign op (get input byte (u64 0)))
+   (assign i (getword input byte (u64 1)))
+   (assign j (getword input byte (u64 9)))
+   (if (eq op (u8 1)) (block (assign r (call fetch input i j))) (block))
+   (if (eq op (u8 2)) (block (assign r (call fetch alphabet i j))) (block))
+   (if (eq op (u8 3)) (block (assign r (call store scratch i j))) (block))
+   (if (eq op (u8 4)) (block (assign r (call store output i j))) (block))
+   (if (eq op (u8 5)) (block (assign r (get rows tail i))) (block))
+   (if (eq op (u8 6)) (block (put rows tail i (u64 77)) (assign r (get rows tail i))) (block))
+   (if (eq op (u8 7)) (block (assign r (geta rows slots i j))) (block))
+   (if (eq op (u8 8)) (block (assign r (call edit rows i j))) (block))
+   (if (eq op (u8 9)) (block (assign r (cast u64 (get32 rows tag i)))) (block))
+   (if (eq op (u8 10)) (block (assign r (getword rows tag i))) (block))
+   (if (eq op (u8 11)) (block
+    (put32 rows tag i (u32 16909060))
+    (assign r (cast u64 (get rows tag (u64 8))))) (block))
+   (if (eq op (u8 12)) (block
+    (putword rows tag i (u64 72623859790382856))
+    (assign r (cast u64 (get rows tag (u64 8))))) (block))
+   (if (eq op (u8 13)) (block
+    (copy scratch i alphabet (u64 0) j)
+    (assign r (cast u64 (get scratch byte (u64 8))))) (block))
+   (if (eq op (u8 14)) (block
+    (copy scratch (u64 0) alphabet i j)
+    (assign r (cast u64 (get scratch byte (u64 0))))) (block))
+   (if (eq op (u8 15)) (block
+    (put rows tail (u64 0) (u64 91))
+    (copy rows i rows j)
+    (assign r (get rows tail i))) (block))
+   (if (eq op (u8 16)) (block
+    (copy scratch (u64 0) input i j)
+    (assign r (cast u64 (get scratch byte (u64 0))))) (block))
+   (if (eq op (u8 17)) (block
+    (copy output (u64 0) alphabet (u64 0) (u64 9))
+    (copy output i output j (u64 8))
+    (return (u64 9))) (block))
+   (if (eq op (u8 18)) (block (return i)) (block))
+   (if (eq op (u8 19)) (block (assign r (call descend i))) (block))
+   (if (eq op (u8 20)) (block
+    (while 4 (lt r i) (block (assign r (add r (u64 1)))))) (block))
+   (if (eq op (u8 21)) (block
+    (for 4 k (u64 0) i (block (assign r (add r (u64 1)))))) (block))
+   (if (eq op (u8 22)) (block
+    (while 512 (lt r i) (block (assign r (add r (u64 1)))))) (block))
+   (putword output byte (u64 0) r)
+   (return (u64 8)))))

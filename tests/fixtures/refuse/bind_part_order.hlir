@@ -1,0 +1,5 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ ; the parts come in one order: class, params, returns, reads, writes
+ (arena a 4 (record (v u64)))
+ (bind q (class source) (params) (writes a) (returns u64))
+ (fn main (params) (locals) (returns u64) (block (return (u64 0)))))

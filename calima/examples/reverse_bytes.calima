@@ -1,0 +1,9 @@
+# Bytes in and out: the output is the input reversed. The entry function of a program with
+# effects input takes no parameters; with effects output its result is the number of output bytes.
+function reverse() -> u64:
+    effects input 64 output 64
+    var n: u64 = length(input)
+    var i: u64 = 0
+    for i from 0 to n limit 64:
+        output[i] = input[n - i - 1]
+    return n

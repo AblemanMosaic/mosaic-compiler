@@ -1,0 +1,11 @@
+# 1 + 2 + ... + n.
+function sum_to(n: i32) -> i32:
+    require n >= 0
+    require n <= 1000
+    effects none
+    var total: i32 = 0
+    var i: i32 = 0
+    while i < n limit 1000:
+        i = i + 1
+        total = total + i
+    return total

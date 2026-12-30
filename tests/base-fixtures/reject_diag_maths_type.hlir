@@ -1,0 +1,4 @@
+(module reject_diag_maths_type (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 1) (output 8)
+ (fn main (params) (locals (x f64)) (returns u64)
+  (block (assign x (fsqrt (u64 4))) (return (u64 0)))))

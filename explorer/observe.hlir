@@ -1,0 +1,28 @@
+; Linked into a private copy of the compiler before main.
+; Input prefix is a Tessera comment with four decimal digits and LF.
+ (fn requested_step (params) (locals (i u64) (v u64) (c u64)) (returns u64)
+  (block
+   (require (eq (call byte (u64 0)) (u64 59)) 13)
+   (require (eq (call byte (u64 5)) (u64 10)) 13)
+   (assign i (u64 1))
+   (assign v (u64 0))
+   (while 4 (lt i (u64 5)) (block
+    (assign c (call byte i))
+    (require (call digit c) 13)
+    (assign v (add (mul v (u64 10)) (sub c (u64 48))))
+    (assign i (add i (u64 1)))))
+   (require (lt (u64 0) v) 13)
+   (return v)))
+ (fn observe (params (stage u64) (node u64) (step u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+   (put st pos (u64 0) (u64 0))
+   (assign discard (call le (u64 1) (u64 4)))
+   (assign discard (call le step (u64 4)))
+   (assign discard (call le stage (u64 4)))
+   (assign discard (call le (sub (get tr start (get tr child node)) (u64 6)) (u64 4)))
+   (assign discard (call le (get st nodes (u64 0)) (u64 4)))
+   (assign discard (call le (get st funcs (u64 0)) (u64 4)))
+   (assign discard (call le (get st cells (u64 0)) (u64 4)))
+   (assign discard (call le (get st relocs (u64 0)) (u64 4)))
+   (assign discard (call le size (u64 4)))
+   (return (get st pos (u64 0)))))

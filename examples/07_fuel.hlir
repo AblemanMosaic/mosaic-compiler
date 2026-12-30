@@ -1,0 +1,14 @@
+; 07 fuel: a run can spend no more than (fuel N).
+; Teaches: 1 fuel for each statement executed and 1 for each test of a while condition (the
+; failing test too). When none is left the module halts 8.
+; The count for an input of k bytes here: the while statement 1, k+1 tests, 2 statements in each
+; of the k passes, the return 1: 3k + 3. With (fuel 20) five bytes cost 18 and run; six bytes
+; would cost 21, so the run halts 8 with all 20 spent.
+(module fuel_demo (profile sh2) (entry main)
+ (fuel 20) (effects bounded_stream) (input 16) (output 16)
+ (fn main (params) (locals (i u64)) (returns u64)
+  (block
+   (while 16 (lt i (len input)) (block
+    (put output byte i (get input byte i))
+    (assign i (add i (u64 1)))))
+   (return i))))

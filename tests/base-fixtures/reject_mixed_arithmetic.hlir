@@ -1,0 +1,3 @@
+(module reject_mixed (profile sh2) (entry main) (fuel 1000) (effects bounded_stream) (input 1) (output 1)
+ (fn main (params) (locals (x f64)) (returns u64)
+  (block (assign x (add (f64bits 4607182418800017408) (u64 1))) (return (u64 0)))))

@@ -1,0 +1,8 @@
+(module bytes_halt_put (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; put past the last byte
+ (arena bh 9 (bytes))
+ (fn main (params) (locals ) (returns u64)
+  (block
+   (put bh byte (u64 8) (u8 1))
+   (put bh byte (u64 9) (u8 1))
+   (return (u64 1)))))

@@ -1,0 +1,7 @@
+# `and` and `or` take their right side only when it is needed: with b = 0 the quotient is
+# never computed, and the result is 0 instead of halt 6.
+function ratio_above(a: i32, b: i32, floor: i32) -> i32:
+    effects none
+    if b != 0 and quotient(a, b) > floor:
+        return 1
+    return 0

@@ -1,0 +1,20 @@
+; 12 f64: floating point.
+; Teaches: f64 literals (f64 1.5), (f64 1e3); add, sub, mul and fdiv on f64; the maths forms
+; fsqrt, fround (ties to even), fsin; conversions are explicit: utof and itof make an f64 from
+; an integer, ftoi truncates toward zero and halts 5 when the value is a NaN or does not fit;
+; (cast u64 x) of an f64 is its 64 bits, not its value. Results have the same bits on every
+; target, fsin included. Dividing by zero does not halt (it gives an infinity); converting the
+; infinity with ftoi does.
+; Input: a u64 word n. Output: round(sqrt(n) * 1000) as a word, trunc(1/n) as a word, then the
+; bits of sin(1/n). For n = 0 the second line of output halts 5.
+(module f64_demo (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 8) (output 24)
+ (define thousand (f64 1e3))
+ (fn main (params) (locals (x f64) (inverse f64)) (returns u64)
+  (block
+   (assign x (utof (getword input byte (u64 0))))
+   (assign inverse (fdiv (f64 1) x))
+   (putword output byte (u64 0) (ftoi (fround (mul (fsqrt x) thousand))))
+   (putword output byte (u64 8) (ftoi inverse))
+   (putword output byte (u64 16) (cast u64 (fsin inverse)))
+   (return (u64 24)))))

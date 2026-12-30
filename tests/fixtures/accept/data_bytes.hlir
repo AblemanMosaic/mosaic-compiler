@@ -1,0 +1,11 @@
+(module data_bytes (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; A sealed module with constant bytes.  Every escape, and characters that mean something
+ ; outside a literal: ; ( ) and a "quoted" word in this comment.
+ (data db_text (bytes "A;(b)\0\n\"\\\x7f\xFF" " two"))
+ (fn main (params) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 64 (lt i (len db_text)) (block
+     (put output byte i (get db_text byte i))
+     (assign i (add i (u64 1)))))
+   (return (len db_text)))))

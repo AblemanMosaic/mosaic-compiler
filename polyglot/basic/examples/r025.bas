@@ -1,0 +1,3 @@
+10 LET X = 7
+20 LET Y = 5
+30 RESULT X * Y + 7

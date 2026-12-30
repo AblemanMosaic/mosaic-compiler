@@ -1,0 +1,48 @@
+name: Native recovery
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  recover:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: AblemanMosaic/mosaic-meta-compiler
+          ref: 2f8dbebd3b635c39544bd9ef7eb4914a06aec480
+          path: build/momecom
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node production/reproduce.mjs build/momecom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-${{ matrix.os }}
+          path: build/recovery-*.json
+          if-no-files-found: error
+  compare:
+    runs-on: ubuntu-latest
+    needs: recover
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recovery-*
+          merge-multiple: true
+          path: build
+      - run: node production/compare.mjs

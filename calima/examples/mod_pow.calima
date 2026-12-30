@@ -1,0 +1,14 @@
+# base to the power exponent, modulo modulus, by squaring.
+function mod_pow(base: u64, exponent: u64, modulus: u64) -> u64:
+    require modulus > 0
+    require modulus <= 4294967296
+    effects none
+    var result: u64 = remainder(1, modulus)
+    var b: u64 = remainder(base, modulus)
+    var e: u64 = exponent
+    while e > 0 limit 64:
+        if remainder(e, 2) == 1:
+            result = remainder(result * b, modulus)
+        b = remainder(b * b, modulus)
+        e = quotient(e, 2)
+    return result

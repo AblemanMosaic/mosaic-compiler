@@ -1,0 +1,1313 @@
+(module haskell_profile_frontend
+ (profile sh2)
+ (entry main)
+ (fuel 5000000)
+ (effects bounded_stream)
+ (input 4096)
+ (output 65536)
+ (depth 32)
+ (arena state 1 (record (cursor u64) (out u64) (type_id u64) (arity u64) (name_first u64) (name_last u64) (req_first u64) (body_first u64) (bad u64) (failed u64)))
+ (arena expression_tasks 50 (record (tag u64) (kind u64)))
+ (data marker (bytes "-- @mosaic checked-integer.v0.1\n"))
+ (data evaluation (bytes "-- @mosaic evaluation strict-left-to-right\n"))
+ (data signature_sep (bytes " :: "))
+ (data signature_arrow (bytes " -> "))
+ (data hs_i32 (bytes "Int32"))
+ (data hs_u64 (bytes "Word64"))
+ (data hs_requirement (bytes "-- @mosaic require "))
+ (data hs_effects (bytes "-- @mosaic effects none\n"))
+ (data hs_definition (bytes " =\n"))
+ (data hs_local (bytes "    let !"))
+ (data hs_local_assign (bytes " = "))
+ (data hs_local_end (bytes " in\n"))
+ (data hs_body_indent (bytes "    "))
+ (data hs_if (bytes "(if "))
+ (data hs_then (bytes " then "))
+ (data hs_else (bytes " else "))
+ (data hs_add (bytes "(mosaic_add "))
+ (data hs_sub (bytes "(mosaic_sub "))
+ (data hs_mul (bytes "(mosaic_mul "))
+ (data hs_div (bytes "(mosaic_div "))
+ (data hs_mod (bytes "(mosaic_mod "))
+ (data hs_neg (bytes "(mosaic_neg "))
+ (data hs_not (bytes "(not "))
+ (data hs_true (bytes "True"))
+ (data hs_false (bytes "False"))
+ (data hs_eq (bytes " == "))
+ (data hs_ne (bytes " /= "))
+ (data hs_lt (bytes " < "))
+ (data hs_le (bytes " <= "))
+ (data hs_gt (bytes " > "))
+ (data hs_ge (bytes " >= "))
+ (data hs_and (bytes " && "))
+ (data hs_or (bytes " || "))
+ (data calima_header (bytes "function "))
+ (data calima_param (bytes ": "))
+ (data calima_i32 (bytes "i32"))
+ (data calima_u64 (bytes "u64"))
+ (data calima_arrow (bytes ") -> "))
+ (data calima_colon (bytes ":\n"))
+ (data calima_requirement (bytes "    require "))
+ (data calima_effects (bytes "    effects none\n"))
+ (data calima_local (bytes "    var "))
+ (data calima_assign (bytes " = "))
+ (data calima_return (bytes "    return "))
+ (data calima_if (bytes "    if "))
+ (data calima_then (bytes ":\n        return "))
+ (data calima_else (bytes "\n    else:\n        return "))
+ (data calima_add (bytes " + "))
+ (data calima_sub (bytes " - "))
+ (data calima_mul (bytes " * "))
+ (data calima_div (bytes "quotient("))
+ (data calima_mod (bytes "remainder("))
+ (data calima_comma (bytes ", "))
+ (data calima_neg (bytes "(-"))
+ (data calima_not (bytes "(not "))
+ (data calima_true (bytes "true"))
+ (data calima_false (bytes "false"))
+ (data calima_eq (bytes " == "))
+ (data calima_ne (bytes " != "))
+ (data calima_lt (bytes " < "))
+ (data calima_le (bytes " <= "))
+ (data calima_gt (bytes " > "))
+ (data calima_ge (bytes " >= "))
+ (data calima_and (bytes " and "))
+ (data calima_or (bytes " or "))
+ (data indent4 (bytes "    "))
+ (data calima_if_bare (bytes "if "))
+ (data calima_return_bare (bytes "return "))
+ (data calima_else_bare (bytes "else:\n"))
+ (data space (bytes " "))
+ (data comma_space (bytes ", "))
+ (data open_paren (bytes "("))
+ (data close_paren (bytes ")"))
+ (data line_end (bytes "\n"))
+ (data reserved_ctor (bytes "constructor"))
+ (data reserved_proto (bytes "prototype"))
+ (arena digits 20 (record (byte u8)))
+ (data prefix (bytes "{\"schema\":\"mosaic.profile-native-diagnostic.v1\",\"language\":\"Haskell\",\"code\":13,\"line\":"))
+ (data column_key (bytes ",\"column\":"))
+ (data suffix (bytes ",\"stage\":\"Haskell\"}\n"))
+ (fn same (params (at u64) (piece (bytes read)) (piece_length u64)) (locals (i u64)) (returns bool)
+  (block
+   (if (lt (len input) (add at piece_length))
+    (block
+     (return false))
+    (block
+))
+   (assign i (u64 0))
+   (while 64 (lt i piece_length)
+    (block
+     (if (not (eq (get input byte (add at i)) (get piece byte i)))
+      (block
+       (return false))
+      (block
+))
+     (assign i (add i (u64 1)))))
+   (return true)))
+ (fn take (params (piece (bytes read)) (piece_length u64)) (locals (at u64)) (returns u64)
+  (block
+   (assign at (get state cursor (u64 0)))
+   (if (not (call same at piece piece_length))
+    (block
+     (return (call record_failure at)))
+    (block
+))
+   (put state cursor (u64 0) (add at piece_length))
+   (return (u64 0))))
+ (fn emit (params (piece (bytes read)) (piece_length u64)) (locals (at u64)) (returns u64)
+  (block
+   (assign at (get state out (u64 0)))
+   (if (not (not (lt (u64 65536) (add at piece_length))))
+    (block
+     (return (call record_failure (get state cursor (u64 0)))))
+    (block
+))
+   (copy output at piece (u64 0) piece_length)
+   (put state out (u64 0) (add at piece_length))
+   (return (u64 0))))
+ (fn emit_source (params (first u64) (last u64)) (locals (at u64)) (returns u64)
+  (block
+   (if (not (lt first last))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (assign at (get state out (u64 0)))
+   (if (not (not (lt (u64 65536) (add at (sub last first)))))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (copy output at input first (sub last first))
+   (put state out (u64 0) (add at (sub last first)))
+   (return (u64 0))))
+ (fn name_char (params (ch u8)) (locals) (returns bool)
+  (block
+   (return (or (and (not (lt ch (u8 97))) (not (lt (u8 122) ch))) (or (and (not (lt ch (u8 48))) (not (lt (u8 57) ch))) (eq ch (u8 95)))))))
+ (fn read_name (params) (locals (first u64) (at u64) (ch u8)) (returns u64)
+  (block
+   (assign first (get state cursor (u64 0)))
+   (assign at first)
+   (while 48 (andthen (lt at (len input)) (call name_char (get input byte at)))
+    (block
+     (assign at (add at (u64 1)))))
+   (if (not (lt first at))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (assign ch (get input byte first))
+   (if (not (and (not (lt ch (u8 97))) (not (lt (u8 122) ch))))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (if (not (not (lt (u64 48) (sub at first))))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (put state cursor (u64 0) at)
+   (return (call emit_source first at))))
+ (fn read_atom (params) (locals (first u64) (at u64) (ch u8)) (returns u64)
+  (block
+   (assign first (get state cursor (u64 0)))
+   (assign at first)
+   (if (andthen (lt at (len input)) (eq (get input byte at) (u8 45)))
+    (block
+     (assign at (add at (u64 1)))
+     (if (not (andthen (lt at (len input)) (and (not (lt (get input byte at) (u8 49))) (not (lt (u8 57) (get input byte at))))))
+      (block
+       (return (call record_failure first)))
+      (block
+)))
+    (block
+))
+   (while 48 (andthen (lt at (len input)) (call name_char (get input byte at)))
+    (block
+     (assign at (add at (u64 1)))))
+   (if (not (lt first at))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (if (not (not (or (andthen (eq (sub at first) (len calima_true)) (call same first calima_true (len calima_true))) (andthen (eq (sub at first) (len calima_false)) (call same first calima_false (len calima_false))))))
+    (block
+     (return (call record_failure first)))
+    (block
+))
+   (put state cursor (u64 0) at)
+   (return (call emit_source first at))))
+ (fn same_source (params (first u64) (last u64) (at u64)) (locals (i u64)) (returns bool)
+  (block
+   (if (lt (len input) (add at (sub last first)))
+    (block
+     (return false))
+    (block
+))
+   (assign i (u64 0))
+   (while 64 (lt i (sub last first))
+    (block
+     (if (not (eq (get input byte (add first i)) (get input byte (add at i))))
+      (block
+       (return false))
+      (block
+))
+     (assign i (add i (u64 1)))))
+   (return true)))
+ (fn signature_type (params) (locals (at u64) (kind u64)) (returns u64)
+  (block
+   (assign at (get state cursor (u64 0)))
+   (assign kind (u64 0))
+   (if (call same at hs_i32 (len hs_i32))
+    (block
+     (assign kind (u64 1))
+     (put state cursor (u64 0) (add at (len hs_i32))))
+    (block
+     (if (not (call same at hs_u64 (len hs_u64)))
+      (block
+       (return (call record_failure at)))
+      (block
+))
+     (assign kind (u64 2))
+     (put state cursor (u64 0) (add at (len hs_u64)))))
+   (if (eq (get state type_id (u64 0)) (u64 0))
+    (block
+     (put state type_id (u64 0) kind))
+    (block
+     (if (not (eq (get state type_id (u64 0)) kind))
+      (block
+       (return (call record_failure at)))
+      (block
+))))
+   (return kind)))
+ (fn emit_type (params) (locals (discard u64)) (returns u64)
+  (block
+   (if (eq (get state type_id (u64 0)) (u64 1))
+    (block
+     (assign discard (call emit calima_i32 (len calima_i32)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+)))
+    (block
+     (assign discard (call emit calima_u64 (len calima_u64)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))))
+   (return (u64 0))))
+ (fn atom_end (params (first u64)) (locals (at u64) (ch u8)) (returns u64)
+  (block
+   (assign at first)
+   (if (andthen (lt at (len input)) (eq (get input byte at) (u8 45)))
+    (block
+     (assign at (add at (u64 1))))
+    (block
+))
+   (while 48 (andthen (lt at (len input)) (call name_char (get input byte at)))
+    (block
+     (assign at (add at (u64 1)))))
+   (return at)))
+ (fn skip_line (params) (locals (at u64) (first u64)) (returns u64)
+  (block
+   (assign first (get state cursor (u64 0)))
+   (assign at first)
+   (while 4096 (andthen (lt at (len input)) (not (eq (get input byte at) (u8 10))))
+    (block
+     (assign at (add at (u64 1)))))
+   (if (not (and (lt first at) (lt at (len input))))
+    (block
+     (return (call record_failure at)))
+    (block
+))
+   (put state cursor (u64 0) (add at (u64 1)))
+   (return (u64 0))))
+ (fn expression (params) (locals (at u64) (kind u64) (op u64) (discard u64) (count u64) (tag u64)) (returns u64)
+  (block
+   (assign count (u64 1))
+   (put expression_tasks tag (u64 0) (u64 0))
+   (while 8192 (lt (u64 0) count)
+    (block
+     (assign count (sub count (u64 1)))
+     (assign tag (get expression_tasks tag count))
+     (assign kind (get expression_tasks kind count))
+     (if (eq tag (u64 0))
+      (block
+       (if (not (lt count (u64 49)))
+        (block
+         (return (call record_failure (get state cursor (u64 0)))))
+        (block
+))
+       (assign at (get state cursor (u64 0)))
+       (if (not (lt at (len input)))
+        (block
+         (return (call record_failure (get state cursor (u64 0)))))
+        (block
+))
+       (assign kind (u64 0))
+       (if (call same at hs_add (len hs_add))
+        (block
+         (assign kind (u64 1))
+         (assign discard (call take hs_add (len hs_add)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_sub (len hs_sub))
+        (block
+         (assign kind (u64 2))
+         (assign discard (call take hs_sub (len hs_sub)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_mul (len hs_mul))
+        (block
+         (assign kind (u64 3))
+         (assign discard (call take hs_mul (len hs_mul)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_div (len hs_div))
+        (block
+         (assign kind (u64 4))
+         (assign discard (call take hs_div (len hs_div)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_mod (len hs_mod))
+        (block
+         (assign kind (u64 5))
+         (assign discard (call take hs_mod (len hs_mod)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_neg (len hs_neg))
+        (block
+         (assign kind (u64 6))
+         (assign discard (call take hs_neg (len hs_neg)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (call same at hs_not (len hs_not))
+        (block
+         (assign kind (u64 7))
+         (assign discard (call take hs_not (len hs_not)))
+         (if (call has_failed)
+          (block
+           (return (u64 0)))
+          (block
+)))
+        (block
+))
+       (if (lt (u64 0) kind)
+        (block
+         (if (eq kind (u64 4))
+          (block
+           (assign discard (call emit calima_div (len calima_div)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+)))
+          (block
+           (if (eq kind (u64 5))
+            (block
+             (assign discard (call emit calima_mod (len calima_mod)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+             (if (eq kind (u64 6))
+              (block
+               (assign discard (call emit calima_neg (len calima_neg)))
+               (if (call has_failed)
+                (block
+                 (return (u64 0)))
+                (block
+)))
+              (block
+               (if (eq kind (u64 7))
+                (block
+                 (assign discard (call emit calima_not (len calima_not)))
+                 (if (call has_failed)
+                  (block
+                   (return (u64 0)))
+                  (block
+)))
+                (block
+                 (assign discard (call emit open_paren (len open_paren)))
+                 (if (call has_failed)
+                  (block
+                   (return (u64 0)))
+                  (block
+))))))))))
+         (if (not (not (lt (u64 48) count)))
+          (block
+           (return (call record_failure (get state cursor (u64 0)))))
+          (block
+))
+         (put expression_tasks tag count (u64 1))
+         (put expression_tasks kind count kind)
+         (assign count (add count (u64 1)))
+         (put expression_tasks tag count (u64 0))
+         (assign count (add count (u64 1))))
+        (block
+         (if (eq (get input byte at) (u8 40))
+          (block
+           (assign op (call atom_end (add at (u64 1))))
+           (if (and (lt (add at (u64 1)) op) (andthen (lt op (len input)) (eq (get input byte op) (u8 41))))
+            (block
+             (if (not (lt count (u64 48)))
+              (block
+               (return (call record_failure (get state cursor (u64 0)))))
+              (block
+))
+             (if (lt (u64 0) count)
+              (block
+               (if (not (not (and (eq (get expression_tasks tag (sub count (u64 1))) (u64 1)) (eq (get expression_tasks kind (sub count (u64 1))) (u64 6)))))
+                (block
+                 (return (call record_failure (get state cursor (u64 0)))))
+                (block
+)))
+              (block
+))
+             (assign discard (call take open_paren (len open_paren)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (if (not (or (eq (get input byte (add at (u64 1))) (u8 45)) (and (not (lt (get input byte (add at (u64 1))) (u8 48))) (not (lt (u8 57) (get input byte (add at (u64 1))))))))
+              (block
+               (return (call record_failure (get state cursor (u64 0)))))
+              (block
+))
+             (assign discard (call read_atom))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call take close_paren (len close_paren)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+             (assign discard (call take open_paren (len open_paren)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit open_paren (len open_paren)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (if (not (not (lt (u64 48) count)))
+              (block
+               (return (call record_failure (get state cursor (u64 0)))))
+              (block
+))
+             (put expression_tasks tag count (u64 2))
+             (assign count (add count (u64 1)))
+             (put expression_tasks tag count (u64 0))
+             (assign count (add count (u64 1))))))
+          (block
+           (if (call same at hs_true (len hs_true))
+            (block
+             (assign discard (call take hs_true (len hs_true)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_true (len calima_true)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+             (if (call same at hs_false (len hs_false))
+              (block
+               (assign discard (call take hs_false (len hs_false)))
+               (if (call has_failed)
+                (block
+                 (return (u64 0)))
+                (block
+))
+               (assign discard (call emit calima_false (len calima_false)))
+               (if (call has_failed)
+                (block
+                 (return (u64 0)))
+                (block
+)))
+              (block
+               (if (not (and (not (lt (get input byte at) (u8 97))) (not (lt (u8 122) (get input byte at)))))
+                (block
+                 (return (call record_failure (get state cursor (u64 0)))))
+                (block
+))
+               (assign discard (call read_atom))
+               (if (call has_failed)
+                (block
+                 (return (u64 0)))
+                (block
+)))))))))))
+      (block
+       (if (eq tag (u64 1))
+        (block
+         (if (lt kind (u64 6))
+          (block
+           (assign discard (call take space (len space)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+))
+           (if (eq kind (u64 1))
+            (block
+             (assign discard (call emit calima_add (len calima_add)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (eq kind (u64 2))
+            (block
+             (assign discard (call emit calima_sub (len calima_sub)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (eq kind (u64 3))
+            (block
+             (assign discard (call emit calima_mul (len calima_mul)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (or (eq kind (u64 4)) (eq kind (u64 5)))
+            (block
+             (assign discard (call emit calima_comma (len calima_comma)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (not (not (lt (u64 48) count)))
+            (block
+             (return (call record_failure (get state cursor (u64 0)))))
+            (block
+))
+           (put expression_tasks tag count (u64 3))
+           (assign count (add count (u64 1)))
+           (put expression_tasks tag count (u64 0))
+           (assign count (add count (u64 1))))
+          (block
+           (assign discard (call take close_paren (len close_paren)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+))
+           (assign discard (call emit close_paren (len close_paren)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+)))))
+        (block
+         (if (eq tag (u64 2))
+          (block
+           (assign at (get state cursor (u64 0)))
+           (assign op (u64 0))
+           (if (call same at hs_eq (len hs_eq))
+            (block
+             (assign op (u64 1))
+             (assign discard (call take hs_eq (len hs_eq)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_eq (len calima_eq)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (call same at hs_ne (len hs_ne))
+            (block
+             (assign op (u64 2))
+             (assign discard (call take hs_ne (len hs_ne)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_ne (len calima_ne)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (call same at hs_le (len hs_le))
+            (block
+             (assign op (u64 3))
+             (assign discard (call take hs_le (len hs_le)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_le (len calima_le)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (call same at hs_ge (len hs_ge))
+            (block
+             (assign op (u64 4))
+             (assign discard (call take hs_ge (len hs_ge)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_ge (len calima_ge)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (and (eq op (u64 0)) (call same at hs_lt (len hs_lt)))
+            (block
+             (assign op (u64 5))
+             (assign discard (call take hs_lt (len hs_lt)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_lt (len calima_lt)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (and (eq op (u64 0)) (call same at hs_gt (len hs_gt)))
+            (block
+             (assign op (u64 6))
+             (assign discard (call take hs_gt (len hs_gt)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_gt (len calima_gt)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (call same at hs_and (len hs_and))
+            (block
+             (assign op (u64 7))
+             (assign discard (call take hs_and (len hs_and)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_and (len calima_and)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (call same at hs_or (len hs_or))
+            (block
+             (assign op (u64 8))
+             (assign discard (call take hs_or (len hs_or)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+))
+             (assign discard (call emit calima_or (len calima_or)))
+             (if (call has_failed)
+              (block
+               (return (u64 0)))
+              (block
+)))
+            (block
+))
+           (if (not (lt (u64 0) op))
+            (block
+             (return (call record_failure (get state cursor (u64 0)))))
+            (block
+))
+           (if (not (not (lt (u64 48) count)))
+            (block
+             (return (call record_failure (get state cursor (u64 0)))))
+            (block
+))
+           (put expression_tasks tag count (u64 4))
+           (assign count (add count (u64 1)))
+           (put expression_tasks tag count (u64 0))
+           (assign count (add count (u64 1))))
+          (block
+           (assign discard (call take close_paren (len close_paren)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+))
+           (assign discard (call emit close_paren (len close_paren)))
+           (if (call has_failed)
+            (block
+             (return (u64 0)))
+            (block
+))))))))))
+   (return (u64 0))))
+ (fn emit_indent (params (level u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+   (if (not (not (lt (u64 16) level)))
+    (block
+     (return (call record_failure (get state cursor (u64 0)))))
+    (block
+))
+   (assign i (u64 0))
+   (while 17 (not (lt level i))
+    (block
+     (assign discard (call emit indent4 (len indent4)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign i (add i (u64 1)))))
+   (return (u64 0))))
+ (fn body (params (level u64)) (locals (discard u64)) (returns u64)
+  (block
+   (assign discard (call emit_indent level))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (if (call same (get state cursor (u64 0)) hs_if (len hs_if))
+    (block
+     (assign discard (call take hs_if (len hs_if)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_if_bare (len calima_if_bare)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call expression))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take hs_then (len hs_then)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_colon (len calima_colon)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call body (add level (u64 1))))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take hs_else (len hs_else)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit line_end (len line_end)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit_indent level))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_else_bare (len calima_else_bare)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call body (add level (u64 1))))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take close_paren (len close_paren)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+)))
+    (block
+     (assign discard (call emit calima_return_bare (len calima_return_bare)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call expression))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))))
+   (return (u64 0))))
+ (fn bad_profile_token (params) (locals (first u64) (at u64)) (returns u64)
+  (block
+   (assign at (u64 0))
+   (while 4096 (lt at (len input))
+    (block
+     (if (call name_char (get input byte at))
+      (block
+       (assign first at)
+       (while 49 (andthen (lt at (len input)) (call name_char (get input byte at)))
+        (block
+         (if (eq (sub at first) (u64 48))
+          (block
+           (return at))
+          (block
+))
+         (assign at (add at (u64 1)))))
+       (if (or (andthen (eq (sub at first) (len reserved_ctor)) (call same first reserved_ctor (len reserved_ctor))) (andthen (eq (sub at first) (len reserved_proto)) (call same first reserved_proto (len reserved_proto))))
+        (block
+         (return first))
+        (block
+)))
+      (block
+       (assign at (add at (u64 1)))))))
+   (return (len input))))
+ (fn parse (params) (locals (discard u64) (arity u64) (requirements u64) (locals_count u64) (at u64)) (returns u64)
+  (block
+   (put state cursor (u64 0) (call bad_profile_token))
+   (if (not (eq (get state cursor (u64 0)) (len input)))
+    (block
+     (return (call record_failure (get state cursor (u64 0)))))
+    (block
+))
+   (put state cursor (u64 0) (u64 0))
+   (put state out (u64 0) (u64 0))
+   (put state type_id (u64 0) (u64 0))
+   (assign discard (call take marker (len marker)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call take evaluation (len evaluation)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state name_first (u64 0) (get state cursor (u64 0)))
+   (assign discard (call emit calima_header (len calima_header)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call read_name))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state name_last (u64 0) (get state cursor (u64 0)))
+   (assign discard (call take signature_sep (len signature_sep)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call signature_type))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign arity (u64 0))
+   (while 13 (call same (get state cursor (u64 0)) signature_arrow (len signature_arrow))
+    (block
+     (if (not (lt arity (u64 12)))
+      (block
+       (return (call record_failure (get state cursor (u64 0)))))
+      (block
+))
+     (assign discard (call take signature_arrow (len signature_arrow)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call signature_type))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign arity (add arity (u64 1)))))
+   (put state arity (u64 0) arity)
+   (assign discard (call take line_end (len line_end)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state req_first (u64 0) (get state cursor (u64 0)))
+   (assign requirements (u64 0))
+   (while 17 (call same (get state cursor (u64 0)) hs_requirement (len hs_requirement))
+    (block
+     (if (not (lt requirements (u64 16)))
+      (block
+       (return (call record_failure (get state cursor (u64 0)))))
+      (block
+))
+     (assign discard (call take hs_requirement (len hs_requirement)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call skip_line))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign requirements (add requirements (u64 1)))))
+   (assign discard (call take hs_effects (len hs_effects)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign at (get state cursor (u64 0)))
+   (if (not (call same_source (get state name_first (u64 0)) (get state name_last (u64 0)) at))
+    (block
+     (return (call record_failure (get state cursor (u64 0)))))
+    (block
+))
+   (put state cursor (u64 0) (add at (sub (get state name_last (u64 0)) (get state name_first (u64 0)))))
+   (assign discard (call emit open_paren (len open_paren)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign arity (u64 0))
+   (while 13 (lt arity (get state arity (u64 0)))
+    (block
+     (assign discard (call take space (len space)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (if (lt (u64 0) arity)
+      (block
+       (assign discard (call emit comma_space (len comma_space)))
+       (if (call has_failed)
+        (block
+         (return (u64 0)))
+        (block
+)))
+      (block
+))
+     (assign discard (call read_name))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_param (len calima_param)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit_type))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign arity (add arity (u64 1)))))
+   (assign discard (call take hs_definition (len hs_definition)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state body_first (u64 0) (get state cursor (u64 0)))
+   (assign discard (call emit calima_arrow (len calima_arrow)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call emit_type))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call emit calima_colon (len calima_colon)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state cursor (u64 0) (get state req_first (u64 0)))
+   (assign requirements (u64 0))
+   (while 17 (call same (get state cursor (u64 0)) hs_requirement (len hs_requirement))
+    (block
+     (if (not (lt requirements (u64 16)))
+      (block
+       (return (call record_failure (get state cursor (u64 0)))))
+      (block
+))
+     (assign discard (call take hs_requirement (len hs_requirement)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_requirement (len calima_requirement)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call expression))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take line_end (len line_end)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit line_end (len line_end)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign requirements (add requirements (u64 1)))))
+   (assign discard (call take hs_effects (len hs_effects)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call emit calima_effects (len calima_effects)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (put state cursor (u64 0) (get state body_first (u64 0)))
+   (assign locals_count (u64 0))
+   (while 33 (call same (get state cursor (u64 0)) hs_local (len hs_local))
+    (block
+     (if (not (lt locals_count (u64 32)))
+      (block
+       (return (call record_failure (get state cursor (u64 0)))))
+      (block
+))
+     (assign discard (call take hs_local (len hs_local)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_local (len calima_local)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call read_name))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_param (len calima_param)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit_type))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take hs_local_assign (len hs_local_assign)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit calima_assign (len calima_assign)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call expression))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call take hs_local_end (len hs_local_end)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign discard (call emit line_end (len line_end)))
+     (if (call has_failed)
+      (block
+       (return (u64 0)))
+      (block
+))
+     (assign locals_count (add locals_count (u64 1)))))
+   (assign discard (call take hs_body_indent (len hs_body_indent)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (assign discard (call body (u64 0)))
+   (if (call has_failed)
+    (block
+     (return (u64 0)))
+    (block
+))
+   (if (not (eq (get state cursor (u64 0)) (len input)))
+    (block
+     (return (call record_failure (get state cursor (u64 0)))))
+    (block
+))
+   (return (get state out (u64 0)))))
+ (fn has_failed (params) (locals) (returns bool)
+  (block
+   (return (eq (get state failed (u64 0)) (u64 1)))))
+ (fn record_failure (params (at u64)) (locals) (returns u64)
+  (block
+   (if (not (call has_failed))
+    (block
+     (put state bad (u64 0) at)
+     (put state failed (u64 0) (u64 1)))
+    (block
+))
+   (return (u64 0))))
+ (fn part (params (piece (bytes read)) (count u64) (at u64)) (locals) (returns u64)
+  (block
+   (copy output at piece (u64 0) count)
+   (return (add at count))))
+ (fn decimal (params (value u64) (at u64)) (locals (n u64) (i u64) (v u64)) (returns u64)
+  (block
+   (assign n (u64 0))
+   (assign v value)
+   (while 20 (or (eq n (u64 0)) (lt (u64 0) v))
+    (block
+     (put digits byte n (cast u8 (add (u64 48) (urem v (u64 10)))))
+     (assign v (udiv v (u64 10)))
+     (assign n (add n (u64 1)))))
+   (assign i n)
+   (while 20 (lt (u64 0) i)
+    (block
+     (assign i (sub i (u64 1)))
+     (put output byte at (get digits byte i))
+     (assign at (add at (u64 1)))))
+   (return at)))
+ (fn diagnostic (params) (locals (i u64) (line u64) (column u64) (at u64)) (returns u64)
+  (block
+   (assign line (u64 0))
+   (assign column (u64 0))
+   (if (eq (get state failed (u64 0)) (u64 1))
+    (block
+     (assign line (u64 1))
+     (assign column (u64 1))
+     (assign i (u64 0))
+     (while 4096 (and (lt i (get state bad (u64 0))) (lt i (len input)))
+      (block
+       (if (eq (get input byte i) (u8 10))
+        (block
+         (assign line (add line (u64 1)))
+         (assign column (u64 1)))
+        (block
+         (assign column (add column (u64 1)))))
+       (assign i (add i (u64 1))))))
+    (block
+))
+   (assign at (call part prefix (len prefix) (u64 0)))
+   (assign at (call decimal line at))
+   (assign at (call part column_key (len column_key) at))
+   (assign at (call decimal column at))
+   (assign at (call part suffix (len suffix) at))
+   (return at)))
+ (fn main (params) (locals (discard u64)) (returns u64)
+  (block
+   (put state failed (u64 0) (u64 0))
+   (assign discard (call parse))
+   (return (call diagnostic)))))

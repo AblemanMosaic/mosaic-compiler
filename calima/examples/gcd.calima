@@ -1,0 +1,12 @@
+# Greatest common divisor by Euclid's algorithm.
+function gcd(a: u64, b: u64) -> u64:
+    require a > 0 or b > 0
+    effects none
+    var x: u64 = a
+    var y: u64 = b
+    var t: u64 = 0
+    while y != 0 limit 100:
+        t = remainder(x, y)
+        x = y
+        y = t
+    return x

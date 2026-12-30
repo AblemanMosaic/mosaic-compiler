@@ -1,0 +1,4 @@
+# quotient rounds toward zero: quotient(-7, 2) is -3.
+function quotient_toward_zero(a: i64, b: i64) -> i64:
+    effects none
+    return quotient(a, b)

@@ -1,0 +1,4 @@
+(module reject_diag_scanner (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 1) (output 8)
+ (fn main (params) (locals) (returns u64)
+  (block (return (u64 0))))))

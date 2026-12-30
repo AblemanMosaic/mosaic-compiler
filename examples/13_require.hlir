@@ -1,0 +1,18 @@
+; 13 require: stop with a code of your own.
+; Teaches: (require CONDITION) halts 10 when the condition is false; (require CONDITION CODE)
+; halts with CODE, which is a plain number 12..31 (the codes below 12 are the language's own).
+; A halted run has no output. Natively the halt code is the exit code of the process.
+; Checks a tiny message: at least 2 bytes (else 12), first byte 'M' (else 13), second byte the
+; count of bytes that follow (else 10). Echoes the bytes that follow.
+(module require_demo (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 34) (output 32)
+ (fn main (params) (locals (n u64) (i u64)) (returns u64)
+  (block
+   (require (not (lt (len input) (u64 2))) 12)
+   (require (eq (get input byte (u64 0)) (u8 77)) 13)
+   (assign n (cast u64 (get input byte (u64 1))))
+   (require (eq (add n (u64 2)) (len input)))
+   (while 32 (lt i n) (block
+    (put output byte i (get input byte (add i (u64 2))))
+    (assign i (add i (u64 1)))))
+   (return n))))

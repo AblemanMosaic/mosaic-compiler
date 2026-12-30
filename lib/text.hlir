@@ -1,0 +1,263 @@
+(module mosaic_text (profile sh2) (entry tx_main)
+ (fuel 2000000) (effects bounded_stream) (input 4160) (output 4096)
+ ; Mosaic text library r001 (r004 candidate, stage S1): text as bytes, in plain HLIR.
+ ;
+ ; WHICH ARENA.  An HLIR function cannot take a region as a parameter, so every function here
+ ; works on ONE named scratch arena, tx_buf, addressed by byte offsets.  A game module that
+ ; merges the library declares the arena itself (any size up to 65,536 bytes):
+ ;     (arena tx_buf 4096 (record (byte u8)))
+ ; and moves bytes in and out at the edges: tx_take (input -> tx_buf), tx_emit (tx_buf ->
+ ; output), and for one of its own data or byte arenas a loop of its own, three lines:
+ ;     (while 65536 (lt i n) (block
+ ;       (put tx_buf byte (add to i) (get my_words byte (add from i)))
+ ;       (assign i (add i (u64 1)))))
+ ; The other way to do it, one copy of the library per arena, would repeat every function for
+ ; every arena; the scratch arena costs one copy of the bytes that are worked on instead.
+ ;
+ ; MERGING.  Take every (define tx_...) and every (fn tx_...) except tx_main (this file's own
+ ; check driver), in this order.  Nothing here uses a quote, a data form or a platform form:
+ ; the library is the r002/r003 language and merges into sealed and platform modules alike.
+ ;
+ ; RULES.  An offset is a byte index into tx_buf.  A function that writes returns the offset
+ ; just past what it wrote.  The caller keeps ranges inside tx_buf: a range past its end halts
+ ; with code 4, as any index does.  Longest outputs: tx_put_u 20 bytes, tx_put_i 20,
+ ; tx_put_fixed 21 + places (at most 40).  No function here halts for any argument values
+ ; as long as its ranges are inside tx_buf (and, for tx_take and tx_emit, inside the streams).
+ ;
+ ; tx_put_fixed (at, x, places): x in decimal with exactly `places` digits after the point
+ ; (no point when places is 0).  ROUNDING: the exact binary value of x times 10^places is
+ ; rounded to the nearest integer, a tie away from zero.  No floating-point operation is used:
+ ; the 53-bit significand times 5^places is a 128-bit integer product, shifted, so the result
+ ; is exact for every x.  A minus sign is written when x is below zero, also when every digit
+ ; is 0 ("-0.00"); minus zero is written without one.  This is what JavaScript's toFixed
+ ; gives.  Outside the domain it writes a word instead of digits: "nan", "inf", "-inf", and
+ ; "ovf" when places is above 19 or the rounded magnitude times 10^places is 2^64 or more.
+ ;
+ ; Fuel, roughly: copies and scans 4 a byte; tx_put_u 6 a digit; tx_put_fixed under 400.
+ ;
+ ; tx_main is the check driver (tests/run.mjs).  Input: word 0 = operation, words 1..3 =
+ ; a, b, c, bytes from 32 = payload (copied to tx_buf at 0 first; its length = input - 32).
+ ; Output: the bytes written, or one 8-byte word.
+ (arena tx_buf 4160 (record (byte u8)))
+ (define tx_m32 (u64 4294967295))
+ (define tx_top (u64 9223372036854775808))
+ (define tx_all (u64 18446744073709551615))
+
+ ; ---- moving bytes ----------------------------------------------------------------------
+ ; tx_buf[from..from+n) -> tx_buf[to..to+n); the ranges may overlap.  Returns to + n.
+ (fn tx_copy (params (from u64) (to u64) (n u64)) (locals (i u64)) (returns u64)
+  (block
+   (if (lt from to)
+    (block
+     (assign i n)
+     (while 65536 (lt (u64 0) i) (block
+       (assign i (sub i (u64 1)))
+       (put tx_buf byte (add to i) (get tx_buf byte (add from i))))))
+    (block
+     (assign i (u64 0))
+     (while 65536 (lt i n) (block
+       (put tx_buf byte (add to i) (get tx_buf byte (add from i)))
+       (assign i (add i (u64 1)))))))
+   (return (add to n))))
+ ; input[from..from+n) -> tx_buf[to..).  Returns to + n.
+ (fn tx_take (params (from u64) (to u64) (n u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 65536 (lt i n) (block
+     (put tx_buf byte (add to i) (get input byte (add from i)))
+     (assign i (add i (u64 1)))))
+   (return (add to n))))
+ ; tx_buf[from..from+n) -> output[to..).  Returns to + n.
+ (fn tx_emit (params (from u64) (to u64) (n u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 65536 (lt i n) (block
+     (put output byte (add to i) (get tx_buf byte (add from i)))
+     (assign i (add i (u64 1)))))
+   (return (add to n))))
+ ; n copies of byte at tx_buf[to..).  Returns to + n.
+ (fn tx_fill (params (to u64) (n u64) (byte_value u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 65536 (lt i n) (block
+     (put tx_buf byte (add to i) (cast u8 byte_value))
+     (assign i (add i (u64 1)))))
+   (return (add to n))))
+
+ ; ---- comparing and searching -----------------------------------------------------------
+ ; Bytes a..a+n against b..b+n as unsigned bytes: 0 equal, 1 the first is less, 2 it is greater.
+ (fn tx_cmp (params (a u64) (b u64) (n u64)) (locals (i u64) (x u64) (y u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 65536 (lt i n) (block
+     (assign x (cast u64 (get tx_buf byte (add a i))))
+     (assign y (cast u64 (get tx_buf byte (add b i))))
+     (if (lt x y) (block (return (u64 1))) (block))
+     (if (lt y x) (block (return (u64 2))) (block))
+     (assign i (add i (u64 1)))))
+   (return (u64 0))))
+ (fn tx_eq (params (a u64) (b u64) (n u64)) (locals) (returns bool)
+  (block (return (eq (call tx_cmp a b n) (u64 0)))))
+ ; The offset of the first byte equal to byte_value in from..from+n, or from + n when there is none.
+ (fn tx_find (params (from u64) (n u64) (byte_value u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 65536 (lt i n) (block
+     (if (eq (cast u64 (get tx_buf byte (add from i))) byte_value) (block (return (add from i))) (block))
+     (assign i (add i (u64 1)))))
+   (return (add from n))))
+ ; The length of the zero-ended run at from, looking at no more than limit bytes (limit when no zero).
+ (fn tx_zlen (params (from u64) (limit u64)) (locals) (returns u64)
+  (block (return (sub (call tx_find from limit (u64 0)) from))))
+ ; UTF-8 code points in from..from+n: the bytes that are not continuation bytes (10xxxxxx).
+ ; For well-formed UTF-8 that is the number of code points.
+ (fn tx_utf8_count (params (from u64) (n u64)) (locals (i u64) (count u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (assign count (u64 0))
+   (while 65536 (lt i n) (block
+     (if (eq (band (cast u64 (get tx_buf byte (add from i))) (u64 192)) (u64 128))
+      (block)
+      (block (assign count (add count (u64 1)))))
+     (assign i (add i (u64 1)))))
+   (return count)))
+
+ ; ---- numbers ---------------------------------------------------------------------------
+ ; The low `width` decimal digits of v, zero-padded, at `at`.  Returns at + width.
+ (fn tx_put_pad (params (at u64) (v u64) (width u64)) (locals (i u64) (t u64)) (returns u64)
+  (block
+   (assign i width)
+   (assign t v)
+   (while 64 (lt (u64 0) i) (block
+     (assign i (sub i (u64 1)))
+     (put tx_buf byte (add at i) (cast u8 (add (u64 48) (urem t (u64 10)))))
+     (assign t (udiv t (u64 10)))))
+   (return (add at width))))
+ ; v in decimal, no padding.
+ (fn tx_put_u (params (at u64) (v u64)) (locals (n u64) (t u64)) (returns u64)
+  (block
+   (assign n (u64 1))
+   (assign t (udiv v (u64 10)))
+   (while 20 (lt (u64 0) t) (block
+     (assign n (add n (u64 1)))
+     (assign t (udiv t (u64 10)))))
+   (return (call tx_put_pad at v n))))
+ ; v as a signed 64-bit number (two's complement) in decimal.
+ (fn tx_put_i (params (at u64) (v u64)) (locals) (returns u64)
+  (block
+   (if (lt v tx_top) (block (return (call tx_put_u at v))) (block))
+   (put tx_buf byte at (u8 45))
+   (return (call tx_put_u (add at (u64 1)) (sub (u64 0) v)))))
+ ; The high 64 bits of the 128-bit product a * b ((mul a b) is the low 64).
+ (fn tx_mulhi (params (a u64) (b u64)) (locals (a0 u64) (a1 u64) (b0 u64) (b1 u64) (t u64) (u u64)) (returns u64)
+  (block
+   (assign a0 (band a tx_m32))
+   (assign a1 (lshr a (u64 32)))
+   (assign b0 (band b tx_m32))
+   (assign b1 (lshr b (u64 32)))
+   (assign t (add (mul a1 b0) (lshr (mul a0 b0) (u64 32))))
+   (assign u (add (mul a0 b1) (band t tx_m32)))
+   (return (add (add (mul a1 b1) (lshr t (u64 32))) (lshr u (u64 32))))))
+ ; Three bytes at `at` (a word for a value outside tx_put_fixed's domain).
+ (fn tx_put3 (params (at u64) (c0 u64) (c1 u64) (c2 u64)) (locals) (returns u64)
+  (block
+   (put tx_buf byte at (cast u8 c0))
+   (put tx_buf byte (add at (u64 1)) (cast u8 c1))
+   (put tx_buf byte (add at (u64 2)) (cast u8 c2))
+   (return (add at (u64 3)))))
+ ; x with `places` digits after the point; see RULES above.
+ (fn tx_put_fixed (params (at u64) (x f64) (places u64))
+  (locals (bits u64) (e u64) (m u64) (p5 u64) (i u64) (hi u64) (lo u64) (t u64) (s u64)
+          (q u64) (r u64) (bad bool) (p10 u64) (to u64))
+  (returns u64)
+  (block
+   (assign bits (cast u64 x))
+   (assign e (band (lshr bits (u64 52)) (u64 2047)))
+   (assign m (band bits (u64 4503599627370495)))
+   (assign to at)
+   (if (eq e (u64 2047))
+    (block
+     (if (eq m (u64 0))
+      (block
+       (if (lt bits tx_top) (block) (block (put tx_buf byte to (u8 45)) (assign to (add to (u64 1)))))
+       (return (call tx_put3 to (u64 105) (u64 110) (u64 102))))
+      (block))
+     (return (call tx_put3 to (u64 110) (u64 97) (u64 110))))
+    (block))
+   (if (lt (u64 19) places) (block (return (call tx_put3 to (u64 111) (u64 118) (u64 102)))) (block))
+   ; |x| = m * 2^(e - 1075), with the hidden bit put in for a normal number
+   (if (eq e (u64 0)) (block (assign e (u64 1))) (block (assign m (bor m (u64 4503599627370496)))))
+   (assign p5 (u64 1))
+   (assign i (u64 0))
+   (while 20 (lt i places) (block
+     (assign p5 (mul p5 (u64 5)))
+     (assign i (add i (u64 1)))))
+   ; |x| * 10^places = (hi, lo) * 2^(e + places - 1075)
+   (assign hi (call tx_mulhi m p5))
+   (assign lo (mul m p5))
+   (assign t (add e places))
+   (assign bad false)
+   (assign q (u64 0))
+   (assign r (u64 0))
+   (if (lt t (u64 1075))
+    (block
+     ; shift right by s (1..1074); r = the bit just below the cut, so q + r rounds a tie up
+     (assign s (sub (u64 1075) t))
+     (if (lt s (u64 64))
+      (block
+       (if (eq (lshr hi s) (u64 0)) (block) (block (assign bad true)))
+       (assign q (bor (shl hi (sub (u64 64) s)) (lshr lo s)))
+       (assign r (band (lshr lo (sub s (u64 1))) (u64 1))))
+      (block
+       (if (eq s (u64 64))
+        (block (assign q hi) (assign r (lshr lo (u64 63))))
+        (block
+         (if (lt s (u64 128))
+          (block
+           (assign q (lshr hi (sub s (u64 64))))
+           (assign r (band (lshr hi (sub s (u64 65))) (u64 1))))
+          (block
+           (if (eq s (u64 128)) (block (assign r (lshr hi (u64 63)))) (block))))))))
+     (if (andthen (eq r (u64 1)) (eq q tx_all)) (block (assign bad true)) (block))
+     (assign q (add q r)))
+    (block
+     ; shift left by s (0..990): exact, it only has to fit 64 bits
+     (assign s (sub t (u64 1075)))
+     (if (eq hi (u64 0)) (block) (block (assign bad true)))
+     (if (lt s (u64 64))
+      (block
+       (if (orelse (eq s (u64 0)) (eq (lshr lo (sub (u64 64) s)) (u64 0))) (block) (block (assign bad true)))
+       (assign q (shl lo s)))
+      (block (assign bad true)))))
+   (if bad (block (return (call tx_put3 to (u64 111) (u64 118) (u64 102)))) (block))
+   (if (lt tx_top bits) (block (put tx_buf byte to (u8 45)) (assign to (add to (u64 1)))) (block))
+   (if (eq places (u64 0)) (block (return (call tx_put_u to q))) (block))
+   (assign p10 (shl p5 places))
+   (assign to (call tx_put_u to (udiv q p10)))
+   (put tx_buf byte to (u8 46))
+   (return (call tx_put_pad (add to (u64 1)) (urem q p10) places))))
+
+ ; ---- the check driver ------------------------------------------------------------------
+ (fn tx_word (params (v u64)) (locals) (returns u64)
+  (block (putword output byte (u64 0) v) (return (u64 8))))
+ (fn tx_main (params) (locals (op u64) (a u64) (b u64) (c u64) (n u64) (to u64)) (returns u64)
+  (block
+   (require (orelse (lt (u64 32) (len input)) (eq (len input) (u64 32))) 20)
+   (assign op (getword input byte (u64 0)))
+   (assign a (getword input byte (u64 8)))
+   (assign b (getword input byte (u64 16)))
+   (assign c (getword input byte (u64 24)))
+   (assign n (sub (len input) (u64 32)))
+   (assign to (call tx_take (u64 32) (u64 0) n))
+   (if (eq op (u64 1)) (block (return (call tx_emit (u64 0) (u64 0) (call tx_put_u (u64 0) a)))) (block))
+   (if (eq op (u64 2)) (block (return (call tx_emit (u64 0) (u64 0) (call tx_put_i (u64 0) a)))) (block))
+   (if (eq op (u64 3)) (block (return (call tx_emit (u64 0) (u64 0) (call tx_put_fixed (u64 0) (cast f64 a) b)))) (block))
+   (if (eq op (u64 4)) (block (return (call tx_word (call tx_utf8_count (u64 0) n)))) (block))
+   (if (eq op (u64 5)) (block (return (call tx_word (call tx_cmp a b c)))) (block))
+   (if (eq op (u64 6)) (block (return (call tx_word (call tx_find a b c)))) (block))
+   (if (eq op (u64 7)) (block (return (call tx_word (call tx_zlen a b)))) (block))
+   (if (eq op (u64 8)) (block (assign to (call tx_copy a b c)) (return (call tx_emit (u64 0) (u64 0) n))) (block))
+   (if (eq op (u64 9)) (block (if (call tx_eq a b c) (block (return (call tx_word (u64 1)))) (block)) (return (call tx_word (u64 0)))) (block))
+   (if (eq op (u64 10)) (block (assign to (call tx_fill a b c)) (return (call tx_emit (u64 0) (u64 0) n))) (block))
+   (require false 21)
+   (return (u64 0)))))

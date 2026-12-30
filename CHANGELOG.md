@@ -1,0 +1,211 @@
+# Mosaic Compiler changelog
+
+## r026
+
+- Rebuild the compiler and two MoMeCom machine editions from public source inputs on Windows and Linux x64.
+- Add a Tessera recipe reader and constructor, 51 recipes and independent hosted checks for 25 SH2 inputs per host.
+- Preserve the r025 compiler bytes. Full constitutional derivation remains open.
+
+## r025
+
+This snapshot extends the workflow available after the first compiler
+bootstrap. It keeps the three output formats from r024.
+
+- Build, check, run, inspect and explain programs with the Windows and
+  Linux scripts in `native/`. The scripts use an existing Mosaic compiler
+  and the checked-in Tessera sources. Native fixed-point checks also run
+  without Node or Python.
+- On Windows, relative build outputs now follow the current PowerShell
+  directory even after `Set-Location`.
+- Compile bounded Calima programs with multiple functions, checked calls
+  to earlier functions, requirements, fixed arrays, stream effects, loops,
+  integers and floating point. The three-line pilot from r024 remains a
+  valid input. See the [Native Calima contract](native/CALIMA-PILOT.md).
+- Use nine bounded source profiles through the Native scripts. C, Go,
+  Python, Rust and strict Haskell project to Calima. Forth, COBOL, Scheme
+  and numbered BASIC use dedicated Tessera frontends. The Native C view
+  is distinct from the Node-based C-to-MCIR frontend.
+- Trace compiled byte ranges back to source expressions, including
+  WebAssembly ranges emitted by the compiler. Explain reports original
+  source positions for supported refusals. Some generated ranges and
+  ambiguous errors still have limited locations.
+- Run the window counter on Win32 and Linux X11 with matching event and
+  drawing checks. WebAssembly replay exercises the same declared effects.
+  The [window contract](WINDOW-ABI.md) describes display and text limits.
+- Check ordinary modules, fixed stack limits and trusted binding use
+  separately. Raw `native_exec` still requires explicit trust.
+- Explore programs and target bytes offline with the new
+  [Compiler Explorer](explorer/README.md).
+
+See [language coverage](LANGUAGE-COVERAGE.md) and
+[Native qualification](NATIVE-CLOSURE.md) for the tested boundaries.
+Full Native Calima and diagnostic parity remain open.
+
+## r024: bounded Native Calima lane and language depth
+
+The Tessera-authored Native Calima pilot now accepts nine exact return expressions and emits
+a two-entry source-location map. Windows and Linux host scripts build this admitted slice
+into native or WebAssembly programs without Node. Its text, map and refusals are checked
+against the Node frontend, and the compiled programs run on both native hosts.
+The Native compiler engine rejects empty output, unexpected output formats and malformed
+diagnostic frames. The compiler-owned window counter has fixed failure responses in the
+WebAssembly contract, with a native Linux missing-display check.
+CI now schedules fixed 2 MiB stack probes on Windows Server 2022 and Ubuntu 22.04 as
+additional host measurements.
+The Windows Node-free Calima script uses temporary binary files and `cmd` redirection for
+compiler input and output, and labels every build stage; CI checks that lane separately before the long
+qualification job.
+A bounded Calima Base64 stream matches an independent encoder; the C subset gains a
+`getchar`/`putchar` decimal formatter compared with GCC on 120 inputs per host. The Forth
+subset adds `OVER` and `ROT`, compared with a separate Python evaluator. The compiler source
+and the previously compiled program bytes are unchanged. Full qualification passed from a
+clean local copy in 867.2 seconds, including 5,453 native programs, 14,942 runs and 120 GCC
+C comparisons. The Windows and Linux suite lists passed 13/13 and 21/21. GitHub CI is
+scheduled by publication and is not included in these local results.
+
+## r023: native compiler engine and bootstrap evidence
+
+The unified CLI can select a Native, Hosted or Compare compiler engine. Native compilation uses
+the self-hosted executable on Windows or Linux and builds a temporary native cross-target writer
+when requested. The clean source-only bootstrap remains available, and host-specific fixed-point
+records can be joined across CI systems. Native source maps and original-language locations use
+the same compiled output as the CLI; WebAssembly map provenance remains explicitly Hybrid.
+The Linux compiler now emits a binary source-offset frame on stderr for refusals, allowing
+Native mode to explain source locations without a Hosted compiler run. Ordinary Linux programs
+retain empty stderr on halt; the diagnostic frame is limited to the compiler executable.
+The CLI can select a Windows PE stack reserve explicitly, with a fixed test that checks the
+header-only difference and executes the selected binary on Windows.
+A narrowly defined Calima frontend written in Tessera now lowers selected two-argument u64
+arithmetic forms to the exact output of the existing Calima frontend on both native hosts and
+WebAssembly. Its grammar and missing source-location sidecar remain explicit pilot limits.
+
+## r022: unified frontend workflow
+
+The unified CLI now recognizes all ten bounded source frontends by extension or explicit
+language. Build, check, run, inspect and explain share the same frontend routes; Inspect
+reports original-source locations, and frontend refusals retain source coordinates where
+available. Calima and the checked-integer profiles accept source-level run arguments. The C
+sidecar now retains direct expression origins as well as statement and function origins.
+The hosted compiler has measured input and fine-map output headroom. A bounded Forth stack
+profile and a COMP20C COBOL value slice now lower to all three targets and are checked against
+separate Python interpreters.
+The compiler's Tessera source and previously compiled program bytes are unchanged.
+
+## r021: C statement source locations
+
+Mosaic Compiler r021 keeps the r020 compiler bytes. The C reader retains statement and function origins in memory while leaving canonical MCIR JSON
+unchanged. The C lowering records generated Tessera spans without changing its text or compiled
+bytes. `tools/source-locations.mjs` joins those spans to the three targets' map2 byte ranges and
+marks generated helper code separately. Nested loops, branches, switches and multiple statements
+on one line are covered by the source-location suite.
+
+## r020: language coverage and source locations
+
+Mosaic Compiler r020 keeps the r019 compiler bytes. Calima gained ordered fixed-array initializer
+lists and a byte-to-hex stream example. The C front end gained file-level scalar-field struct
+initialization, exercised by a CSV shape counter against GCC on Windows and Linux.
+Source-language locations now join selected
+frontend semantic units to Tessera map2 byte ranges on all three targets; C currently joins
+at function granularity. Defined-input comparisons with pinned GHC 9.4.7 and Guile 3.0.9
+are retained as runnable suites. The historical 50/73-profile catalogs are still unverified
+without their manifests. Full local qualification passed in 1,183 seconds, including 44 Calima
+examples, 107 GCC C comparisons, the regenerated playground, 5,453 native programs and 13
+end-to-end checks. The compiler's Tessera source and existing output bytes are unchanged.
+
+## r019: bounded language paths
+
+Mosaic Compiler r019 keeps the r018 compiler bytes and adds six bounded source paths to Tessera:
+Go, Python, Rust, restricted Haskell, Scheme and numbered BASIC. The direct language-coverage
+matrix distinguishes these from the separate Polyglot and R025 successor evidence.
+
+The retained Mosaic Polyglot checked-integer parser now admits bounded Go, Python and Rust
+source fragments and restricted strict Haskell forms in this repository. It checks canonical
+identity, projects to Calima and lowers through the existing Tessera compiler. A new suite
+checks native Windows, native Linux and WebAssembly execution, refusal behavior and compiler
+WebAssembly bytes; separate defined-input cases compare Go, Python and Rust with their own
+toolchains. The compiler's Tessera source and output bytes for existing programs are unchanged.
+An R025-style Scheme subset now lowers modular-u64 `let`, arithmetic, comparison and `if` forms
+directly to Tessera. Its exact predecessor fixture and additional positive/refusal cases pass on
+Windows, Linux and WebAssembly. The R025 MCCT target remains a separate lineage.
+The R025-style numbered BASIC subset also lowers through Tessera, with exact fixture and
+modular-u64 checks on both native hosts and WebAssembly. Ten local Scheme/BASIC comparisons
+agree with the archived R025 evaluator; that archive is not included in this repository.
+
+## r018: Core v1 and explicit host boundaries
+
+Mosaic Compiler r018 keeps the r017 compiler bytes and adds Core v1 conformance,
+measured host boundaries and varied-environment rebuild checks.
+
+Core v1 now has a fixed source and execution suite, a tested-host matrix and
+rebuild checks under varied paths and environment values. Fixed Core and raw
+`sh2` stack probes pass with a 2 MiB native stack budget on the measured hosts;
+the call-frame estimate excludes storage, and a 1 MiB Windows Core probe
+overflowed. All conformance profiles exclude the trusted `native_exec` binding;
+the unified CLI requires an explicit flag to compile a source that declares it.
+The self-hosted compiler and accepted program bytes are unchanged.
+
+## r017
+
+Mosaic Compiler r017 compiled Tessera to
+standalone Windows x64 and Linux x64 programs and to WebAssembly. The compiler
+is written in Tessera, bootstraps with Node alone and rebuilds itself to the
+same bytes. Calima and a bounded C front end lower to Tessera.
+
+## Maturity I
+
+The compiler now checks a conservative 512 KiB call-stack envelope for every
+`sh2` module. It refuses call cycles without `(depth N)` and oversized call
+paths in category 18. Programs that pass retain their existing output bytes;
+the pinned r005 set still passes all 210 compatibility checks.
+The Linux GCC-free qualification now replays the typed native demo for 200 frames
+and 994 callbacks, checking four final arenas against WebAssembly. Windows
+continues to check those frames against both Python and WebAssembly.
+
+Four checked conformance profiles (`core`, `core-f64`, `platform`, `system`) give
+new `sh2` modules an explicit call-depth and declared-resource envelope. A
+boundary program reaches 131,072 declared cells, 128 locals and halt 32 on
+Windows, Linux and WebAssembly. The profile checker also rejects an estimated
+call stack above 512 KiB. The profile check is available through the
+unified CLI; the call-stack refusal also applies to raw `sh2`.
+
+The CLI now builds, checks, runs, inspects and explains on both native systems.
+Seeded differential checks compare native execution with the compiler's
+WebAssembly output and the JavaScript target; they reduce failing programs and
+input bytes. CI runs them on both systems. A fixed benchmark emits one JSON
+record of compiler identity, output hashes, timings and source-capacity checks
+per system.
+
+## Native applications
+
+Declared system effects provide console input and output, a monotonic clock,
+bounded file input and output, and process arguments without a C host. A
+compiler-owned window effect opens, draws, receives input and closes a window
+through USER32/GDI32 on Windows or raw X11 on Linux. The same bounded binding
+is available as a WebAssembly import. `apps/window_counter.hlir` exercises the
+whole window path on both native targets and in WebAssembly. `WINDOW-ABI.md`
+lists the current contract and its remaining limits.
+
+## GCC-free qualification
+
+The compiler writes complete native programs without a linker or assembler.
+The optional C loader emits its ABI bridge as bytes. In the GCC-free
+qualification, Tessera validates and projects native bodies, then executes
+the accepted carrier jobs and typed demo through the trusted `native_exec`
+effect. Python and WebAssembly provide independent expected results; the C
+carrier and GCC remain independent comparisons when available.
+
+The current Windows GCC-free result matched 5,453 jobs, 14,942 frames,
+146,374 callbacks and 14,603 final arena digests. The typed demo matched
+200 frames and 994 callbacks. The Linux path checked compiler-built ELF
+programs, the native carrier, the loader refusal set and a complete X11
+window application. `python -B qualify.py` and `python -B qualify.py --no-gcc`
+produce the detailed reports; GitHub CI runs both paths and compares the
+compiler built on Windows and Linux.
+
+## Compatibility and boundaries
+
+The compatibility suite checks the pinned r005 program bytes. `LANGUAGE.md`
+and `LANGUAGE.json` define the current language, while `ROADMAP.md` records
+known differences and future work. The trusted native execution shim checks
+extents but is not a proof of memory safety; a body must pass validation before
+execution.

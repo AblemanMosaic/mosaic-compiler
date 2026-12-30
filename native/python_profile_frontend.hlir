@@ -1,0 +1,426 @@
+; Canonical restricted Python profile to Calima, line by line.
+(module python_profile_frontend (profile sh2) (entry main) (fuel 1000000)
+ (effects bounded_stream) (input 4096) (output 8192)
+ (arena state 1 (record (cursor u64) (out u64)))
+ (arena frames 48 (record (expect u64)))
+ (data py_and (bytes " and "))
+ (data py_or (bytes " or "))
+ (data py_not (bytes "not "))
+ (data py_eq_tail (bytes "= "))
+ (data py_comma (bytes ", "))
+ (data py_def (bytes "def "))
+ (data cal_def (bytes "function "))
+ (data py_i32 (bytes "I32"))
+ (data py_u64 (bytes "U64"))
+ (data cal_i32 (bytes "i32"))
+ (data cal_u64 (bytes "u64"))
+ (data py_req (bytes "    # @mosaic require "))
+ (data cal_req (bytes "    require "))
+ (data py_effects (bytes "    # @mosaic effects none"))
+ (data cal_effects (bytes "    effects none"))
+ (data py_local_i32 (bytes ": I32 = "))
+ (data py_local_u64 (bytes ": U64 = "))
+ (data type_colon (bytes ": "))
+ (data py_header_arrow (bytes ") -> "))
+ (data cal_var (bytes "var "))
+ (data py_while (bytes "while "))
+ (data py_if (bytes "if "))
+ (data py_else (bytes "else:"))
+ (data py_return (bytes "return "))
+ (data py_assignment (bytes " = "))
+ (data py_limit (bytes ": # @mosaic limit "))
+ (data cal_limit (bytes " limit "))
+ (data py_true (bytes "True"))
+ (data py_false (bytes "False"))
+ (data py_quotient (bytes "quotient("))
+ (data py_remainder (bytes "remainder("))
+ (data cal_true (bytes "true"))
+ (data cal_false (bytes "false"))
+ (data colon (bytes ":"))
+ (data reserved_ctor (bytes "constructor"))
+ (data reserved_proto (bytes "prototype"))
+ (fn same (params (at u64) (piece (bytes read)) (piece_length u64))
+  (locals (i u64)) (returns bool)
+  (block
+   (if (lt (len input) (add at piece_length)) (block (return false)) (block))
+   (assign i (u64 0))
+   (while 64 (lt i piece_length) (block
+    (if (not (eq (get input byte (add at i)) (get piece byte i)))
+     (block (return false)) (block))
+    (assign i (add i (u64 1)))))
+   (return true)))
+ (fn has (params (first u64) (last u64) (piece (bytes read)) (piece_length u64))
+  (locals (at u64)) (returns bool)
+  (block
+   (assign at first)
+   (while 4097 (not (lt last (add at piece_length))) (block
+    (if (call same at piece piece_length) (block (return true)) (block))
+    (assign at (add at (u64 1)))))
+   (return false)))
+ (fn name_char (params (ch u8)) (locals) (returns bool)
+  (block
+   (return (or (and (not (lt ch (u8 65))) (not (lt (u8 90) ch)))
+    (or (and (not (lt ch (u8 97))) (not (lt (u8 122) ch)))
+     (or (and (not (lt ch (u8 48))) (not (lt (u8 57) ch)))
+      (eq ch (u8 95))))))))
+ (fn assignment_line (params (first u64) (last u64))
+  (locals (at u64)) (returns bool)
+  (block
+   (assign at first)
+   (while 64 (andthen (lt at last) (call name_char (get input byte at))) (block
+    (assign at (add at (u64 1)))))
+   (return (and (lt first at) (and (lt (add at (len py_assignment)) last)
+    (call same at py_assignment (len py_assignment)))))))
+ (fn word_at (params (at u64) (last u64) (piece (bytes read)) (piece_length u64))
+  (locals) (returns bool)
+  (block
+   (if (lt last (add at piece_length)) (block (return false)) (block))
+   (if (not (call same at piece piece_length)) (block (return false)) (block))
+   (if (lt (u64 0) at) (block
+    (if (call name_char (get input byte (sub at (u64 1))))
+     (block (return false)) (block))) (block))
+   (if (lt (add at piece_length) (len input)) (block
+    (if (call name_char (get input byte (add at piece_length)))
+     (block (return false)) (block))) (block))
+   (return true)))
+ (fn canonical_layout (params (first u64) (last u64))
+  (locals (at u64) (ch u8) (hashes u64)) (returns bool)
+  (block
+   (if (andthen (lt first last)
+    (eq (get input byte (sub last (u64 1))) (u8 32)))
+    (block (put state cursor (u64 0) (sub last (u64 1))) (return false)) (block))
+   (assign at first)
+   (while 4097 (andthen (lt at last)
+    (eq (get input byte at) (u8 32)))
+    (block (assign at (add at (u64 1)))))
+   (assign hashes (u64 0))
+   (while 4097 (lt at last) (block
+    (put state cursor (u64 0) at)
+    (assign ch (get input byte at))
+    (if (andthen (eq ch (u8 32))
+      (andthen (lt (add at (u64 1)) last)
+       (eq (get input byte (add at (u64 1))) (u8 32))))
+     (block (return false)) (block))
+    (if (eq ch (u8 35)) (block
+     (if (not (or
+       (and (eq at (add first (u64 4)))
+        (or (call same first py_req (len py_req)) (call same first py_effects (len py_effects))))
+       (andthen (not (lt at (add first (u64 2))))
+        (call same (sub at (u64 2)) py_limit (len py_limit)))))
+      (block (return false)) (block))
+     (assign hashes (add hashes (u64 1)))
+     (if (lt (u64 1) hashes) (block (return false)) (block))) (block))
+    (if (eq ch (u8 44)) (block
+     (if (eq at first) (block (return false)) (block))
+     (if (eq (get input byte (sub at (u64 1))) (u8 32))
+      (block (return false)) (block))
+     (if (not (lt (add at (u64 2)) last))
+      (block (return false)) (block))
+     (if (not (eq (get input byte (add at (u64 1))) (u8 32)))
+      (block (return false)) (block))
+     (if (eq (get input byte (add at (u64 2))) (u8 32))
+      (block (return false)) (block))) (block))
+    (if (andthen (lt (add at (u64 1)) last)
+      (and (eq ch (u8 40)) (eq (get input byte (add at (u64 1))) (u8 32))))
+     (block (return false)) (block))
+    (if (andthen (lt first at)
+      (and (or (eq ch (u8 41)) (eq ch (u8 58)))
+       (eq (get input byte (sub at (u64 1))) (u8 32))))
+     (block (return false)) (block))
+    (assign at (add at (u64 1)))))
+   (put state cursor (u64 0) first)
+   (return true)))
+ ; Canonical Python projections parenthesize every operator. Each frame
+ ; expects a binary operator (1), a helper comma (2), or a closing ')' (3).
+ (fn digit (params (ch u8)) (locals) (returns bool)
+  (block (return (and (not (lt ch (u8 48))) (not (lt (u8 57) ch))))))
+ (fn binary_end (params (at u64) (last u64))
+  (locals (ch u8)) (returns u64)
+  (block
+   (if (not (andthen (lt (add at (u64 2)) last) (eq (get input byte at) (u8 32))))
+    (block (return at)) (block))
+   (if (call same at py_and (len py_and)) (block (return (add at (len py_and)))) (block))
+   (if (call same at py_or (len py_or)) (block (return (add at (len py_or)))) (block))
+   (assign ch (get input byte (add at (u64 1))))
+   (if (or (eq ch (u8 61)) (or (eq ch (u8 33)) (or (eq ch (u8 60)) (eq ch (u8 62)))))
+    (block
+     (if (call same (add at (u64 2)) py_eq_tail (len py_eq_tail))
+      (block (return (add at (u64 4)))) (block))) (block))
+   ; Leave an integer '/' to the typed Calima diagnostic at the operator.
+   (if (and (eq (get input byte (add at (u64 2))) (u8 32))
+        (or (or (eq ch (u8 43)) (eq ch (u8 45)))
+         (or (or (eq ch (u8 42)) (eq ch (u8 47))) (or (eq ch (u8 60)) (eq ch (u8 62))))))
+    (block (return (add at (u64 3)))) (block))
+   (return at)))
+ (fn canonical_expression (params (first u64) (last u64))
+  (locals (at u64) (depth u64) (statev u64) (next u64) (ch u8) (operand bool)) (returns bool)
+  (block
+   (assign at first)
+   (assign depth (u64 0))
+   (assign operand true)
+   (while 4096 (lt at last) (block
+    (put state cursor (u64 0) at)
+    (assign ch (get input byte at))
+    (if operand (block
+     (assign statev (u64 0))
+     (if (eq ch (u8 40)) (block
+      (assign at (add at (u64 1)))
+      (assign statev (u64 1))
+      (if (call same at py_not (len py_not))
+       (block (assign at (add at (len py_not))) (assign statev (u64 3))) (block))
+      ; A minus followed by digits belongs to the left operand, as in
+      ; (-1 + x). Negating a bare literal would already have folded.
+      (if (andthen (eq statev (u64 1)) (andthen (lt (add at (u64 1)) last)
+           (and (eq (get input byte at) (u8 45)) (not (call digit (get input byte (add at (u64 1))))))))
+       (block
+        (assign at (add at (u64 1)))
+        (if (eq (get input byte at) (u8 45)) (block (return false)) (block))
+        (assign statev (u64 3))) (block)))
+     (block
+      (if (call same at py_quotient (len py_quotient))
+       (block (assign at (add at (len py_quotient))) (assign statev (u64 2)))
+       (block (if (call same at py_remainder (len py_remainder))
+        (block (assign at (add at (len py_remainder))) (assign statev (u64 2))) (block))))))
+     (if (lt (u64 0) statev) (block
+      (if (eq depth (u64 48)) (block (return false)) (block))
+      (put frames expect depth statev)
+      (assign depth (add depth (u64 1))))
+     (block
+      (if (eq ch (u8 45)) (block
+       (assign at (add at (u64 1)))
+       (if (not (andthen (lt at last) (call digit (get input byte at)))) (block (return false)) (block)))
+      (block
+       (if (or (call word_at at last cal_true (len cal_true)) (call word_at at last cal_false (len cal_false)))
+        (block (return false)) (block))))
+      (if (not (call name_char (get input byte at))) (block (return false)) (block))
+      (while 48 (andthen (lt at last) (call name_char (get input byte at)))
+       (block (assign at (add at (u64 1)))))
+      (assign operand false))))
+    (block
+     (if (eq depth (u64 0)) (block (return false)) (block))
+     (assign depth (sub depth (u64 1)))
+     (assign statev (get frames expect depth))
+     (if (eq statev (u64 3)) (block
+      (if (not (eq ch (u8 41))) (block (return false)) (block))
+      (assign at (add at (u64 1))))
+     (block
+      (if (eq statev (u64 2)) (block
+       (if (not (call same at py_comma (len py_comma))) (block (return false)) (block))
+       (assign at (add at (len py_comma))))
+      (block
+       (assign next (call binary_end at last))
+       (if (eq at next) (block (return false)) (block))
+       (assign at next)))
+      (put frames expect depth (u64 3))
+      (assign depth (add depth (u64 1)))
+      (assign operand true)))))))
+   (put state cursor (u64 0) at)
+   (return (and (eq at last) (and (not operand) (eq depth (u64 0)))))))
+ (fn value_start (params (i u64) (end u64)) (locals) (returns u64)
+  (block
+   (while 4096 (andthen (lt i end) (not (call same i py_assignment (len py_assignment))))
+    (block (assign i (add i (u64 1)))))
+   (return (add i (len py_assignment)))))
+ (fn emit (params (piece (bytes read)) (piece_length u64))
+  (locals (at u64) (i u64)) (returns u64)
+  (block
+   (assign at (get state out (u64 0)))
+   (require (not (lt (u64 8192) (add at piece_length))) 13)
+   (assign i (u64 0))
+   (while 64 (lt i piece_length) (block
+    (put output byte (add at i) (get piece byte i))
+    (assign i (add i (u64 1)))))
+   (put state out (u64 0) (add at piece_length))
+   (return (u64 0))))
+ (fn emit_source (params (first u64) (last u64))
+  (locals (at u64) (out u64)) (returns u64)
+  (block
+   (require (and (not (lt last first)) (not (lt (len input) last))) 13)
+   (assign at first)
+   (assign out (get state out (u64 0)))
+   (require (not (lt (u64 8192) (add out (sub last first)))) 13)
+   (while 4097 (lt at last) (block
+    (if (call word_at at last py_true (len py_true)) (block
+     (copy output out cal_true (u64 0) (len cal_true))
+     (assign at (add at (len py_true)))
+     (assign out (add out (len cal_true))))
+    (block
+     (if (call word_at at last py_false (len py_false)) (block
+      (copy output out cal_false (u64 0) (len cal_false))
+      (assign at (add at (len py_false)))
+      (assign out (add out (len cal_false))))
+     (block
+      (put output byte out (get input byte at))
+      (assign at (add at (u64 1)))
+      (assign out (add out (u64 1)))))))))
+   (put state out (u64 0) out)
+   (return (u64 0))))
+ ; Parse declarations in the source language. Copying an unrecognized
+ ; annotation can expose a Calima-only type such as f64 to this profile.
+ (fn emit_name (params (first u64) (last u64)) (locals (at u64) (ch u8) (discard u64)) (returns u64)
+  (block
+   (put state cursor (u64 0) first)
+   (require (lt first last) 13)
+   (assign ch (get input byte first))
+   (require (and (not (lt ch (u8 97))) (not (lt (u8 122) ch))) 13)
+   (assign at (add first (u64 1)))
+   (while 48 (andthen (lt at last) (call name_char (get input byte at))) (block
+    (assign ch (get input byte at))
+    (put state cursor (u64 0) at)
+    (require (or (lt ch (u8 65)) (lt (u8 90) ch)) 13)
+    (assign at (add at (u64 1)))))
+   (assign discard (call emit_source first at))
+   (put state cursor (u64 0) at)
+   (return at)))
+ (fn emit_type (params (at u64)) (locals (discard u64)) (returns u64)
+  (block
+   (put state cursor (u64 0) at)
+   (if (call same at py_i32 (len py_i32)) (block
+    (assign discard (call emit cal_i32 (len cal_i32)))) (block
+    (require (call same at py_u64 (len py_u64)) 13)
+    (assign discard (call emit cal_u64 (len cal_u64)))))
+   (assign at (add at (len py_i32)))
+   (put state cursor (u64 0) at)
+   (return at)))
+ (fn emit_binding (params (first u64) (last u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+   (assign at (call emit_name first last))
+   (require (call same at type_colon (len type_colon)) 13)
+   (assign discard (call emit type_colon (len type_colon)))
+   (return (call emit_type (add at (len type_colon))))))
+ (fn emit_header (params (last u64)) (locals (at u64) (count u64) (discard u64)) (returns u64)
+  (block
+   (require (call same (u64 0) py_def (len py_def)) 13)
+   (assign discard (call emit cal_def (len cal_def)))
+   (assign at (call emit_name (len py_def) last))
+   (require (andthen (lt at last) (eq (get input byte at) (u8 40))) 13)
+   (assign discard (call emit_source at (add at (u64 1))))
+   (assign at (add at (u64 1)))
+   (assign count (u64 0))
+   (while 13 (andthen (lt at last) (not (eq (get input byte at) (u8 41)))) (block
+    (if (lt (u64 0) count) (block
+     (require (call same at py_comma (len py_comma)) 13)
+     (assign discard (call emit py_comma (len py_comma)))
+     (assign at (add at (len py_comma)))) (block))
+    (put state cursor (u64 0) at)
+    (require (lt count (u64 12)) 13)
+    (assign at (call emit_binding at last))
+    (assign count (add count (u64 1)))))
+   (put state cursor (u64 0) at)
+   (require (call same at py_header_arrow (len py_header_arrow)) 13)
+   (assign discard (call emit py_header_arrow (len py_header_arrow)))
+   (assign at (call emit_type (add at (len py_header_arrow))))
+   (require (and (eq (add at (u64 1)) last) (call same at colon (len colon))) 13)
+   (return (call emit colon (len colon)))))
+ ; Return the first disallowed word or excess byte before bounded token scans.
+ (fn bad_profile_token (params) (locals (first u64) (at u64)) (returns u64)
+  (block
+   (assign at (u64 0))
+   (while 4096 (lt at (len input)) (block
+    (if (call name_char (get input byte at)) (block
+     (assign first at)
+     (while 49 (andthen (lt at (len input)) (call name_char (get input byte at))) (block
+      (if (eq (sub at first) (u64 48)) (block (return at)) (block))
+      (assign at (add at (u64 1)))))
+     (if (or (andthen (eq (sub at first) (len reserved_ctor))
+               (call same first reserved_ctor (len reserved_ctor)))
+             (andthen (eq (sub at first) (len reserved_proto))
+               (call same first reserved_proto (len reserved_proto))))
+      (block (return first)) (block)))
+    (block
+     (if (or (lt (u8 126) (get input byte at))
+       (and (lt (get input byte at) (u8 32)) (not (eq (get input byte at) (u8 10)))))
+      (block (return at)) (block))
+     (if (andthen (eq (get input byte at) (u8 45))
+       (andthen (lt (add at (u64 1)) (len input))
+        (eq (get input byte (add at (u64 1))) (u8 48))))
+      (block (return at)) (block))
+     (assign at (add at (u64 1)))))))
+   (return (len input))))
+ (fn main (params) (locals (at u64) (stop u64) (body u64) (limit_at u64)
+   (lines u64) (discard u64) (value u64)) (returns u64)
+  (block
+   (put state cursor (u64 0) (call bad_profile_token))
+   (require (eq (get state cursor (u64 0)) (len input)) 13)
+   (put state cursor (u64 0) (u64 0))
+   (put state out (u64 0) (u64 0))
+   (assign lines (u64 0))
+   (while 4097 (lt (get state cursor (u64 0)) (len input)) (block
+    (assign at (get state cursor (u64 0)))
+    (assign stop at)
+    (while 4097 (andthen (lt stop (len input))
+      (not (eq (get input byte stop) (u8 10)))) (block
+     (assign stop (add stop (u64 1)))))
+    (require (call canonical_layout at stop) 13)
+    (if (eq lines (u64 0)) (block
+     (assign discard (call emit_header stop)))
+    (block
+     (if (call same at py_req (len py_req)) (block
+      (require (call canonical_expression (add at (len py_req)) stop) 13)
+      (assign discard (call emit cal_req (len cal_req)))
+      (assign discard (call emit_source (add at (len py_req)) stop)))
+     (block
+      (if (and (eq (sub stop at) (len py_effects))
+        (call same at py_effects (len py_effects))) (block
+       (assign discard (call emit cal_effects (len cal_effects))))
+      (block
+       (assign body at)
+       (while 4097 (andthen (lt body stop)
+         (eq (get input byte body) (u8 32))) (block
+        (assign body (add body (u64 1)))))
+       (require (and (lt at body) (not (lt (u64 64) (sub body at)))) 13)
+       (if (and (eq (sub body at) (u64 4))
+         (or (call has body stop py_local_i32 (len py_local_i32))
+          (call has body stop py_local_u64 (len py_local_u64)))) (block
+        (assign discard (call emit_source at body))
+        (assign discard (call emit cal_var (len cal_var)))
+        (assign value (call emit_binding body stop))
+        (require (call same value py_assignment (len py_assignment)) 13)
+        (assign discard (call emit py_assignment (len py_assignment)))
+        (assign value (add value (len py_assignment)))
+        (require (call canonical_expression value stop) 13)
+        (assign discard (call emit_source value stop)))
+       (block
+        (if (call same body py_while (len py_while)) (block
+         (assign limit_at body)
+         (while 4097 (andthen (lt limit_at stop)
+           (not (call same limit_at py_limit (len py_limit)))) (block
+          (assign limit_at (add limit_at (u64 1)))))
+         (require (lt limit_at stop) 13)
+         (require (call canonical_expression (add body (len py_while)) limit_at) 13)
+         (put state cursor (u64 0) (add limit_at (len py_limit)))
+         (require (andthen (lt (get state cursor (u64 0)) stop)
+          (and (not (lt (u64 5) (sub stop (get state cursor (u64 0)))))
+           (or (eq (sub stop (get state cursor (u64 0))) (u64 1))
+            (not (eq (get input byte (get state cursor (u64 0))) (u8 48)))))) 13)
+         ; Validate the spelling here. Calima checks the numeric range.
+         (while 5 (lt (get state cursor (u64 0)) stop) (block
+          (require (call digit (get input byte (get state cursor (u64 0)))) 13)
+          (put state cursor (u64 0) (add (get state cursor (u64 0)) (u64 1)))))
+         (assign discard (call emit_source at limit_at))
+         (assign discard (call emit cal_limit (len cal_limit)))
+         (assign discard (call emit_source (add limit_at (len py_limit)) stop))
+         (assign discard (call emit colon (len colon))))
+        (block
+         (if (call same body py_if (len py_if)) (block
+          (require (eq (get input byte (sub stop (u64 1))) (u8 58)) 13)
+          (require (call canonical_expression (add body (len py_if)) (sub stop (u64 1))) 13))
+         (block
+          (if (call same body py_return (len py_return))
+           (block (require (call canonical_expression (add body (len py_return)) stop) 13))
+          (block
+           (if (call assignment_line body stop)
+            (block (require (call canonical_expression (call value_start body stop) stop) 13))
+            (block (require (and (eq (sub stop body) (len py_else))
+              (call same body py_else (len py_else))) 13)))))))
+          (assign discard (call emit_source at stop))))))))))))
+    (if (lt stop (len input)) (block
+     (put state cursor (u64 0) stop)
+     (require (lt (add stop (u64 1)) (len input)) 13)
+     (assign discard (call emit_source stop (add stop (u64 1))))
+     (put state cursor (u64 0) (add stop (u64 1))))
+    (block (put state cursor (u64 0) stop)))
+    (assign lines (add lines (u64 1)))))
+   (require (and (lt (u64 0) lines) (eq (get state cursor (u64 0)) (len input))) 13)
+   (return (get state out (u64 0)))))
+)

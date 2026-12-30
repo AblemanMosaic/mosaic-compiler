@@ -1,0 +1,6 @@
+(module bytes_arena_field (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; refused
+ (arena b 8 (bytes))
+ (fn main (params) (locals ) (returns u64)
+  (block
+   (return (cast u64 (get b x (u64 0)))))))

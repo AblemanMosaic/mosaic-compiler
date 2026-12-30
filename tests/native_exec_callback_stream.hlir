@@ -1,0 +1,19 @@
+; One 9600-byte region call followed by 919 scalar callbacks in one body run.
+(module native_exec_callback_stream (profile sh2) (entry main) (fuel 100000)
+ (effects platform) (input 1) (output 16)
+ (arena scratch 9600 (bytes))
+ (bind large (class source) (params) (returns u64)
+  (reads scratch) (writes scratch))
+ (bind tick (class source) (params (index u64)) (returns u64))
+ (fn main (params) (locals (i u64) (n u64) (sum u64)) (returns u64)
+  (block
+   (assign n (host large))
+   (put output byte (u64 0) (get scratch byte (u64 0)))
+   (put output byte (u64 1) (get scratch byte (u64 9599)))
+   (assign i (u64 0))
+   (assign sum (u64 0))
+   (while 919 (lt i (u64 919)) (block
+    (assign sum (add sum (host tick i)))
+    (assign i (add i (u64 1)))))
+   (putword output byte (u64 8) sum)
+   (return (u64 16)))))

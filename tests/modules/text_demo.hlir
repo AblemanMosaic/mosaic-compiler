@@ -1,0 +1,59 @@
+(module text_demo (profile sh2) (entry main)
+ (fuel 200000) (effects bounded_stream) (input 64) (output 512)
+ ; A sealed module that holds text as data and writes a line with lib/text.hlir merged in
+ ; (tests/run.mjs puts the library's defines and functions at the marker line below).
+ ;
+ ; Input, 5 words: row (0..4), score (u64), delta (signed 64-bit), ratio (f64), places.
+ ; Output: "<row>: score=<score> delta=<delta> ratio=<ratio> chars=<code points of row>" and
+ ; a newline.  A row above 4 gives the empty row.
+ (data td_rows (bytes "Bot Battle\0Multiplayer\0Settings\0Quit\0Caf\xc3\xa9 \xe2\x82\xac\xf0\x9f\x98\x80\0"))
+ (data td_score (bytes ": score="))
+ (data td_delta (bytes " delta="))
+ (data td_ratio (bytes " ratio="))
+ (data td_chars (bytes " chars="))
+ (arena tx_buf 512 (record (byte u8)))
+;;@@TEXT-LIBRARY@@
+ ; The copy-in loops: one for each data arena this module reads text from.
+ (fn td_row (params (row u64) (to u64)) (locals (at u64) (left u64) (i u64)) (returns u64)
+  (block
+   ; the start of zero-ended run number `row` in td_rows
+   (assign at (u64 0))
+   (assign left row)
+   (while 512 (andthen (lt (u64 0) left) (lt at (len td_rows))) (block
+     (if (eq (get td_rows byte at) (u8 0)) (block (assign left (sub left (u64 1)))) (block))
+     (assign at (add at (u64 1)))))
+   (assign i (u64 0))
+   (while 512 (andthen (lt (add at i) (len td_rows)) (not (eq (get td_rows byte (add at i)) (u8 0)))) (block
+     (put tx_buf byte (add to i) (get td_rows byte (add at i)))
+     (assign i (add i (u64 1)))))
+   (return (add to i))))
+ (fn td_word (params (which u64) (to u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (if (eq which (u64 0)) (block
+     (while 64 (lt i (len td_score)) (block (put tx_buf byte (add to i) (get td_score byte i)) (assign i (add i (u64 1))))))
+    (block))
+   (if (eq which (u64 1)) (block
+     (while 64 (lt i (len td_delta)) (block (put tx_buf byte (add to i) (get td_delta byte i)) (assign i (add i (u64 1))))))
+    (block))
+   (if (eq which (u64 2)) (block
+     (while 64 (lt i (len td_ratio)) (block (put tx_buf byte (add to i) (get td_ratio byte i)) (assign i (add i (u64 1))))))
+    (block))
+   (if (eq which (u64 3)) (block
+     (while 64 (lt i (len td_chars)) (block (put tx_buf byte (add to i) (get td_chars byte i)) (assign i (add i (u64 1))))))
+    (block))
+   (return (add to i))))
+ (fn main (params) (locals (to u64) (row_end u64)) (returns u64)
+  (block
+   (require (eq (len input) (u64 40)) 20)
+   (assign row_end (call td_row (getword input byte (u64 0)) (u64 0)))
+   (assign to (call td_word (u64 0) row_end))
+   (assign to (call tx_put_u to (getword input byte (u64 8))))
+   (assign to (call td_word (u64 1) to))
+   (assign to (call tx_put_i to (getword input byte (u64 16))))
+   (assign to (call td_word (u64 2) to))
+   (assign to (call tx_put_fixed to (cast f64 (getword input byte (u64 24))) (getword input byte (u64 32))))
+   (assign to (call td_word (u64 3) to))
+   (assign to (call tx_put_u to (call tx_utf8_count (u64 0) row_end)))
+   (put tx_buf byte to (u8 10))
+   (return (call tx_emit (u64 0) (u64 0) (add to (u64 1)))))))

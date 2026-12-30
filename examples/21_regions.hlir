@@ -1,0 +1,54 @@
+; 21 one routine for several regions: region parameters (r009).
+; Teaches: a parameter written with a shape in place of a type takes a region, not a value.
+;   (NAME (bytes read))             bytes that are read: the input, the output, a byte arena,
+;                                   a data form
+;   (NAME (bytes))                  bytes that are read and written: the output, a byte arena
+;   (NAME (record (FIELD TYPE) ...)) a record arena with exactly these fields, in this order
+; The argument of a call is the region's name, or a region parameter of the calling function
+; passed on. Inside the function the parameter stands where a region's name stands, in get,
+; put, getword, putword, get32, put32 and cap, and nowhere else: it is not a value, so it
+; cannot be assigned, compared, returned or computed with. An index is checked against the
+; extent of the region passed: (cap dst) below is 8 for letters and 4 for digits, and the put
+; one past the end halts 4 for each at its own end. What cannot be written cannot be passed
+; where (bytes) is asked: (call keep input ...) is refused when the module is compiled.
+; The program sorts its input into letters and digits, kept in two byte arenas of different
+; sizes, each with a count in its own record arena. keep serves both pairs; emit copies from
+; a data form and from a byte arena alike.
+; Output: "L:" and the letters, then " D:" and the digits. Other bytes are skipped.
+; Halts: 4 for a ninth letter or a fifth digit.
+(module regions (profile sh2) (entry main)
+ (fuel 2000) (effects bounded_stream) (input 32) (output 32)
+ (arena letters 8 (bytes))
+ (arena digits 4 (bytes))
+ (arena letter_count 1 (record (n u64)))
+ (arena digit_count 1 (record (n u64)))
+ (data letter_label (bytes "L:"))
+ (data digit_label (bytes " D:"))
+ (fn keep (params (dst (bytes)) (count (record (n u64))) (c u8)) (locals (n u64)) (returns u64)
+  (block
+   (assign n (get count n (u64 0)))
+   (put dst byte n c)
+   (put count n (u64 0) (add n (u64 1)))
+   (return (sub (cap dst) (add n (u64 1))))))
+ (fn emit (params (src (bytes read)) (n u64) (at u64)) (locals (i u64)) (returns u64)
+  (block
+   (for 32 i (u64 0) n (block
+    (put output byte (add at i) (get src byte i))))
+   (return (add at n))))
+ (fn main (params) (locals (i u64) (c u8) (left u64) (at u64)) (returns u64)
+  (block
+   (put letter_count n (u64 0) (u64 0))
+   (put digit_count n (u64 0) (u64 0))
+   (for 32 i (u64 0) (len input) (block
+    (assign c (get input byte i))
+    (if (andthen (not (lt c (u8 97))) (lt c (u8 123)))
+     (block (assign left (call keep letters letter_count c)))
+     (block))
+    (if (andthen (not (lt c (u8 48))) (lt c (u8 58)))
+     (block (assign left (call keep digits digit_count c)))
+     (block))))
+   (assign at (call emit letter_label (len letter_label) (u64 0)))
+   (assign at (call emit letters (get letter_count n (u64 0)) at))
+   (assign at (call emit digit_label (len digit_label) at))
+   (assign at (call emit digits (get digit_count n (u64 0)) at))
+   (return at))))

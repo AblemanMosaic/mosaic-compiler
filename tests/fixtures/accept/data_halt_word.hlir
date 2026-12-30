@@ -1,0 +1,8 @@
+(module data_halt_word (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 8)
+ ; getword needs all 8 bytes inside the data arena: 9 bytes hold words at 0 and 1 only
+ (data dw_nine (bytes "123456789"))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (putword output byte (u64 0) (getword dw_nine byte (u64 1)))
+   (putword output byte (u64 0) (getword dw_nine byte (u64 2)))
+   (return (u64 8)))))

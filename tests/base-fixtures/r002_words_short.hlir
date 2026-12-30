@@ -1,0 +1,14 @@
+(module r002_words_short (profile sh2) (entry main)
+ (fuel 10000) (effects bounded_stream) (input 16) (output 24)
+ ; word-wide input/output and short-circuit forms
+ (arena cells 4 (record (v u64)))
+ (fn main (params) (locals (i u64) (n u64)) (returns u64)
+  (block
+   (assign i (u64 9))
+   (assign n (u64 0))
+   (if (andthen (lt i (u64 4)) (eq (get cells v i) (u64 0))) (block (assign n (add n (u64 100)))) (block (assign n (add n (u64 1)))))
+   (if (orelse (lt (u64 4) i) (eq (get cells v i) (u64 0))) (block (assign n (add n (u64 2)))) (block))
+   (putword output byte (u64 0) (getword input byte (u64 0)))
+   (putword output byte (u64 8) (getword input byte (u64 8)))
+   (putword output byte (u64 16) n)
+   (return (u64 24)))))

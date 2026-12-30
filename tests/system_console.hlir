@@ -1,0 +1,19 @@
+; A whole console program: OS read and write are declared, and no C host is involved.
+; With input J it writes Jello and a line feed. With EOF it writes Hello and a line feed.
+(module system_console (profile sh2) (entry main)
+ (fuel 1000) (effects system) (input 1) (output 1)
+ (data greeting (bytes "Hello\n"))
+ (bind console_read (class source) (params) (returns u64) (writes incoming))
+ (bind console_write (class source) (params) (returns u64) (reads line))
+ (arena incoming 1 (bytes))
+ (arena line 6 (bytes))
+ (fn main (params) (locals (i u64) (count u64) (sent u64)) (returns u64)
+  (block
+   (while 6 (lt i (u64 6)) (block
+    (put line byte i (get greeting byte i))
+    (assign i (add i (u64 1)))))
+   (assign count (host console_read))
+   (if (eq count (u64 1)) (block (put line byte (u64 0) (get incoming byte (u64 0)))) (block))
+   (assign sent (host console_write))
+   (require (eq sent (u64 6)) 12)
+   (return (u64 0)))))

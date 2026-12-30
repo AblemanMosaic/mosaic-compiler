@@ -1,0 +1,14 @@
+(module platform_define_host (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ ; A define is its expression written out at every use, so a host call in a define is made
+ ; (and costs 1 fuel) at each use: pdh_next is called twice here, and a host call may be an
+ ; argument of another.  Fuel: 3 statements + 3 host expressions + 1 host statement = 7.
+ (bind pdh_next (class source) (params) (returns u64))
+ (bind pdh_twice (class source) (params (v u64)) (returns u64))
+ (bind pdh_tell (class sink) (params (v u64)))
+ (define pdh_now (host pdh_next))
+ (fn main (params) (locals (a u64)) (returns u64)
+  (block
+   (assign a (add pdh_now pdh_now))
+   (host pdh_tell (host pdh_twice a))
+   (put output byte (u64 0) (cast u8 a))
+   (return (u64 1)))))

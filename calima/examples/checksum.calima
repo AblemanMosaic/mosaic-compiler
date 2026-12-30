@@ -1,0 +1,10 @@
+# Adler-32 of the input bytes (at most 1000), as one u32 result.
+function adler32() -> u32:
+    effects input 1000
+    var a: u32 = 1
+    var b: u32 = 0
+    var i: u32 = 0
+    for i from 0 to length(input) limit 1000:
+        a = remainder(a + input[i], 65521)
+        b = remainder(b + a, 65521)
+    return b * 65536 + a

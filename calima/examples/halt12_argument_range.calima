@@ -1,0 +1,5 @@
+# Halt 12: twice(256) and twice(-1) are refused before the function runs, because the
+# argument is not a u8. twice(128) is a u8 argument whose result is not: halt 5.
+function twice(x: u8) -> u8:
+    effects none
+    return x + x

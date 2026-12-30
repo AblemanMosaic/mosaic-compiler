@@ -1,0 +1,10 @@
+; Two different native host bindings used in one projected body.
+(module native_exec_callback_multi (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 16)
+ (bind first (class source) (params) (returns u64))
+ (bind second (class source) (params) (returns u64))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (putword output byte (u64 0) (host second))
+   (putword output byte (u64 8) (host first))
+   (return (u64 16)))))

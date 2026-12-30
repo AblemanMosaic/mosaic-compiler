@@ -1,0 +1,18 @@
+; Two readable and two writable regions through one native callback.
+(module native_exec_callback_regions (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 16)
+ (arena a 4 (bytes))
+ (arena b 8 (bytes))
+ (arena c 4 (bytes))
+ (arena d 8 (bytes))
+ (bind mix (class source) (params (tag u64) (scale f64)) (returns u64)
+  (reads a b) (writes c d))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (put a byte (u64 0) (u8 65))
+   (put b byte (u64 0) (u8 66))
+   (assign n (host mix (u64 7) (f64 1.5)))
+   (put output byte (u64 0) (get c byte (u64 0)))
+   (put output byte (u64 1) (get d byte (u64 0)))
+   (putword output byte (u64 8) n)
+   (return (u64 16)))))

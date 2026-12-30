@@ -1,0 +1,6 @@
+# 1 when n is even, else 0.
+function is_even(n: u64) -> u64:
+    effects none
+    if not (remainder(n, 2) == 1):
+        return 1
+    return 0

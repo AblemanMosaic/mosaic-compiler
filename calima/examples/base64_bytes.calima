@@ -1,0 +1,45 @@
+# Bounded Base64 encoding for up to 1024 input bytes, including one- and two-byte tails.
+function symbol(v: u64) -> u64:
+    effects none
+    if v < 26:
+        return 65 + v
+    if v < 52:
+        return 97 + v - 26
+    if v < 62:
+        return 48 + v - 52
+    if v == 62:
+        return 43
+    return 47
+
+function base64_bytes() -> u64:
+    effects input 1024 output 1368
+    var n: u64 = length(input)
+    var i: u64 = 0
+    var j: u64 = 0
+    var first: u64 = 0
+    var second: u64 = 0
+    var third: u64 = 0
+    while i + 2 < n limit 342:
+        first = input[i]
+        second = input[i + 1]
+        third = input[i + 2]
+        output[j] = symbol(quotient(first, 4))
+        output[j + 1] = symbol(remainder(first, 4) * 16 + quotient(second, 16))
+        output[j + 2] = symbol(remainder(second, 16) * 4 + quotient(third, 64))
+        output[j + 3] = symbol(remainder(third, 64))
+        i = i + 3
+        j = j + 4
+    if i < n:
+        first = input[i]
+        output[j] = symbol(quotient(first, 4))
+        if i + 1 < n:
+            second = input[i + 1]
+            output[j + 1] = symbol(remainder(first, 4) * 16 + quotient(second, 16))
+            output[j + 2] = symbol(remainder(second, 16) * 4)
+            output[j + 3] = 61
+        else:
+            output[j + 1] = symbol(remainder(first, 4) * 16)
+            output[j + 2] = 61
+            output[j + 3] = 61
+        j = j + 4
+    return j

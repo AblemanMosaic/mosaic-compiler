@@ -1,0 +1,5 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ ; the arena's offset and length are the compiler's to pass, not the module's
+ (arena a 4 (record (v u64)))
+ (bind s (class sink) (params (n u64)) (reads a))
+ (fn main (params) (locals) (returns u64) (block (host s (u64 1) (u64 0) (u64 32)) (return (u64 0)))))

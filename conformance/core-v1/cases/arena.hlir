@@ -1,0 +1,12 @@
+(module core_arena (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 3) (output 3) (depth 4)
+ (arena buf 3 (bytes))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (put buf byte (u64 0) (get input byte (u64 0)))
+   (put buf byte (u64 1) (get input byte (u64 1)))
+   (put buf byte (u64 2) (get input byte (u64 2)))
+   (put output byte (u64 0) (get buf byte (u64 2)))
+   (put output byte (u64 1) (get buf byte (u64 1)))
+   (put output byte (u64 2) (get buf byte (u64 0)))
+   (return (u64 3)))))

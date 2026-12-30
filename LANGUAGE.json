@@ -1,0 +1,1909 @@
+{
+ "schema": "mosaic.tessera.language.v1",
+ "language": "Tessera",
+ "profile": "sh2",
+ "conformance_profiles": {
+  "core": {"effects": "bounded_stream", "floats": false},
+  "core-f64": {"effects": "bounded_stream", "floats": true},
+  "platform": {"effects": "platform", "floats": true},
+  "system": {"effects": "system", "floats": true}
+ },
+ "conformance_limits": {"source_bytes": 32768, "depth": 32, "declared_cells": 131072, "form_nesting": 128, "locals_per_function": 128, "call_stack_estimate_bytes": 524288, "excluded_bindings": ["native_exec"]},
+ "conformance_suite": "conformance/core-v1/cases.json",
+ "family": "Mosaic HLIR (Human-Legible / High-Level Intermediate Representation)",
+ "revision": "r018",
+ "status": "candidate",
+ "source_extension": ".hlir",
+ "specification": "wasm/sh2-wasm-f64-strict.js is the executable reference; LANGUAGE.md is the description; this file is the same facts for tools. tools/check_language_json.mjs fails when reserved_words, types or the form names here differ from the JS target.",
+ "lexical": {
+  "characters": "space, tab, line feed, carriage return and printable ASCII 0x20..0x7e, in comments too",
+  "comment": "; to the end of the line",
+  "word": "[a-z][a-z0-9_]*",
+  "number": "a token that starts with a digit or -: [0-9-][0-9.e+-]*, at most 64 characters (so .5 is not a number: write 0.5)",
+  "quote": "\"...\" on one line, only as an item of (bytes ...) or (hex ...) in a data form; escapes \\0 \\n \\\" \\\\ \\xHH; content printable ASCII",
+  "names": "a word that is not reserved"
+ },
+ "types": [
+  {
+   "name": "u8",
+   "kind": "unsigned integer",
+   "bits": 8,
+   "min": "0",
+   "max": "255"
+  },
+  {
+   "name": "u32",
+   "kind": "unsigned integer",
+   "bits": 32,
+   "min": "0",
+   "max": "4294967295"
+  },
+  {
+   "name": "u64",
+   "kind": "unsigned integer",
+   "bits": 64,
+   "min": "0",
+   "max": "18446744073709551615"
+  },
+  {
+   "name": "bool",
+   "kind": "boolean",
+   "values": [
+    "true",
+    "false"
+   ]
+  },
+  {
+   "name": "f64",
+   "kind": "IEEE 754 binary64"
+  },
+  {
+   "name": "i32",
+   "kind": "signed integer",
+   "bits": 32,
+   "min": "-2147483648",
+   "max": "2147483647",
+   "since": "r006"
+  },
+  {
+   "name": "i64",
+   "kind": "signed integer",
+   "bits": 64,
+   "min": "-9223372036854775808",
+   "max": "9223372036854775807",
+   "since": "r006"
+  }
+ ],
+ "reserved_words": [
+  "module",
+  "profile",
+  "entry",
+  "fuel",
+  "effects",
+  "bounded_stream",
+  "input",
+  "output",
+  "arena",
+  "record",
+  "fn",
+  "params",
+  "locals",
+  "returns",
+  "block",
+  "assign",
+  "put",
+  "if",
+  "while",
+  "require",
+  "return",
+  "call",
+  "get",
+  "len",
+  "cap",
+  "cast",
+  "u8",
+  "u32",
+  "u64",
+  "bool",
+  "true",
+  "false",
+  "f64",
+  "f64bits",
+  "fdiv",
+  "add",
+  "sub",
+  "mul",
+  "udiv",
+  "urem",
+  "band",
+  "bor",
+  "bxor",
+  "shl",
+  "lshr",
+  "define",
+  "ffma",
+  "andthen",
+  "orelse",
+  "getword",
+  "putword",
+  "fsqrt",
+  "ffloor",
+  "fceil",
+  "ftrunc",
+  "fround",
+  "fabs",
+  "fnegate",
+  "itof",
+  "utof",
+  "ftoi",
+  "fsin",
+  "fcos",
+  "eq",
+  "lt",
+  "not",
+  "bnot",
+  "and",
+  "or",
+  "i32",
+  "i64",
+  "cadd",
+  "csub",
+  "cmul",
+  "sdiv",
+  "srem",
+  "ashr",
+  "get32",
+  "put32",
+  "for",
+  "copy",
+  "geta",
+  "puta"
+ ],
+ "reserved_words_since_r006": [
+  "i32",
+  "i64",
+  "cadd",
+  "csub",
+  "cmul",
+  "sdiv",
+  "srem",
+  "ashr",
+  "get32",
+  "put32"
+ ],
+ "reserved_words_since_r008": [
+  "for"
+ ],
+ "reserved_words_since_r009": [
+  "copy",
+  "geta",
+  "puta"
+ ],
+ "not_reserved": "target, wasm, data, bytes, hex, bind, host, class, sink, source, reads, writes, platform, system, sh2, byte, depth, read are read by position and can be names",
+ "words": [
+  {
+   "name": "true",
+   "type": "bool"
+  },
+  {
+   "name": "false",
+   "type": "bool"
+  }
+ ],
+ "module_form_order": {
+  "fixed": [
+   "profile",
+   "entry",
+   "fuel",
+   "effects",
+   "input",
+   "output"
+  ],
+  "then": "(depth N) if the module has one, then arena and define forms in any order, then fn forms to the end of the module",
+  "anywhere_after_the_name": [
+   "data",
+   "bind"
+  ],
+  "optional_after_fixed": [
+   "depth"
+  ]
+ },
+ "namespaces": "Four, independent: arenas (with input, output and data names); functions; binds; variables and defines. Parameters and locals of one function share a namespace and hide a define of the same name.",
+ "forms": [
+  {
+   "name": "target",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(target wasm)",
+   "since": "r003",
+   "note": "Not part of the language: a line before the module that asks the compiler program for WebAssembly output. The JS target does not read it."
+  },
+  {
+   "name": "module",
+   "kind": "header",
+   "parts": null,
+   "shape": "(module NAME (profile sh2) (entry FN) (fuel N) (effects bounded_stream|platform|system) (input N) (output N) arena|define ... fn ...)",
+   "since": "r002",
+   "note": "data and bind forms may stand anywhere after NAME. One module per file."
+  },
+  {
+   "name": "profile",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(profile sh2)",
+   "since": "r002"
+  },
+  {
+   "name": "entry",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(entry FN)",
+   "since": "r002",
+   "note": "FN has no parameters and returns u64: the output length."
+  },
+  {
+   "name": "fuel",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(fuel N)",
+   "since": "r002",
+   "note": "N 1..150000000"
+  },
+  {
+   "name": "effects",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(effects bounded_stream) | (effects platform) | (effects system)",
+   "since": "r002",
+   "note": "platform since r004; system since r011. A system module declares console_read then console_write and natively calls the OS directly. A platform module has at least one bind, a bounded_stream module none."
+  },
+  {
+   "name": "input",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(input N)",
+   "since": "r002",
+   "note": "N 1..2097168: the most input bytes a run may be given"
+  },
+  {
+   "name": "output",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(output N)",
+   "since": "r002",
+   "note": "N 1..2097168: the size of the output stream"
+  },
+  {
+   "name": "depth",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(depth N)",
+   "since": "r009",
+   "note": "optional for an acyclic call graph and required for recursion; directly after (output N), once. N 1..500: the most calls made with (call F ...) that may be active at once; the entry function is not counted. A call that would be one more halts 32, after its arguments are evaluated, on every target. The test costs no fuel. Accepted modules retain their earlier output bytes. depth is not a reserved word."
+  },
+  {
+   "name": "arena",
+   "kind": "header",
+   "parts": 4,
+   "shape": "(arena NAME N (record FIELD ...)) | (arena NAME N (bytes)); FIELD is (NAME TYPE) or (NAME TYPE COUNT)",
+   "since": "r002",
+   "note": "(bytes) since r005. Record arena: N 1..3600000, 8 bytes of memory a field. Byte arena: N 1..16777216, one field byte of type u8, 1 byte each. r009: a field (NAME TYPE COUNT) is a fixed array of COUNT cells, 8 bytes each."
+  },
+  {
+   "name": "record",
+   "kind": "header",
+   "parts": null,
+   "shape": "(record (FIELD TYPE) ... (FIELD TYPE COUNT) ...)",
+   "since": "r002",
+   "note": "inside arena; at least one field; field names unique in the record; r009: (FIELD TYPE COUNT) is a fixed array of COUNT cells in each record, COUNT a plain number 1..65536, read and written with geta and puta"
+  },
+  {
+   "name": "bytes",
+   "kind": "header",
+   "parts": null,
+   "shape": "(bytes) inside arena | (bytes \"text\" ...) inside data",
+   "since": "r004",
+   "note": "in data since r004 (one or more literals, joined); in arena since r005 (no items)"
+  },
+  {
+   "name": "hex",
+   "kind": "header",
+   "parts": null,
+   "shape": "(hex ITEM ...)",
+   "since": "r004",
+   "note": "inside data; each item an even number of hex digits, bare or quoted, either case"
+  },
+  {
+   "name": "define",
+   "kind": "header",
+   "parts": 3,
+   "shape": "(define NAME (u8|u32|u64|i32|i64|f64|f64bits LITERAL))",
+   "since": "r002",
+   "note": "A named literal. Also accepted: an expression that holds a host call or a len/get/getword of a data arena; it is written out, and evaluated, at each use. At most 256 defines. Since r008 a define that holds (u64 N), N 12..31, may be named as the code of a require."
+  },
+  {
+   "name": "data",
+   "kind": "header",
+   "parts": 3,
+   "shape": "(data NAME (bytes \"text\" ...)) | (data NAME (hex ITEM ...))",
+   "since": "r004",
+   "note": "a read-only byte arena; not empty"
+  },
+  {
+   "name": "bind",
+   "kind": "header",
+   "parts": null,
+   "shape": "(bind NAME (class sink|source) (params (P u64|f64) ...) [(returns u64|f64)] [(reads ARENA ...)] [(writes ARENA ...)])",
+   "since": "r004",
+   "note": "4 to 7 parts in this order. sink: no returns, no writes. source: returns compulsory; with writes it returns u64: the count of bytes written when there is one writes region, a plain number that nothing checks when there are two or more (r009). r009: 1 to 4 regions in reads and in writes (platform_bindings)."
+  },
+  {
+   "name": "class",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(class sink) | (class source)",
+   "since": "r004",
+   "note": "inside bind"
+  },
+  {
+   "name": "reads",
+   "kind": "header",
+   "parts": null,
+   "shape": "(reads ARENA ...)",
+   "since": "r004",
+   "note": "inside bind; 1 to 4 names (one before r009), each an arena or data name, not input or output, none twice"
+  },
+  {
+   "name": "writes",
+   "kind": "header",
+   "parts": null,
+   "shape": "(writes ARENA ...)",
+   "since": "r004",
+   "note": "inside bind; 1 to 4 names (one before r009), each a record or byte arena, not data, input or output, none twice"
+  },
+  {
+   "name": "fn",
+   "kind": "header",
+   "parts": 6,
+   "shape": "(fn NAME (params (P TYPE|SHAPE) ...) (locals (L TYPE) ...) (returns TYPE) (block STATEMENT ... (return EXPR)))",
+   "since": "r002"
+  },
+  {
+   "name": "params",
+   "kind": "header",
+   "parts": null,
+   "shape": "(params (NAME TYPE|SHAPE) ...)",
+   "since": "r002",
+   "note": "inside fn: 0 to 12 pairs (6 before r006); inside bind: types u64 or f64 only; r009: inside fn a pair may be (NAME SHAPE), a region parameter, SHAPE (bytes read), (bytes) or (record (FIELD TYPE) ...) (region_parameters)"
+  },
+  {
+   "name": "locals",
+   "kind": "header",
+   "parts": null,
+   "shape": "(locals (NAME TYPE) ...)",
+   "since": "r002",
+   "note": "start at zero (false, 0.0) at every call; share one namespace with the parameters"
+  },
+  {
+   "name": "returns",
+   "kind": "header",
+   "parts": 2,
+   "shape": "(returns TYPE)",
+   "since": "r002"
+  },
+  {
+   "name": "block",
+   "kind": "header",
+   "parts": null,
+   "shape": "(block STATEMENT ...)",
+   "since": "r002",
+   "note": "only as a function body, a branch of if, or the body of while or for; may be empty except as a function body"
+  },
+  {
+   "name": "assign",
+   "kind": "statement",
+   "parts": 3,
+   "shape": "(assign VARIABLE EXPR)",
+   "operands": [
+    "a parameter or local",
+    "its type"
+   ],
+   "result": null,
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "put",
+   "kind": "statement",
+   "parts": 5,
+   "shape": "(put REGION FIELD INDEX VALUE)",
+   "operands": [
+    "output | record arena | byte arena",
+    "field name",
+    "u64",
+    "the field's type"
+   ],
+   "result": null,
+   "halts": [
+    4
+   ],
+   "since": "r002",
+   "note": "index checked before VALUE is evaluated; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "putword",
+   "kind": "statement",
+   "parts": 5,
+   "shape": "(putword REGION FIELD INDEX VALUE)",
+   "operands": [
+    "output | arena with a u8 field",
+    "field name",
+    "u64",
+    "u64"
+   ],
+   "result": null,
+   "halts": [
+    4
+   ],
+   "since": "r002",
+   "note": "8 bytes, low byte first; halts 4 unless INDEX..INDEX+7 are inside; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "put32",
+   "kind": "statement",
+   "parts": 5,
+   "shape": "(put32 REGION FIELD INDEX VALUE)",
+   "operands": [
+    "output | arena with a u8 field",
+    "field name",
+    "u64",
+    "u32"
+   ],
+   "result": null,
+   "halts": [
+    4
+   ],
+   "since": "r006",
+   "note": "4 bytes, low byte first; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "puta",
+   "kind": "statement",
+   "parts": 6,
+   "shape": "(puta REGION FIELD INDEX SUB VALUE)",
+   "operands": [
+    "record arena | record region parameter",
+    "the name of an array field, (FIELD TYPE COUNT)",
+    "u64",
+    "u64",
+    "the field's type"
+   ],
+   "result": null,
+   "halts": [
+    4
+   ],
+   "since": "r009",
+   "note": "one cell of an array field. INDEX is evaluated and checked against the region's extent (halt 4), then SUB is evaluated and checked against COUNT (halt 4), then VALUE is evaluated. Refused (15) on a plain field and on a byte region"
+  },
+  {
+   "name": "copy",
+   "kind": "statement",
+   "parts": null,
+   "shape": "(copy DST DI SRC SI) | (copy DST DI SRC SI COUNT)",
+   "operands": [
+    "a region that may be written",
+    "u64",
+    "a region of the same kind",
+    "u64",
+    "u64 (the byte form)"
+   ],
+   "result": null,
+   "halts": [
+    4,
+    8
+   ],
+   "since": "r009",
+   "note": "5 parts: record SI of SRC to record DI of DST, two record regions (arenas or record region parameters) with exactly the same fields: names, types, counts, order. 6 parts: COUNT bytes from SI of SRC to DI of DST, DST output, a byte arena or a (bytes) parameter, SRC any byte region. See copy."
+  },
+  {
+   "name": "if",
+   "kind": "statement",
+   "parts": 4,
+   "shape": "(if CONDITION (block ...) (block ...))",
+   "operands": [
+    "bool",
+    "block",
+    "block"
+   ],
+   "result": null,
+   "halts": [],
+   "since": "r002",
+   "note": "both blocks compulsory"
+  },
+  {
+   "name": "while",
+   "kind": "statement",
+   "parts": 4,
+   "shape": "(while LIMIT CONDITION (block ...))",
+   "operands": [
+    "literal 1..150000000",
+    "bool",
+    "block"
+   ],
+   "result": null,
+   "halts": [
+    9
+   ],
+   "since": "r002",
+   "note": "halts 9 when CONDITION is true after LIMIT passes; the count starts at zero each time the statement is reached"
+  },
+  {
+   "name": "for",
+   "kind": "statement",
+   "parts": 6,
+   "shape": "(for LIMIT VAR FROM TO (block ...))",
+   "operands": [
+    "literal 1..150000000",
+    "a parameter or local of an integer type T: u8, u32, u64, i32 or i64 (r008: u64 only)",
+    "T",
+    "T",
+    "block"
+   ],
+   "result": null,
+   "halts": [
+    9
+   ],
+   "since": "r008",
+   "note": "defined as, and compiled to the bytes of, (assign VAR FROM) (while LIMIT (lt VAR TO) (block ... (assign VAR (add VAR (T 1))))), T the type of VAR. TO is evaluated again before every pass; the body may assign VAR; after the loop VAR holds the value that failed the test. The test is the lt of T (signed for i32 and i64) and the increment the add of T (it wraps to T's width): the test is false at T's greatest value, so a loop never wraps by itself, and a wrap to T's least value happens only when the body sets VAR to the greatest. Halts 9 when the test is true after LIMIT passes. VAR cannot be bool, f64 or a define (15, 15, 14); FROM and TO of another type than T are refused (15).",
+   "equivalent": "(assign VAR FROM) (while LIMIT (lt VAR TO) (block ... (assign VAR (add VAR (T 1))))), T the type of VAR",
+   "fuel": "2 for the statement (its assign and its while), 1 for each test (the failing one included), and for each pass the body's statements plus 1 for the increment",
+   "variable_types": [
+    "u8",
+    "u32",
+    "u64",
+    "i32",
+    "i64"
+   ],
+   "variable_types_since": {
+    "r008": [
+     "u64"
+    ],
+    "r009": [
+     "u8",
+     "u32",
+     "i32",
+     "i64"
+    ]
+   }
+  },
+  {
+   "name": "require",
+   "kind": "statement",
+   "parts": null,
+   "shape": "(require CONDITION) | (require CONDITION CODE)",
+   "operands": [
+    "bool",
+    "literal 12..31, or the name of a define that holds (u64 N) with N 12..31"
+   ],
+   "result": null,
+   "halts": [
+    10,
+    "12..31"
+   ],
+   "since": "r002",
+   "note": "2 or 3 parts. CODE by name since r008: the same bytes as the number. Only defines are looked up, not parameters or locals (a local of the same name does not hide the define here). Refused: a name no define has (14), a define of another type or one that holds an expression (15), a value outside 12..31 (17). Only a plain name that is not a reserved word is looked up: a parenthesised form, a reserved word such as true, or a signed number is refused as a bad number (17), as before r008. The JS target lists the names used, by code: compile(text).haltNames, for example {\"12\":[\"too_long\"]}."
+  },
+  {
+   "name": "return",
+   "kind": "statement",
+   "parts": 2,
+   "shape": "(return EXPR)",
+   "operands": [
+    "the function's return type"
+   ],
+   "result": null,
+   "halts": [],
+   "since": "r002",
+   "note": "the last statement of every function body; allowed anywhere else too"
+  },
+  {
+   "name": "host",
+   "kind": "statement",
+   "parts": null,
+   "shape": "(host NAME ARG ...)",
+   "operands": [
+    "a sink bind",
+    "its parameter types"
+   ],
+   "result": null,
+   "halts": [
+    8,
+    11
+   ],
+   "since": "r004",
+   "note": "platform modules only; costs the statement's 1 fuel"
+  },
+  {
+   "name": "u8",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(u8 N)",
+   "operands": [
+    "literal 0..255"
+   ],
+   "result": "u8",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "u32",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(u32 N)",
+   "operands": [
+    "literal 0..4294967295"
+   ],
+   "result": "u32",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "u64",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(u64 N)",
+   "operands": [
+    "literal 0..18446744073709551615"
+   ],
+   "result": "u64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "i32",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(i32 N)",
+   "operands": [
+    "literal -2147483648..2147483647"
+   ],
+   "result": "i32",
+   "halts": [],
+   "since": "r006"
+  },
+  {
+   "name": "i64",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(i64 N)",
+   "operands": [
+    "literal -9223372036854775808..9223372036854775807"
+   ],
+   "result": "i64",
+   "halts": [],
+   "since": "r006"
+  },
+  {
+   "name": "f64",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(f64 DECIMAL)",
+   "operands": [
+    "[-]digits with at most one point anywhere among them, then an optional e[+-]digits"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "nearest binary64, ties to even; must round to zero or a normal number. At least one digit before the exponent; at most 40 digits, counted from the first digit that is not 0 (trailing zeros count). 1.5, 1., 1.e5 and -.5 are literals; .5 is not (a number token starts with a digit or -). Read alike by the JS target, (target wasm) and the native compiler since r008: before it 1. and -.5 were accepted natively only."
+  },
+  {
+   "name": "f64bits",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(f64bits N)",
+   "operands": [
+    "literal 0..18446744073709551615"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "the f64 with these 64 bits: the way to write infinities, NaNs and subnormals"
+  },
+  {
+   "name": "add",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(add A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64|f64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002",
+   "note": "integers wrap to the type"
+  },
+  {
+   "name": "sub",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(sub A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64|f64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002",
+   "note": "integers wrap to the type"
+  },
+  {
+   "name": "mul",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(mul A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64|f64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002",
+   "note": "integers wrap to the type"
+  },
+  {
+   "name": "cadd",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(cadd A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    5
+   ],
+   "since": "r006",
+   "note": "halts when the exact sum does not fit the type"
+  },
+  {
+   "name": "csub",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(csub A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    5
+   ],
+   "since": "r006",
+   "note": "halts when the exact difference does not fit the type"
+  },
+  {
+   "name": "cmul",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(cmul A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    5
+   ],
+   "since": "r006",
+   "note": "halts when the exact product does not fit the type"
+  },
+  {
+   "name": "udiv",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(udiv A B)",
+   "operands": [
+    "u8|u32|u64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    6
+   ],
+   "since": "r002"
+  },
+  {
+   "name": "urem",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(urem A B)",
+   "operands": [
+    "u8|u32|u64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    6
+   ],
+   "since": "r002"
+  },
+  {
+   "name": "sdiv",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(sdiv A B)",
+   "operands": [
+    "i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    6,
+    5
+   ],
+   "since": "r006",
+   "note": "toward zero; the least value by -1 halts 5"
+  },
+  {
+   "name": "srem",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(srem A B)",
+   "operands": [
+    "i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [
+    6
+   ],
+   "since": "r006",
+   "note": "sign of A; the least value by -1 is 0"
+  },
+  {
+   "name": "fdiv",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(fdiv A B)",
+   "operands": [
+    "f64",
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "IEEE: no halt on a zero divisor"
+  },
+  {
+   "name": "band",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(band A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "bor",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(bor A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "bxor",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(bxor A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "bnot",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(bnot A)",
+   "operands": [
+    "u8|u32|u64|i32|i64"
+   ],
+   "result": "same",
+   "halts": [],
+   "since": "r002",
+   "note": "native since r002, with (target wasm) since r006"
+  },
+  {
+   "name": "shl",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(shl A COUNT)",
+   "operands": [
+    "u8|u32|u64|i32|i64",
+    "same type as A"
+   ],
+   "result": "same",
+   "halts": [
+    7
+   ],
+   "since": "r002",
+   "note": "halts when COUNT, read unsigned, is not below the width (8, 32, 64); bits shifted out are lost"
+  },
+  {
+   "name": "lshr",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(lshr A COUNT)",
+   "operands": [
+    "u8|u32|u64",
+    "same type as A"
+   ],
+   "result": "same",
+   "halts": [
+    7
+   ],
+   "since": "r002",
+   "note": "zeros come in"
+  },
+  {
+   "name": "ashr",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(ashr A COUNT)",
+   "operands": [
+    "i32|i64",
+    "same type as A"
+   ],
+   "result": "same",
+   "halts": [
+    7
+   ],
+   "since": "r006",
+   "note": "the sign bit comes in; a negative COUNT halts 7"
+  },
+  {
+   "name": "eq",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(eq A B)",
+   "operands": [
+    "any type",
+    "same"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "f64: IEEE (a NaN equals nothing, -0 equals 0)"
+  },
+  {
+   "name": "lt",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(lt A B)",
+   "operands": [
+    "u8|u32|u64|i32|i64|f64",
+    "same"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "signed for i32 and i64, unsigned for u8 u32 u64; f64: false when either is a NaN"
+  },
+  {
+   "name": "not",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(not A)",
+   "operands": [
+    "bool"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "and",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(and A B)",
+   "operands": [
+    "bool",
+    "bool"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "both sides are always evaluated"
+  },
+  {
+   "name": "or",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(or A B)",
+   "operands": [
+    "bool",
+    "bool"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "both sides are always evaluated"
+  },
+  {
+   "name": "andthen",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(andthen A B)",
+   "operands": [
+    "bool",
+    "bool"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "B is evaluated only when A is true"
+  },
+  {
+   "name": "orelse",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(orelse A B)",
+   "operands": [
+    "bool",
+    "bool"
+   ],
+   "result": "bool",
+   "halts": [],
+   "since": "r002",
+   "note": "B is evaluated only when A is false"
+  },
+  {
+   "name": "cast",
+   "kind": "expression",
+   "parts": 3,
+   "shape": "(cast TYPE X)",
+   "operands": [
+    "a type word",
+    "see casts"
+   ],
+   "result": "TYPE",
+   "halts": [],
+   "since": "r002",
+   "note": "never halts; see the casts table"
+  },
+  {
+   "name": "itof",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(itof X)",
+   "operands": [
+    "u64|i32|i64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "the value read as a signed 64-bit integer, rounded to nearest; i32 and i64 operands since r006"
+  },
+  {
+   "name": "utof",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(utof X)",
+   "operands": [
+    "u64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "the unsigned value, rounded to nearest"
+  },
+  {
+   "name": "ftoi",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(ftoi X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "u64",
+   "halts": [
+    5
+   ],
+   "since": "r002",
+   "note": "truncates toward zero; the result is the signed value's 64 bits; halts for a NaN and outside -2^63 <= x < 2^63"
+  },
+  {
+   "name": "fsqrt",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fsqrt X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "ffloor",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(ffloor X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "fceil",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fceil X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "ftrunc",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(ftrunc X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "fround",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fround X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "to the nearest integer, ties to even"
+  },
+  {
+   "name": "fabs",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fabs X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "fnegate",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fnegate X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002"
+  },
+  {
+   "name": "fsin",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fsin X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [
+    5
+   ],
+   "since": "r002",
+   "note": "Mosaic's own sine, the same bits on every target; halts when |X| >= 1647100, and for an infinity or a NaN"
+  },
+  {
+   "name": "fcos",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(fcos X)",
+   "operands": [
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [
+    5
+   ],
+   "since": "r002",
+   "note": "as fsin"
+  },
+  {
+   "name": "ffma",
+   "kind": "expression",
+   "parts": 4,
+   "shape": "(ffma A B C)",
+   "operands": [
+    "f64",
+    "f64",
+    "f64"
+   ],
+   "result": "f64",
+   "halts": [],
+   "since": "r002",
+   "note": "A*B+C with one rounding"
+  },
+  {
+   "name": "len",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(len input) | (len DATA)",
+   "operands": [
+    "input or a data name"
+   ],
+   "result": "u64",
+   "halts": [],
+   "since": "r002",
+   "note": "the number of input bytes of this run; the length of a data form (since r004); refused for a region parameter (r009)"
+  },
+  {
+   "name": "cap",
+   "kind": "expression",
+   "parts": 2,
+   "shape": "(cap REGION)",
+   "operands": [
+    "input | output | an arena or data name"
+   ],
+   "result": "u64",
+   "halts": [],
+   "since": "r002",
+   "note": "the declared extent, a constant; native since r002, with (target wasm) since r006; r009: of a (bytes) or record region parameter, the extent of the region passed"
+  },
+  {
+   "name": "get",
+   "kind": "expression",
+   "parts": 4,
+   "shape": "(get REGION FIELD INDEX)",
+   "operands": [
+    "input | output | arena | data",
+    "field name",
+    "u64"
+   ],
+   "result": "the field's type",
+   "halts": [
+    4
+   ],
+   "since": "r002",
+   "note": "streams, byte arenas and data have the one field byte, a u8; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "getword",
+   "kind": "expression",
+   "parts": 4,
+   "shape": "(getword REGION FIELD INDEX)",
+   "operands": [
+    "a region with a u8 field",
+    "field name",
+    "u64"
+   ],
+   "result": "u64",
+   "halts": [
+    4
+   ],
+   "since": "r002",
+   "note": "8 bytes, low byte first; halts unless INDEX..INDEX+7 are inside; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "get32",
+   "kind": "expression",
+   "parts": 4,
+   "shape": "(get32 REGION FIELD INDEX)",
+   "operands": [
+    "a region with a u8 field",
+    "field name",
+    "u64"
+   ],
+   "result": "u32",
+   "halts": [
+    4
+   ],
+   "since": "r006",
+   "note": "4 bytes, low byte first; r009: REGION may be a region parameter of the function (put, putword, put32 not through (bytes read)); r009: refused (15) on an array field (geta, puta)"
+  },
+  {
+   "name": "geta",
+   "kind": "expression",
+   "parts": 5,
+   "shape": "(geta REGION FIELD INDEX SUB)",
+   "operands": [
+    "record arena | record region parameter",
+    "the name of an array field, (FIELD TYPE COUNT)",
+    "u64",
+    "u64"
+   ],
+   "result": "the field's type",
+   "halts": [
+    4
+   ],
+   "since": "r009",
+   "note": "one cell of an array field. INDEX is evaluated and checked against the region's extent (halt 4) before SUB is evaluated; SUB is checked against COUNT (halt 4). Refused (15) on a plain field and on a byte region"
+  },
+  {
+   "name": "call",
+   "kind": "expression",
+   "parts": null,
+   "shape": "(call FN ARG ...)",
+   "operands": [
+    "a function of the module",
+    "its parameter types, exactly; where the parameter has a shape, the name of a region that fits it (r009)"
+   ],
+   "result": "FN's return type",
+   "halts": [
+    32
+   ],
+   "since": "r002",
+   "note": "arguments are evaluated left to right; recursion is allowed; halt 32 only in a module with (depth N), when N calls are already active (r009)"
+  },
+  {
+   "name": "host",
+   "kind": "expression",
+   "parts": null,
+   "shape": "(host NAME ARG ...)",
+   "operands": [
+    "a source bind",
+    "its parameter types"
+   ],
+   "result": "the bind's return type",
+   "halts": [
+    8,
+    11
+   ],
+   "since": "r004",
+   "note": "platform modules only; costs 1 fuel, taken before the arguments are evaluated; a NaN result becomes the default NaN; the count of a bind with exactly one writes region, above that region's byte length, halts 11"
+  }
+ ],
+ "casts": {
+  "note": "(cast TO x) by the type of x. Only these are accepted; anything with bool, and every other pair with f64, is refused.",
+  "integer_to_integer": "every pair of u8 u32 u64 i32 i64 (the same type too): the value's 64-bit form (zero-extended if unsigned, sign-extended if signed) cut to the low bits of TO; an i32 result is then sign-extended",
+  "u64_to_f64": "the f64 with those 64 bits (no conversion of the value: use utof or itof)",
+  "f64_to_u64": "the 64 bits of the f64 (no conversion of the value: use ftoi)"
+ },
+ "fuel": {
+  "rule": "1 for each statement executed (an if or while statement itself included), 1 for each evaluation of a while condition (the last, false one included), 1 for each host call (a host statement costs that 1 only; a host expression 1 more than the statement it stands in). A for costs what its assign and its while cost: 2 for the statement, 1 for each test (the failing one included), and in each pass the body's statements plus 1 for the increment. Expressions and calls of the module's own functions cost nothing beyond the statements they execute. r009: a copy statement costs its 1 and 1 more for each full 64 bytes it copies (a record of C cells: floor(C / 8) more, known when the module is compiled; COUNT bytes: floor(COUNT / 64) more).",
+  "exhausted": "a statement, loop test or host call that finds no fuel left halts 8; a run that needs exactly (fuel N) completes; r009: a copy that finds less fuel left than its extra cost halts 8 with all fuel spent and nothing copied",
+  "worked_example": {
+   "source": "examples/07_fuel.hlir",
+   "count": "k input bytes: 1 (while statement) + (k+1) (tests) + 2k (body statements) + 1 (return) = 3k + 3"
+  },
+  "worked_example_for": {
+   "source": "examples/17_for.hlir",
+   "count": "k input bytes: 2 (the for: its assign and its while) + (k+1) (tests) + 2k (one body statement and the increment in each pass) + 3 (putword, put, return) = 3k + 6; 17 bytes with a limit of 16: 2 + 16 + 32 + 1 = 51 spent, halt 9"
+  }
+ },
+ "halts": [
+  {
+   "code": 4,
+   "meaning": "index out of range (get, put, getword, putword, get32, put32; r009: geta, puta for the record index and the sub-index; copy for either place)"
+  },
+  {
+   "code": 5,
+   "meaning": "value not representable: ftoi of a NaN or out of range, fsin/fcos outside the domain, checked integer overflow (cadd csub cmul), sdiv of the least value by -1"
+  },
+  {
+   "code": 6,
+   "meaning": "division by zero (udiv urem sdiv srem)"
+  },
+  {
+   "code": 7,
+   "meaning": "shift count not below the type's width (shl lshr ashr)"
+  },
+  {
+   "code": 8,
+   "meaning": "fuel exhausted (r009: also a copy that finds less fuel left than its bytes need)"
+  },
+  {
+   "code": 9,
+   "meaning": "loop limit exceeded (while, for)"
+  },
+  {
+   "code": 10,
+   "meaning": "require without a code"
+  },
+  {
+   "code": 11,
+   "meaning": "platform contract breach: a source with exactly one writes region reports a count above the region's byte length; natively also a missing host table or function"
+  },
+  {
+   "code": "12..31",
+   "meaning": "require with that code"
+  },
+  {
+   "code": 32,
+   "meaning": "call depth exceeded: a call in a module with (depth N) while N calls are active (r009)"
+  }
+ ],
+ "limits": {
+  "fuel_max": 150000000,
+  "loop_limit_max": 150000000,
+  "stream_extent_max": 2097168,
+  "record_arena_extent_max": 3600000,
+  "byte_arena_extent_max": 16777216,
+  "cells_max": 4000000,
+  "cells_rule": "input extent + output extent + for each record arena extent x cells of a record (a plain field is 1 cell, an array field its COUNT; r009) + for each byte arena extent/8 rounded up; data forms do not count",
+  "defines_max": 256,
+  "parameters_max": 12,
+  "require_code": [
+   12,
+   31
+  ],
+  "require_code_rule": "as a number, or as the value of the u64 define named (r008)",
+  "integer_literal_digits_max": 20,
+  "number_token_characters_max": 64,
+  "f64_literal_digits_max": 40,
+  "f64_literal_digits_rule": "counted from the first digit that is not 0: leading zeros do not count, trailing zeros do",
+  "nesting_max": 4095,
+  "nesting_rule": "the module form is level 1; level 4096 is refused (12) at the parenthesis that opens it, by the JS target, with (target wasm) and natively (natively since r009)",
+  "depth": [
+   1,
+   500
+  ],
+  "depth_rule": "N of (depth N), required for a recursive call graph; refused (17) outside 1..500. A conservative call-stack estimate above 524288 bytes is refused (18). Runtime stack capacity also depends on the host.",
+  "call_stack_estimate_max_bytes": 524288,
+  "call_stack_estimate_rule": "per function: 256 + 12 times the number of nodes in its form plus all define values. Without (depth N), take the longest weighted call path and refuse a cycle (18). With (depth N), take the heaviest path of at most N calls below a function. Refuse an estimate above 524288 bytes (18).",
+  "parameters_rule": "a region parameter counts as one (r009)",
+  "bind_regions_max": 4,
+  "bind_regions_rule": "regions in (reads ...) and, separately, in (writes ...) of one bind (r009; 1 before); more are refused (18)",
+  "array_field_count": [
+   1,
+   65536
+  ],
+  "record_shape_cells_max": 4000000
+ },
+ "refusals": {
+  "exit_code": "category + 256 * byte offset",
+  "table": "tools/refusals.json",
+  "tool": "node tools/explain.mjs FILE.hlir",
+  "categories": [
+   {
+    "category": 10,
+    "title": "uncategorised refusal",
+    "message": "The compiler refused the source at a check that has no category of its own."
+   },
+   {
+    "category": 12,
+    "title": "scanner: bad character or unbalanced parentheses",
+    "message": "The text could not be read as words and parentheses."
+   },
+   {
+    "category": 13,
+    "title": "bad or reserved name",
+    "message": "A name is declared here that cannot be a name: it is a reserved word, or it does not start with a letter a-z."
+   },
+   {
+    "category": 14,
+    "title": "unknown name",
+    "message": "A name is used here that nothing declares."
+   },
+   {
+    "category": 15,
+    "title": "type error",
+    "message": "A value or a declaration has the wrong type here."
+   },
+   {
+    "category": 16,
+    "title": "wrong form shape or part count",
+    "message": "A form has the wrong number of parts, the wrong head word for its place, or a word where a form is needed (or the reverse)."
+   },
+   {
+    "category": 17,
+    "title": "bad number or literal",
+    "message": "A number or literal is malformed or outside the range of its place."
+   },
+   {
+    "category": 18,
+    "title": "limit exceeded",
+    "message": "A size or a count is beyond what the compiler allows."
+   },
+   {
+    "category": 19,
+    "title": "duplicate name or define cycle",
+    "message": "A name is declared twice in the same namespace, or defines expand into each other without end."
+   },
+   {
+    "category": 20,
+    "title": "unknown operator or statement",
+    "message": "The head word of this form is not an operator the compiler knows in this place."
+   },
+   {
+    "category": 21,
+    "title": "missing return, function or required part",
+    "message": "A function body does not end with return, or the module lacks something it must have."
+   }
+  ]
+ },
+ "known_differences": [
+  {
+   "what": "a module without (profile sh2)",
+   "js_target": "refused: no (profile sh2): ...",
+   "compiler_wasm": "refused (21)",
+   "compiler_native": "accepted as the base profile: the same language with smaller limits (base_profile); it has no WebAssembly form"
+  },
+  {
+   "what": "host or engine stack capacity beyond the conservative resource certificate",
+   "wasm": "the available call stack depends on the engine and embedder",
+   "native": "the available process stack depends on the operating system and host; Linux process stack limits vary"
+  },
+  {
+   "what": "fuel spent",
+   "wasm": "reported by the JS runner (used)",
+   "native": "not reported by a program run by itself"
+  },
+  {
+   "what": "arenas between runs",
+   "wasm": "kept by an instance",
+   "native": "one process, one run"
+  },
+  {
+   "what": "a platform module",
+   "wasm": "needs its imports",
+   "native": "run by itself: halt 11 at the first host call"
+  }
+ ],
+ "known_differences_closed": {
+  "r009": [
+   "forms nested deeper than 4095: refused (12) by all three at the parenthesis that opens level 4096 (before: accepted natively to any depth)",
+   "forms nested up to 4095: compiled by the JS target with Node's default stack and with --stack-size=200, to the bytes (target wasm) gives (before: its recursive walks ended in the engine's RangeError between 1000 and 2000 levels of an expression); if an engine's stack runs out all the same, compile refuses with nesting limit (the JavaScript stack ran out ...)",
+   "the entry function returns more than (output N): the JS runner returns {halt: 11} with no output, as the native program exits 11 (before: it threw, and read a result of 2^64 - k as halt k)",
+   "more input bytes than (input N): the JS runner returns {halt: 2, used: 0} and leaves the instance untouched, as the native program exits 2 (before: it threw)",
+   "deep recursion in a module with (depth N): one call more than N halts 32 on every target (before: the engine's stack error in WebAssembly, fuel or the stack natively)"
+  ],
+  "r017": [
+   "a recursive call graph without (depth N), or a call path with a conservative stack estimate above 524288 bytes, is refused (18) by every target"
+  ],
+  "r008": [
+   "(f64 1.) and (f64 -.5), a point with no digit on one side: accepted by all three now (before: natively only)",
+   "an f64 literal of more than 40 digits: refused (17) by all three (before: the JS target accepted it)",
+   "a define that is never used and holds a malformed or out-of-range f64 literal: refused by all three (before: the JS target accepted it)",
+   "(input N) + (output N) above 3300000 in a module without any arena form: refused (18) by all three; the row that listed it as a difference was stale (the r007 JS target refuses it too) and is removed"
+  ]
+ },
+ "runner_outcomes": [
+  {
+   "what": "more input bytes than (input N)",
+   "native": "exits 2, writes nothing",
+   "js_runner": "run returns {halt: 2, output: empty, used: 0}; nothing runs and the instance is as it was; runLength returns result -2"
+  },
+  {
+   "what": "the entry returns more than (output N), read as a u64",
+   "native": "exits 11, writes nothing",
+   "js_runner": "run returns {halt: 11, output: empty, used}; runLength returns result -11"
+  }
+ ],
+ "base_profile": {
+  "what": "a module without (profile sh2): the compiler program's profile from before sh2, kept because tests and tools use it",
+  "limits": {
+   "fuel_max": 5000000,
+   "loop_limit_max": 5000000,
+   "stream_extent_max": 65536,
+   "arena_extent_max": 65536,
+   "cells_max": 131072,
+   "functions_max": 48
+  },
+  "targets": "native only: (target wasm) refuses it (21), the JS target refuses it (no (profile sh2): ...)"
+ },
+ "call_depth": {
+  "form": "(depth N)",
+  "halt": 32,
+  "since": "r009",
+  "counted": "calls made with (call F ...), from entering the function to its return; not the entry function as the run starts it, not host calls, not fsin, fcos, ffma",
+  "test": "at the call, after its arguments are evaluated: N calls active already -> halt 32",
+  "fuel": "the test costs no fuel; two accepted modules with different depth bounds use the same fuel below both bounds",
+  "per_run": "the count is zero at the start of every run, also of a WebAssembly instance run again after a halt",
+  "wasm": "a fourth global (i32, mutable, not exported); with the form the exported run is a function added after the module's own that sets it to 0 and calls the entry",
+  "native": "one more cell after the arenas, tested and changed in place at each call site; exit code 32",
+  "js_compile_result": "compile(text).depth is N, or 0 without the form",
+  "refusals": [
+   {
+    "source": "N is 0, above 500, has a leading zero or a sign, is not whole, is a name or a form",
+    "category": 17
+   },
+   {
+    "source": "(depth) or more than one part after the word",
+    "category": 16
+   },
+   {
+    "source": "a depth form at module level anywhere but directly after (output N); a second one",
+    "category": 16
+   },
+   {
+    "source": "a depth form inside a function",
+    "category": 20
+   }
+  ],
+  "plain_js_target": "checks N and that the form is there at most once, not its place",
+  "measured": {
+   "what": "historical pre-r017 measurement: greatest depth a function that calls itself completed in WebAssembly without the form, at the first run of a fresh instance; one machine (Windows 11 x64), Node 22.16 and headless Edge 159",
+   "rows": [
+    {
+     "function": "1 parameter",
+     "node": 14079,
+     "edge": 14079
+    },
+    {
+     "function": "12 parameters",
+     "node": 3680,
+     "edge": 3554
+    },
+    {
+     "function": "12 parameters, 16 locals",
+     "node": 2553,
+     "edge": 2487
+    },
+    {
+     "function": "12 parameters, 64 locals",
+     "node": 1289,
+     "edge": 1268
+    },
+    {
+     "function": "12 parameters, 128 locals",
+     "node": 776,
+     "edge": 767
+    },
+    {
+     "function": "12 parameters, 256 locals",
+     "node": 432,
+     "edge": 428
+    },
+    {
+     "function": "12 parameters, 1024 locals",
+     "node": 117,
+     "edge": 116
+    },
+    {
+     "function": "12 parameters, 64 operands waiting at the call",
+     "node": 1359,
+     "edge": 1337
+    },
+    {
+     "function": "12 parameters, 1000 operands waiting at the call",
+     "node": 120,
+     "edge": 119
+    },
+    {
+     "function": "12 parameters, 100 cadd before the call (300 temporaries)",
+     "node": 380,
+     "edge": 377
+    },
+    {
+     "function": "1 u64 and 11 f64 parameters, 64 f64 locals",
+     "node": 1359,
+     "edge": 1351
+    }
+   ],
+   "fit": "from the second row on, about 950000 / (170 + 8 x V) calls, V the values a frame holds (parameters, locals, compiler temporaries, operands waiting at the call); the one-parameter function went deeper than that",
+   "consequence": "These are pre-r017 measurements. The r017 resource certificate refuses recursion without (depth N) and conservative call paths above 524288 bytes; different hosts can provide smaller stacks."
+  }
+ },
+ "system_effect": {
+  "since": "r011",
+  "bindings": "exactly console_read (source, no parameters, returns u64, writes one packed byte arena), then console_write (source, no parameters, returns u64, reads one packed byte arena or data form)",
+  "optional_clock": "clock_ms (source, no parameters or regions, returns u64), monotonic whole milliseconds with an unspecified epoch; GetTickCount64 on Windows, clock_gettime(CLOCK_MONOTONIC) on Linux, mosaic_platform.clock_ms in WebAssembly",
+  "optional_file": "file_read (source, no parameters, returns u64, reads one data or packed byte path region of at most 4096 bytes, writes one packed byte arena); final path byte must be NUL; reads once and closes; returns zero on EOF, invalid path or OS error; portable paths are ASCII; WebAssembly import is mosaic_platform.file_read",
+  "optional_argument": "arg_read (source, index u64 parameter, returns u64, writes one packed byte arena); index zero is the first user argument; copies UTF-8 bytes including NUL and returns the byte count; zero for a missing index, insufficient capacity or OS error without writing; WebAssembly import is mosaic_platform.arg_read",
+  "optional_save": "file_write (source, no parameters, returns u64, reads a data or packed path region of at most 4096 bytes then a data or packed content region, writes no region); final path byte must be NUL; creates or truncates the file, writes once, closes and returns bytes written or zero on error; WebAssembly import is mosaic_platform.file_write",
+  "optional_window": "window_io (source, no parameters, returns u64, reads exactly one packed 2608-byte command arena and writes exactly one packed 48-byte event arena); WebAssembly import is mosaic_platform.window_io; Windows uses USER32/GDI32, Linux uses a raw X11 socket client; the event and rendering contract remains partial",
+  "optional_native_exec": "native_exec (source, no parameters, returns u64, reads one packed image arena of at most 1572864 bytes and writes one record arena with one u64 field per record, at least six records); state words start with entry offset, fuel, input length and total cells; requires at least 4+total+2 records; on success returns one and updates output length, fuel left and halt code; on bad extents or mapping returns zero; a validated one-binding no-argument u64 source or sink can use the optional total+11-word tail for a constant-u64 callback and count; a one-binding u64-parameter source can use a bounded 1..64 response tape with first-argument records in total+11+2*count words; two to 320 no-argument u64 bindings can use a generated table and an ordered response tape in total+330+3*count words; WebAssembly import is mosaic_platform.native_exec; this is a trusted qualification-carrier effect, and callers must validate the body before use because the shim does not prove instruction or computed-address safety",
+  "optional_order": "after the console pair, any distinct subset of clock_ms, file_read, arg_read, file_write, window_io and native_exec may be declared in any order; native dispatch uses the declared name, WebAssembly imports only declared names; prefix-form native bytes are unchanged",
+  "native": "the standalone runtime fills the host table with its own OS read and write shims: KERNEL32 ReadFile and WriteFile on Windows, read and write system calls on Linux; stdin is not pre-read",
+  "wasm": "the same two bindings are imports mosaic_platform.console_read and mosaic_platform.console_write; the embedder supplies their effects",
+  "result": "both bindings return the byte count; console_read of zero is EOF; the module can check a short console_write result",
+  "compatibility": "modules with bounded_stream or platform retain their compiled bytes"
+ },
+ "platform_bindings": {
+  "since": "r004; several regions in a list since r009",
+  "shape": "(bind NAME (class sink|source) (params (P u64|f64) ...) [(returns u64|f64)] [(reads A ...)] [(writes A ...)])",
+  "regions_max": 4,
+  "regions": "1 to 4 names in (reads ...) and 1 to 4 in (writes ...): module-level names of arenas, in reads also of data forms; not input, not output, not a region parameter. A region stands once in a list and may stand in both lists",
+  "host_arguments": "the declared parameters in order, then for each reads region in the order written and then for each writes region: its byte offset in the module's memory and its byte length (WebAssembly: two i32), natively a pointer and a byte length",
+  "result": "with exactly one writes region the u64 result is the count of bytes written from the region's first byte; above the region's byte length the module halts 11. With two or more writes regions the result is a plain u64: not a count, not checked, and the host may write any byte of each region",
+  "refused": {"more than 4 regions in a list": 18, "a region twice in one list": 19, "a data form, input or output in writes; input or output in reads": 15, "a name that is no region (a region parameter among them)": 14, "(reads) or (writes) without a region; the parts out of order or twice; a form where a name stands": 16, "writes on a sink or with a result that is not u64": 15},
+  "section": "mosaic.bindings: version 1, and the bytes of r008, unless some bind has two or more regions in a list; then version 2, each list a count and its arenas (name, offset, bytes, stride)",
+  "layer": "tools/make_bindings.mjs: a profile function gets one byte array for each region in the same order; record mode logs every writes region whole when there are two or more",
+  "native": "a table of function pointers; a C host runs the compiled program inside itself on Windows and on Linux (native/mosaic-loader.h and mosaic-loader.c embed the bridge bytes; on Linux a host function is declared __attribute__((ms_abi)))",
+  "unchanged": "a module with at most one region each way compiles to the bytes it had",
+  "kit": "tests/r009_bindings.mjs",
+  "example": "examples/23_multi_bind.hlir"
+ },
+ "region_parameters": {
+  "since": "r009",
+  "form": "(NAME SHAPE) in the params of a function",
+  "shapes": [
+   {
+    "shape": "(bytes read)",
+    "argument": "input, output, a byte arena, a data form; passed on: a (bytes read) or (bytes) parameter of the caller",
+    "forms": [
+     "get",
+     "getword",
+     "get32",
+     "copy as SRC (6 parts)"
+    ],
+    "field": "byte"
+   },
+   {
+    "shape": "(bytes)",
+    "argument": "output, a byte arena; passed on: a (bytes) parameter of the caller",
+    "forms": [
+     "get",
+     "getword",
+     "get32",
+     "put",
+     "putword",
+     "put32",
+     "cap",
+     "copy as DST or SRC (6 parts)"
+    ],
+    "field": "byte"
+   },
+   {
+    "shape": "(record (FIELD TYPE) ... (FIELD TYPE COUNT) ...)",
+    "argument": "a record arena declared with exactly these fields, the same names, types and counts in the same order ((f u64 1) is not (f u64)); passed on: a record parameter of the caller with the same field list",
+    "forms": [
+     "get",
+     "put",
+     "getword, putword, get32, put32 on a u8 field",
+     "geta and puta on an array field",
+     "copy (5 parts)",
+     "cap"
+    ]
+   }
+  ],
+  "rule": "substitution: a call behaves as a call of a copy of the function with the parameter's name replaced by the name of the region passed; the same output, halts and fuel",
+  "bounds": "an index is in range where it is for the region passed: below its extent, for input below the bytes given to the run; otherwise halt 4, checked before the value of a put is evaluated",
+  "read_only": "decided at compile time: a write through (bytes read) is refused, and input, a data form or a (bytes read) parameter is refused as a (bytes) argument",
+  "not_a_value": "a region parameter stands only as the region of the forms listed and as a call argument where the called parameter has a shape; it cannot be assigned, returned, compared, cast, computed with or given to host; locals and return types have no shapes",
+  "cap": "(cap P) is the extent of the region passed, for (bytes) and record parameters; refused for (bytes read)",
+  "len": "(len P) is refused: pass the count as a u64 parameter",
+  "names": "shares the function's namespace of parameters and locals; hides a region of the same name inside the function; field names of a record shape are unique and not reserved",
+  "parameter_count": "one of the 12",
+  "fuel": "passing a region costs no fuel",
+  "depth": "(depth N) counts calls that pass regions like any others; a region parameter is two values of a frame",
+  "platform": "a bind names its regions; a region parameter cannot be named in a bind or given to host",
+  "unchanged": "a module without a region parameter compiles to the bytes it had",
+  "wasm": "two parameters of the function for each region parameter: an i64 (the bound) and an i32 (the address); exports unchanged",
+  "native": "two words of the frame for each region parameter",
+  "source_map": "one body for a function: one entry for each function and statement, as before",
+  "refusals": [
+   {
+    "source": "put, putword or put32 through a (bytes read) parameter",
+    "category": 15
+   },
+   {
+    "source": "input, a data form or a (bytes read) parameter passed where the parameter is (bytes)",
+    "category": 15
+   },
+   {
+    "source": "a record passed as bytes, bytes passed as a record, or a record whose field list differs in a name, a type, the order or the count",
+    "category": 15
+   },
+   {
+    "source": "a form (a value) as the argument where the parameter has a shape",
+    "category": 15
+   },
+   {
+    "source": "a name that is no region where the parameter has a shape; a region's name where the parameter is a value",
+    "category": 14
+   },
+   {
+    "source": "a region parameter used as a value: assigned, assigned to, returned, compared, cast, computed with, an index, a condition, a loop variable, a host argument, passed where the parameter is a value",
+    "category": 15
+   },
+   {
+    "source": "(len P) of a region parameter; (cap P) of a (bytes read) parameter",
+    "category": 15
+   },
+   {
+    "source": "a field the shape does not have",
+    "category": 14
+   },
+   {
+    "source": "getword, putword, get32 or put32 on a field of the shape that is not u8",
+    "category": 15
+   },
+   {
+    "source": "a shape that is not (bytes read), (bytes) or (record (FIELD TYPE) ...) with at least one field; a parameter with more than two parts",
+    "category": 16
+   },
+   {
+    "source": "a field of a record shape with an unknown type; a shape as the type of a local or as the return type",
+    "category": 15
+   },
+   {
+    "source": "two fields of one name in a record shape; a parameter or local with the name of a region parameter",
+    "category": 19
+   },
+   {
+    "source": "a field or a region parameter named by a reserved word",
+    "category": 13
+   },
+   {
+    "source": "more than 12 parameters, region parameters counted once each",
+    "category": 18
+   }
+  ],
+  "measured": {
+   "what": "historical pre-r017 measurement: greatest depth a function that calls itself and passes its region parameters on completed in WebAssembly without (depth N), at the first run of a fresh instance; one machine (Windows 11 x64), Node 22.16",
+   "rows": [
+    {
+     "function": "11 region parameters and 1 u64",
+     "node": 2360
+    },
+    {
+     "function": "11 region parameters and 1 u64, 64 locals",
+     "node": 1068
+    },
+    {
+     "function": "11 region parameters and 1 u64, 128 locals",
+     "node": 690
+    }
+   ]
+  },
+  "example": "examples/21_regions.hlir",
+  "kit": "tests/r009_regions.mjs"
+ },
+ "records": {
+  "since": "r009",
+  "array_field": {
+   "form": "(FIELD TYPE COUNT) in a record",
+   "count": "a plain number 1..65536",
+   "cells": "COUNT cells of 8 bytes, one after another, at the field's place in the record",
+   "access": "(geta R FIELD INDEX SUB), (puta R FIELD INDEX SUB VALUE)",
+   "checks": "INDEX against the region's extent, then SUB against COUNT: halt 4",
+   "order": "INDEX evaluated and checked, SUB evaluated and checked, VALUE evaluated",
+   "other_forms": "get, put, getword, putword, get32, put32 are refused (15) on an array field; geta and puta are refused (15) on a plain field",
+   "record_size": "8 bytes x cells, cells = the sum over the fields of 1 for a plain field and COUNT for an array field",
+   "shape_equality": "the count is part of a record shape: (f u64 1) is not (f u64)"
+  },
+  "copy": {
+   "record_form": "(copy DST DI SRC SI): DST and SRC record regions with exactly the same fields (names, types, counts, order), compared when the module is compiled; DST may be SRC and DI may equal SI",
+   "byte_form": "(copy DST DI SRC SI COUNT): DST is output, a byte arena or a (bytes) parameter; SRC is input, output, a byte arena, a data form or a (bytes read) or (bytes) parameter",
+   "order": "DI, SI and COUNT are evaluated left to right; then the destination is checked, then the source (halt 4); then the fuel for the bytes is taken (halt 8); then the bytes move",
+   "checks_record": "DI below the extent of DST, SI below the extent of SRC",
+   "checks_bytes": "for DST and then SRC, with the bound B of the region (its extent; for input the bytes given to the run): COUNT <= B and index <= B - COUNT, with no wrap. A COUNT of 0 is in range with an index up to and including B",
+   "atomic": "a copy that halts has written nothing",
+   "overlap": "the result is as if the source bytes were read before any was written",
+   "fuel": "1 for the statement, plus floor(bytes / 64): for a record of C cells floor(C / 8), a constant of the module; for bytes floor(COUNT / 64). With less fuel left than that the copy halts 8, all fuel spent",
+   "wasm": "one memory.copy instruction (0xFC 0x0A): the module needs an engine with bulk memory operations. A module without copy has no such instruction",
+   "native": "records: rep movsq; bytes: a loop over single bytes, last byte first when the destination lies above the source"
+  },
+  "nested_records": "none, by decision: a record's fields are scalars and fixed arrays of scalars. A record inside a record is written flat, with a prefix in the field names (pos_x, pos_y), or as an index into another arena",
+  "not_values": "a record is still not a value: no variable, parameter, result or expression has a record type. copy names two places",
+  "reserved": "copy, geta and puta are reserved words since r009: a source that used one as a name is refused (13)",
+  "unchanged": "a module that uses none of these compiles to the bytes it had",
+  "tests": "tests/r009_records.mjs",
+  "example": "examples/22_records.hlir"
+ }
+}

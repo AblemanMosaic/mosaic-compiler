@@ -1,0 +1,9 @@
+; 01 smallest: the least a module can be.
+; Teaches: the header forms in their fixed order (profile, entry, fuel, effects, input, output),
+; and that the entry function takes no parameters and returns a u64: the number of output bytes.
+; This one writes nothing and returns 0. It spends 1 fuel: the return statement.
+(module smallest (profile sh2) (entry main)
+ (fuel 1) (effects bounded_stream) (input 1) (output 1)
+ (fn main (params) (locals) (returns u64)
+  (block
+   (return (u64 0)))))

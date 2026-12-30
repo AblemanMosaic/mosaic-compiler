@@ -1,0 +1,530 @@
+{
+ "schema": "mosaic.compiler.r005-outputs.v1",
+ "rows": {
+  "tests/base-fixtures/f64_arithmetic.hlir": {
+   "source_sha256": "048de6f82992b66578b0a97a286f133666653294ae3bd9af27e009d931a58bec",
+   "native": "6ae68d1c18293de139c50e6c4046c7b46eddff15f669d1311d43ead03f43f295",
+   "wasm": "3597fe82b5e025ce290dad88f531df2ec153daab1ce96bbb4d0a3e88d65b09a4"
+  },
+  "tests/base-fixtures/r002_halt_ftoi_range.hlir": {
+   "source_sha256": "9de4259043cf14c231fbd06d8adce87ad2ba9b6e25e861b28eb2813be78b3b1c",
+   "native": "5371c4906b1eee419fb623882e80b822945d197e1d2cc7465baf0a00e2fb0889",
+   "wasm": "66a492a63f1c938ee3df86e5439f32698e567a40268167016453b2e5fb7fb037"
+  },
+  "tests/base-fixtures/r002_halt_sin_domain.hlir": {
+   "source_sha256": "2e5c65d7c85355a6ddf93f13b01e2935b00cb7c90c631ba466d97d47455d2ecd",
+   "native": "aa24a3198957ea28d112511bfd2a90b0bb2a65ee67c2526a3ccc81ab185c227a",
+   "wasm": "cb45512d84988725361039c5ce8c39ffb69c5cf9d396662051173c1718ccf9ac"
+  },
+  "tests/base-fixtures/r002_halt_word_bounds.hlir": {
+   "source_sha256": "079b2bd68f266284c5329c74b8d6fda79868f26b709836cbe6bf9c02970ed65e",
+   "native": "bef9584a91e6b366c5e9cb443110662547c89c08ec84685e9267b21d076d52d0",
+   "wasm": "d5e6025991d059d8b2f561b4beb75ad8d64932b97548645f314a500a56b45ec0"
+  },
+  "tests/base-fixtures/r002_literals_define.hlir": {
+   "source_sha256": "c3ba7117486b5dc3705a77d4298423e00ee1346abac4c7502e185c7e728dde86",
+   "native": "27ec3fc6c811c3c09be2370016e2d863c8aaa2ff8ede9f27cc5980d5fc503cdc",
+   "wasm": "a2301598ac3f96747ee58d9e6389a3f86db1f58543ccb342e4569576f6bf4cca"
+  },
+  "tests/base-fixtures/r002_maths.hlir": {
+   "source_sha256": "d69d6d69704710644aca220a0804eb0eab9218238803667fc1aeb4c7d9e596e7",
+   "native": "4f1fe8df6ccc6a6bc0ae4d95fed6a10ca7b7e6efea0bec6e208218cad3f94065",
+   "wasm": "0d567a8cc5125984695c4a874254e82ebe617d90d6ff19d7759512d1e8b3dc05"
+  },
+  "tests/base-fixtures/r002_words_short.hlir": {
+   "source_sha256": "ba24563ec0528b6756c63d68c80397afd47f71dd075377aa299dd3b3fad4c560",
+   "native": "bf60c0a9705cad0097148fdf190912cd8b45cb567bf310a5e187f9ea6997ea48",
+   "wasm": "c261d86a9cf2d22ccdae750f4af47d194377236af26632a572222c0d2788f1e8"
+  },
+  "tests/base-fixtures/reject_diag_bad_float.hlir": {
+   "source_sha256": "0d2374e0863c93b24ad1ce7925257c25bd28e29795ec9606f9474ca475a7f7b1",
+   "native": "refused 48657",
+   "wasm": "refused 52241"
+  },
+  "tests/base-fixtures/reject_diag_define_twice.hlir": {
+   "source_sha256": "e9bed47d171f81b8bfb29f7910086d4db15d1a5e7d649413eb3486c660314285",
+   "native": "refused 37907",
+   "wasm": "refused 41491"
+  },
+  "tests/base-fixtures/reject_diag_maths_type.hlir": {
+   "source_sha256": "91d270423ae47ef2197202f7035f5ff6da3ce2ec7dac9a1567495eed5a20fed2",
+   "native": "refused 47631",
+   "wasm": "refused 51215"
+  },
+  "tests/base-fixtures/reject_diag_reserved_name.hlir": {
+   "source_sha256": "42481db1011a0ff126686bbdedf7e87b85a984946a16730e49297e90e1b7b70d",
+   "native": "refused 37901",
+   "wasm": "refused 41485"
+  },
+  "tests/base-fixtures/reject_diag_scanner.hlir": {
+   "source_sha256": "2d1281eed529a3e2c0bb3e9dd9d822f492891fcef9e6626675d10e14d88ea433",
+   "native": "refused 47116",
+   "wasm": "refused 50700"
+  },
+  "tests/base-fixtures/reject_diag_unknown_name.hlir": {
+   "source_sha256": "e7b034027c6a8132664ca73bad083b430b8df0577cf8f71c5d3d9e1d8da7d155",
+   "native": "refused 49422",
+   "wasm": "refused 53006"
+  },
+  "tests/base-fixtures/reject_float_bitwise.hlir": {
+   "source_sha256": "b6ad89bf871114b7ffdd28464bedfb14158dba149f56011a9f0ad76bee311d59",
+   "native": "refused 46863",
+   "wasm": "refused 50447"
+  },
+  "tests/base-fixtures/reject_integer_fdiv.hlir": {
+   "source_sha256": "4b4fd16c0b0e891873b81a22350a665868c3b1a66d1d90aa27199bb79908964c",
+   "native": "refused 46607",
+   "wasm": "refused 50191"
+  },
+  "tests/base-fixtures/reject_mixed_arithmetic.hlir": {
+   "source_sha256": "d23e4ab17ef76b997df7a5ace15c1a76fc8172fa372fb23ee6f907edb1bc02dd",
+   "native": "refused 44815",
+   "wasm": "refused 48399"
+  },
+  "tests/base-fixtures/reject_narrow_float_cast.hlir": {
+   "source_sha256": "cbb51452991963d6dea2c6427d6c335388d0f0ccbf892c2e35499a1ad0eabbce",
+   "native": "refused 46095",
+   "wasm": "refused 49679"
+  },
+  "tests/fixtures/accept/bytes_arena.hlir": {
+   "source_sha256": "96cbfa3014d0f1c30a6b95f086d92b80d9f280be58b4e6eb4e4b667a6e315d51",
+   "native": "d15fd43398fa21f91ea090009121bae87a08ec4da866120bb5cf1b497f112753",
+   "wasm": "7c41b333fe8bb6620428ad79463db13a9c4dc030c91cfd210de6532fde61d2da"
+  },
+  "tests/fixtures/accept/bytes_halt_get.hlir": {
+   "source_sha256": "e895ef0cc0aabee9c1cf95db0a970a9643b3be22d78aa09ded21d7569d83dc27",
+   "native": "7aac70fc2b0bc6233f2447b864d1283685d8efd2662a42d4386785c4b9ae57f7",
+   "wasm": "6da3ff80b51e81421bda592bf16ee7ccaf9c8dbf639329bf4cb50697235a15be"
+  },
+  "tests/fixtures/accept/bytes_halt_put.hlir": {
+   "source_sha256": "f7369efa4ed6a0d08f9455147391508fcc19cfc628a5bf5ccc45c55bdf984986",
+   "native": "08fdf50d619b1b62b5ad992ad560a812b9bb12c8ca1aa2e772bbf9b596840d35",
+   "wasm": "dc74d8ead4550ed66c5512ab675c9d55cfbed9d84cf520bbeb96d4eadb003082"
+  },
+  "tests/fixtures/accept/bytes_halt_word.hlir": {
+   "source_sha256": "97f919f9da7000c47342a3078e601d38d9b2ea55c4ba367d0ea657ff49daf14e",
+   "native": "c0e81143a0d19ddc8795b881c3f66f27d7a7f9fe70b307acffa0d102607b53ed",
+   "wasm": "5abd7b28d6f6828adc542cd2126ec4645621dbdf34dade8e64bc44be5977d0ff"
+  },
+  "tests/fixtures/accept/data_bytes.hlir": {
+   "source_sha256": "ebec0c4ebf587be2dd4394fdb963636ad5aab298b180be601be3970ec4ba15c8",
+   "native": "a80617525a69e246df69207afb5af9fbb8e3ca283a7b61c1cf5ca1cb42af4496",
+   "wasm": "fe0907a6c5c00a8cec0cfc7a6cf7f3ea41d69cecf661719b10d315098cbf01a8"
+  },
+  "tests/fixtures/accept/data_halt_index.hlir": {
+   "source_sha256": "dc509790d1c778c04216e831a90f73d0b0c21dd7ead602f805db2540c040a050",
+   "native": "6aa3ded8ac256178731839d5cf522d8ad57439d5f84743e961e46336c86db334",
+   "wasm": "c288b167f8bb6c6e0e9f74320a1900838d85ebb91634f79730bac5358af087e4"
+  },
+  "tests/fixtures/accept/data_halt_word.hlir": {
+   "source_sha256": "bfc6df2bfc32d147a5c46a9bc0b25f8c9119184bdfd5401d80b7a491de874873",
+   "native": "997271adf6c8bd72a540e5700c766c5fb585683f3acc092727e29b5f0c75a955",
+   "wasm": "cfdadeed2d6ef60ec092ca4ac7b1c1d99cdce614713784f02e4b84f3a6ac214b"
+  },
+  "tests/fixtures/accept/data_hex.hlir": {
+   "source_sha256": "1f1e7906f4166f94756617a4d9081e1ed1b7412d0c16913e58e80ce5752169de",
+   "native": "1274c5330e393a882b8578371ce2c9fd588356b0e1ada7de5fc4b59721a482ef",
+   "wasm": "d75c58e2186b567ae8cfb7a08e1316a0bf1f35f098d70063af9ea0964dfb8add"
+  },
+  "tests/fixtures/accept/data_layout.hlir": {
+   "source_sha256": "263620974a8cb7415eb4a27efe5a2b3f071b39dcb5e2a11f3af620a6a07135a1",
+   "native": "f4b00ce24935597b9e1d04fb35dadfb5011e1ec1776f23ddb0cc6bc5e976e038",
+   "wasm": "95db8d2148677c7fc27b93af9780a00d9ba1b3686b6cb34f07ea60ae63fdcb35"
+  },
+  "tests/fixtures/accept/names_not_reserved.hlir": {
+   "source_sha256": "8c4bdc3b8b7ebbe8f01a306879e84fcacd224578bb41621e23bec0676314500a",
+   "native": "dc3e19f5d28228bc4952bcc59bab4b5bbcf90e9771253f63fa49a010b74e0657",
+   "wasm": "3d24dcc3d9cc0489f0cf546766a547df1c25990f2e1ded1ebbda49d9764c2d6e"
+  },
+  "tests/fixtures/accept/platform_bytes_refs.hlir": {
+   "source_sha256": "73414d2f4cd29065044551b8fe6c7cdfe382b3fb098a54b806148f9cdf15f357",
+   "native": "d74c7ff46365ca9fb056acdb3159315e9458776e3ec3cb1f9342165f1a34a37b",
+   "wasm": "e0a63ac16ea235aba9c99384fb871c606a197a9713013e29defec01c8b427d1e"
+  },
+  "tests/fixtures/accept/platform_define_host.hlir": {
+   "source_sha256": "e99cfb73d0df32fd5c299cbb7db690afd1d75951b364bb189de0f0978408bff1",
+   "native": "7e87e9479051b240ecff995756489fa884281242cb66b9c4977b828ba1e797a4",
+   "wasm": "3975607a6903672dc87a6e2c7e5eba83e3b775f5ba7d58f226a7c15d280f6f89"
+  },
+  "tests/fixtures/accept/platform_forms.hlir": {
+   "source_sha256": "6db33fbc5a8822aada0db8b3ca792ea7dbc8f6c7ff636753636b5d45c605e2d4",
+   "native": "aa4163536ca97b3f4833752b38a2f94a5cd6516fe131bfb30303e717df1c0c3c",
+   "wasm": "7491f2753db4a119db8abf70c4d7cb484641490149b8efbaefa2acc50a8fc521"
+  },
+  "tests/fixtures/accept/platform_min.hlir": {
+   "source_sha256": "76e4e8db1b756c47618e4305a42afe21b6ea75df60de2b98be0f4166de53b44f",
+   "native": "fe98b4c9de9db978a47d2bf70d43044bbe1b6deae8c59b4f718ba4e52d5f68dd",
+   "wasm": "5724ef0af4a632496a120ef4737d2cbf24c996a9c5035d39bf0cf9fdcd1f1121"
+  },
+  "tests/fixtures/refuse/arena_named_as_data.hlir": {
+   "source_sha256": "79e5263fccf3673e2bb775903324fe76582f6fd472727a894f57158da15825f0",
+   "native": "refused 32787",
+   "wasm": "refused 36371"
+  },
+  "tests/fixtures/refuse/bad_escape.hlir": {
+   "source_sha256": "ecce604536318ad70a6cdee62176a3642d0ec91ce7ba27c71d855cdd5d026c79",
+   "native": "refused 29201",
+   "wasm": "refused 32785"
+  },
+  "tests/fixtures/refuse/bad_escape_hex.hlir": {
+   "source_sha256": "fbd232edcf27faf7c6660f45d5aa7dcec3a1bfe512b163e3afee2438862f7fbc",
+   "native": "refused 30993",
+   "wasm": "refused 34577"
+  },
+  "tests/fixtures/refuse/bind_class.hlir": {
+   "source_sha256": "2d91ca2f99508e514f7c9880cfa2e96e5de3164c4be2f600cc09013ae5505919",
+   "native": "refused 22800",
+   "wasm": "refused 26384"
+  },
+  "tests/fixtures/refuse/bind_parameter_twice.hlir": {
+   "source_sha256": "c3d229da4887022617be2dacc86c01a2677974b911dccc89e906042ede522d5e",
+   "native": "refused 32275",
+   "wasm": "refused 35859"
+  },
+  "tests/fixtures/refuse/bind_parameter_type.hlir": {
+   "source_sha256": "c1ff2048243919fe499e2cfe0956dc36d308d03b41976cb0853503447b752dc9",
+   "native": "refused 30223",
+   "wasm": "refused 33807"
+  },
+  "tests/fixtures/refuse/bind_part_order.hlir": {
+   "source_sha256": "6bb1d303bf59cc41f31fb46f76f355695dd94f6ba70ac2d49fccac997a8f5c4b",
+   "native": "refused 48400",
+   "wasm": "refused 51984"
+  },
+  "tests/fixtures/refuse/bind_reads_twice.hlir": {
+   "source_sha256": "2fbd0acee8d3ed63f9e3dd91fffefaa1ed21a862e413d146fdca2c7538ea01e3",
+   "native": "refused 30480",
+   "wasm": "refused 34064"
+  },
+  "tests/fixtures/refuse/bind_return_type.hlir": {
+   "source_sha256": "26c3b87551b74cd219f25970e7da9446f00875b9f4e998efe135cf2fb37e4e33",
+   "native": "refused 22799",
+   "wasm": "refused 26383"
+  },
+  "tests/fixtures/refuse/bind_under_bounded_stream.hlir": {
+   "source_sha256": "c3c77147202e21d3b929f2baef6e3c4044b43530887f1b01a19773e72b06ab27",
+   "native": "refused 24340",
+   "wasm": "refused 27924"
+  },
+  "tests/fixtures/refuse/bind_without_params.hlir": {
+   "source_sha256": "7978742d2c750764d408385be8612fdb918db56e01d054b44639980f1868edcd",
+   "native": "refused 22800",
+   "wasm": "refused 26384"
+  },
+  "tests/fixtures/refuse/bytes_arena_as_data.hlir": {
+   "source_sha256": "0ee1232660f276319ab002c33f4bea512a99470d36fea4ebaf804affb66c4d42",
+   "native": "refused 39187",
+   "wasm": "refused 42771"
+  },
+  "tests/fixtures/refuse/bytes_arena_extent.hlir": {
+   "source_sha256": "836e06862132b37414358803b104be5c58186ae3649749a07b43f547d1c56b97",
+   "native": "refused 34577",
+   "wasm": "refused 38161"
+  },
+  "tests/fixtures/refuse/bytes_arena_extra.hlir": {
+   "source_sha256": "90b7fa930414c9620d4ebe11c04192558a72f4855161954a4486fc8e89910eed",
+   "native": "refused 32016",
+   "wasm": "refused 35600"
+  },
+  "tests/fixtures/refuse/bytes_arena_field.hlir": {
+   "source_sha256": "390631f48e241875f2b4e8a42c2a51eeb729b650443f281b258ce105a621b70d",
+   "native": "refused 57614",
+   "wasm": "refused 61198"
+  },
+  "tests/fixtures/refuse/bytes_arena_len.hlir": {
+   "source_sha256": "16c970b02d6ee1c35672d80c51405ee69fc2e789bb4bba5d7f10923f1648ffcb",
+   "native": "refused 52746",
+   "wasm": "refused 56330"
+  },
+  "tests/fixtures/refuse/bytes_arena_named_input.hlir": {
+   "source_sha256": "24dfecb56d306ed5966809b9ebb0566428347e7025493dd02941d241a0d1888d",
+   "native": "refused 35341",
+   "wasm": "refused 38925"
+  },
+  "tests/fixtures/refuse/bytes_arena_put_type.hlir": {
+   "source_sha256": "c7a8951398bdd1be93da969e93d86a292dbf6bd7ec60fd2d960cb8999c2e7241",
+   "native": "refused 58383",
+   "wasm": "refused 61967"
+  },
+  "tests/fixtures/refuse/bytes_arena_text.hlir": {
+   "source_sha256": "780a5460dfee4d5b0b99e14861453c91d39fb99bb8aee20fd5e65070f242d84c",
+   "native": "refused 36364",
+   "wasm": "refused 39948"
+  },
+  "tests/fixtures/refuse/bytes_arena_too_long.hlir": {
+   "source_sha256": "5759552dd78395d84894da8e087c09a303d8f038f99751d5ee2c7c67fbd37568",
+   "native": "refused 35089",
+   "wasm": "refused 38673"
+  },
+  "tests/fixtures/refuse/bytes_arena_twice.hlir": {
+   "source_sha256": "8a4434434083b5847e13b40a40ed6c3ed2ec659684d4704ac7a33acdf9bdd7af",
+   "native": "refused 39443",
+   "wasm": "refused 43027"
+  },
+  "tests/fixtures/refuse/bytes_arena_zero.hlir": {
+   "source_sha256": "29a525d2ff7c3fc3c10db4ade38ff48147f7a4f1c473c263358bb77a3a8e1b42",
+   "native": "refused 34066",
+   "wasm": "refused 37650"
+  },
+  "tests/fixtures/refuse/call_to_bind.hlir": {
+   "source_sha256": "8403509cc002e71ba209c136c6784b341683a346158b62e661c68d04349b3ecb",
+   "native": "refused 50958",
+   "wasm": "refused 54542"
+  },
+  "tests/fixtures/refuse/control_character.hlir": {
+   "source_sha256": "ef1940bfcfcc9a70e277e63802e5923075007efd01f9a3dc1abb0c9febdabcea",
+   "native": "refused 31249",
+   "wasm": "refused 34833"
+  },
+  "tests/fixtures/refuse/data_bytes_bare.hlir": {
+   "source_sha256": "4539d58715ceaf8dc30bf21f7a6cb8503777c543b9320729fde4e273c891f5f0",
+   "native": "refused 28176",
+   "wasm": "refused 31760"
+  },
+  "tests/fixtures/refuse/data_content.hlir": {
+   "source_sha256": "c5a82a23c15b43b6cd2b73bb0642903dcf384accfd5a4d44a53a88600dd3d65c",
+   "native": "refused 26384",
+   "wasm": "refused 29968"
+  },
+  "tests/fixtures/refuse/data_field.hlir": {
+   "source_sha256": "b11de1c2e81d04a2f7637b59dcfb3875428a63a06ea9c61ed3814fddb376f637",
+   "native": "refused 51470",
+   "wasm": "refused 55054"
+  },
+  "tests/fixtures/refuse/data_named_as_arena.hlir": {
+   "source_sha256": "5d3d650161bf9e2040117107034eb0406fe88a067980daaf0887a95b795d4454",
+   "native": "refused 33555",
+   "wasm": "refused 37139"
+  },
+  "tests/fixtures/refuse/data_named_input.hlir": {
+   "source_sha256": "8a7f0ff5203e9e856cb6a42febb0d08d2c4056ba87f96dcf47d660df4a67dbe9",
+   "native": "refused 25875",
+   "wasm": "refused 29459"
+  },
+  "tests/fixtures/refuse/data_two_contents.hlir": {
+   "source_sha256": "538f34160bc08a77f79b77abd4c92253fabb4a9515dd6aa3a68bcc0d569d659d",
+   "native": "refused 24336",
+   "wasm": "refused 27920"
+  },
+  "tests/fixtures/refuse/duplicate_bind.hlir": {
+   "source_sha256": "e44c35001584147e556ad83b52509347af002791bf7ef91a76f3b6903aa60e91",
+   "native": "refused 30995",
+   "wasm": "refused 34579"
+  },
+  "tests/fixtures/refuse/duplicate_data.hlir": {
+   "source_sha256": "e13a253efe5d8a57a7e764b86a2a9952c6b9fb006f38aaa13c1610b6eda55a9e",
+   "native": "refused 32019",
+   "wasm": "refused 35603"
+  },
+  "tests/fixtures/refuse/effects_unknown.hlir": {
+   "source_sha256": "b5ac521138a44fbc3ddd107f9afb3e7443c6307a107f4ac914624c71d8431bb3",
+   "native": "refused 12304",
+   "wasm": "refused 15888"
+  },
+  "tests/fixtures/refuse/empty_data.hlir": {
+   "source_sha256": "9b946c87de55087b2e4578d55acb42430194589de64b381530cb9c008b793e2f",
+   "native": "refused 26385",
+   "wasm": "refused 29969"
+  },
+  "tests/fixtures/refuse/hex_digit.hlir": {
+   "source_sha256": "d625c1ba892411550e7bce42853968279e89888830b4096368ee208c4da00db2",
+   "native": "refused 28433",
+   "wasm": "refused 32017"
+  },
+  "tests/fixtures/refuse/host_argument_count.hlir": {
+   "source_sha256": "1a77352dc8e1dab9fd0d07bd588ee7449d8e508468c66aa3d9aa2c3689f71ba2",
+   "native": "refused 47376",
+   "wasm": "refused 50960"
+  },
+  "tests/fixtures/refuse/host_argument_count_arena.hlir": {
+   "source_sha256": "aadd11f04c733707f3d6f4bd28bed7da8783570532d7c785db1800198e53563e",
+   "native": "refused 75536",
+   "wasm": "refused 79120"
+  },
+  "tests/fixtures/refuse/host_argument_type_f64.hlir": {
+   "source_sha256": "1be9b834074aae1fc0688dffc661ae8dd41e34a96526230f1c2eb4217b784882",
+   "native": "refused 52751",
+   "wasm": "refused 56335"
+  },
+  "tests/fixtures/refuse/host_argument_type_u32.hlir": {
+   "source_sha256": "26d986f371f4dce4749e8a7ef587d8cebcad6ec4f915a8fcdbf7d0460d290fa5",
+   "native": "refused 66063",
+   "wasm": "refused 69647"
+  },
+  "tests/fixtures/refuse/host_calls_function.hlir": {
+   "source_sha256": "86f1cb2a626c37c1160576ebbf3b749937c01a6c5957084a0d10762c1b0a57f8",
+   "native": "refused 67342",
+   "wasm": "refused 70926"
+  },
+  "tests/fixtures/refuse/host_expression_sink.hlir": {
+   "source_sha256": "ed734fe03d331a4f5295b602a43cf14902a84cf4ce9edc26fe640b327e0e968d",
+   "native": "refused 47887",
+   "wasm": "refused 51471"
+  },
+  "tests/fixtures/refuse/host_expression_under_bounded_stream.hlir": {
+   "source_sha256": "3e6e6b63b777fa122790d964b33fc02218fef4407864077fdfbc1056c75c59a4",
+   "native": "refused 38676",
+   "wasm": "refused 42260"
+  },
+  "tests/fixtures/refuse/host_result_type.hlir": {
+   "source_sha256": "5ea7d74d079336b60a854eec8d25a7807d548e5e5fac7f03193116b5ad63b005",
+   "native": "refused 51983",
+   "wasm": "refused 55567"
+  },
+  "tests/fixtures/refuse/host_statement_source.hlir": {
+   "source_sha256": "4d8b351695e0974f512ddfa2a4339160a395dac7bb104614e3fa595b371b1801",
+   "native": "refused 47375",
+   "wasm": "refused 50959"
+  },
+  "tests/fixtures/refuse/host_undeclared.hlir": {
+   "source_sha256": "cc8b2b691a25f830ee6385f64e5ad393ec10b933f9369ca48d7d9c0cc39173ab",
+   "native": "refused 44814",
+   "wasm": "refused 48398"
+  },
+  "tests/fixtures/refuse/host_under_bounded_stream.hlir": {
+   "source_sha256": "97d8bc9b590e0ae273454eac1f4bbadf0f8ffa699e1a0c20f80f1009eb62ddbd",
+   "native": "refused 36628",
+   "wasm": "refused 40212"
+  },
+  "tests/fixtures/refuse/len_of_arena.hlir": {
+   "source_sha256": "d6b6a39b17bf65cfb42659476333414c15f5dda0db815eabcc1812778fccf9d7",
+   "native": "refused 46346",
+   "wasm": "refused 49930"
+  },
+  "tests/fixtures/refuse/newline_in_literal.hlir": {
+   "source_sha256": "17df64c895743077ae069ccd085812e730ee41f133b40bb4442d89fff1965bc4",
+   "native": "refused 28172",
+   "wasm": "refused 31756"
+  },
+  "tests/fixtures/refuse/odd_hex.hlir": {
+   "source_sha256": "f60005ffda1adc3a7d85e78495d9efabc3ad8977dc50bc5fa53a7e7afd20c643",
+   "native": "refused 28689",
+   "wasm": "refused 32273"
+  },
+  "tests/fixtures/refuse/platform_without_bind.hlir": {
+   "source_sha256": "b15cd507c3ed1df0310c532c5343ce86c595f0f2523c7bf75b0543263dc96437",
+   "native": "refused 21",
+   "wasm": "refused 3605"
+  },
+  "tests/fixtures/refuse/put_to_data.hlir": {
+   "source_sha256": "6a6fc7ad419931c2d0b61306e2843f18bd9f29aa6aa9f9dd2f48a89a59c62496",
+   "native": "refused 43279",
+   "wasm": "refused 46863"
+  },
+  "tests/fixtures/refuse/putword_to_data.hlir": {
+   "source_sha256": "0545303149329318b23ccb58f0bf2477f05c9d3946381530a19cd2eef461280d",
+   "native": "refused 45071",
+   "wasm": "refused 48655"
+  },
+  "tests/fixtures/refuse/quote_as_data_name.hlir": {
+   "source_sha256": "95d7956744bdfff0af0a5bdfe8646d4ce5635ef1485791d4e26a5ff6daa7ba99",
+   "native": "refused 25868",
+   "wasm": "refused 29452"
+  },
+  "tests/fixtures/refuse/quote_as_module_name.hlir": {
+   "source_sha256": "d55fb7bc5abb81deeab781a02d270363a4d489bf4e05d184d19b6682ecba8d20",
+   "native": "refused 2060",
+   "wasm": "refused 5644"
+  },
+  "tests/fixtures/refuse/quote_in_bind.hlir": {
+   "source_sha256": "7311f0d56ca626b56c3bc0bb79f80e139be300744b7a62e85865546634a228ef",
+   "native": "refused 24332",
+   "wasm": "refused 27916"
+  },
+  "tests/fixtures/refuse/quote_in_define.hlir": {
+   "source_sha256": "0a63ae51c11b86484f6d97c1288aa05525962f52aeeb23c9af42f8544f480888",
+   "native": "refused 28684",
+   "wasm": "refused 32268"
+  },
+  "tests/fixtures/refuse/quote_in_function.hlir": {
+   "source_sha256": "6e64120fdb1e3dc80c486b9c41f7c8c395575dea1fed47f7e24854acffe1fd8c",
+   "native": "refused 43532",
+   "wasm": "refused 47116"
+  },
+  "tests/fixtures/refuse/quote_nested_in_data.hlir": {
+   "source_sha256": "10ba8372a6ee8454d2507988050fcc8042735ee06f0b461d5376caf6eb8d13dc",
+   "native": "refused 28428",
+   "wasm": "refused 32012"
+  },
+  "tests/fixtures/refuse/reads_stream.hlir": {
+   "source_sha256": "9896374b94db3aca10682b3e46ec40314b15a32f1ba65cf69f6ece84b041866e",
+   "native": "refused 32271",
+   "wasm": "refused 35855"
+  },
+  "tests/fixtures/refuse/reads_unknown_arena.hlir": {
+   "source_sha256": "953d917633979d5ad6ccccc66017dfdf7ca9f9884ed7bcce87fe6198bfb4ecbc",
+   "native": "refused 32270",
+   "wasm": "refused 35854"
+  },
+  "tests/fixtures/refuse/sink_with_returns.hlir": {
+   "source_sha256": "c7677ccc3bd0fa815fa02e2be837000739a53d295654484f8d4f2643517e729f",
+   "native": "refused 22799",
+   "wasm": "refused 26383"
+  },
+  "tests/fixtures/refuse/sink_with_writes.hlir": {
+   "source_sha256": "127cb5e4c63aec2bebc6030c7d535c6185dc50a6baeac2f46e692b59b88fffa9",
+   "native": "refused 30479",
+   "wasm": "refused 34063"
+  },
+  "tests/fixtures/refuse/source_without_returns.hlir": {
+   "source_sha256": "59253e1ee3acd0d533561566c64cd0a09ca2d5af86cfb1e261b28ee10a026843",
+   "native": "refused 22799",
+   "wasm": "refused 26383"
+  },
+  "tests/fixtures/refuse/unterminated_quote.hlir": {
+   "source_sha256": "8adebb96894fb3be4380bfb5ef969d4f12a42d780e43bb430c6ba556886ae62c",
+   "native": "refused 28172",
+   "wasm": "refused 31756"
+  },
+  "tests/fixtures/refuse/writes_data_arena.hlir": {
+   "source_sha256": "d7e09eef80ef9536cace447f8e3dcf5c2320e0b0bbe1c0694e210ab580d74efe",
+   "native": "refused 42767",
+   "wasm": "refused 46351"
+  },
+  "tests/fixtures/refuse/writes_stream.hlir": {
+   "source_sha256": "1e32bfeb1a1961bcbc8cf75229824bb7c4c378b657b62431b1d54f1afba162ee",
+   "native": "refused 36623",
+   "wasm": "refused 40207"
+  },
+  "tests/fixtures/refuse/writes_unknown_arena.hlir": {
+   "source_sha256": "3a79a6e85aebabb3c39409a4155667421fafa2ef0c34b1dd3b03433e3d789b3e",
+   "native": "refused 36622",
+   "wasm": "refused 40206"
+  },
+  "tests/fixtures/refuse/writes_without_count.hlir": {
+   "source_sha256": "f86683752c617beabf8931f67d86f6a2e3147b3e3ee13d2dd0a7496b2cdd0eec",
+   "native": "refused 30479",
+   "wasm": "refused 34063"
+  },
+  "tests/modules/platform_bytes.hlir": {
+   "source_sha256": "0be6a90cd8946bbd133693ab48cbefee22fb0bc00f342f6981f2c9eff047b6b8",
+   "native": "667f45abcbb105f2522674112e53370fc24e4fd5eb95c690534fa3372cd5d37e",
+   "wasm": "ed80ad48614a3192b4ec3ee09d589dbc941616febcd8676218be43c50c76770d"
+  },
+  "tests/modules/platform_demo.hlir": {
+   "source_sha256": "d24f46bbe831656aad0edf31ae687753b6cf6be8e79f9dfa93e7c08ff71611f1",
+   "native": "76fa83f4dbd6b9348adcaed2d8770bbb6f8f2aa7a32e8c1db09fe36cc06bf97e",
+   "wasm": "f7c153835dc7f7414b8777923b84dcbf6679aa617dbb8e22aacbd338d86ccdea"
+  },
+  "tests/modules/platform_fuel.hlir": {
+   "source_sha256": "ec4f6e2aa200799af5f50a44483b605375bc559eea8ffbeba384b08ef7841711",
+   "native": "e2ca683dd8bbfc3653f2b559fd0ff5fb683c51e1a1572e82295b1d909b012e81",
+   "wasm": "57e76cd5bad9fbd1371af3ca863b3b1892dc5ede6fa6f2e018fea3f6463d226d"
+  },
+  "tests/modules/platform_writes.hlir": {
+   "source_sha256": "06e014262436f893228d1208a65cf6990f3b9d62ed2f85281ce2b21eccbcab4e",
+   "native": "7684fd16230473aa26c54b19d3ea24ef97de0c5f6b0273695af20add68f34467",
+   "wasm": "755a887f4426ce181e993adffd9fd44f0448af03df7321dfa1d0ac196b4a2fa6"
+  },
+  "tests/modules/text_demo.hlir": {
+   "source_sha256": "dc468bb9d2e194ca1e785cdc69fd189c797ec22be66bf623640afcf2b5821b26",
+   "native": "refused 672014",
+   "wasm": "refused 675598"
+  },
+  "lib/text.hlir": {
+   "source_sha256": "505dbc310cc530b9d396016e8b145a40e3775ec76619dda8bc9cf8318232ed32",
+   "native": "a978b644a0a8a7b70326c831963b8e726adbd988d67fc1a709e79fdb4550fed6",
+   "wasm": "f181035def8593ede2b40b6011d841cb8922fc1163cf1a59742cc91e22b81fc2"
+  }
+ }
+}

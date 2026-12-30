@@ -1,0 +1,11 @@
+; broken 2: refused, category 16 (wrong form shape or part count).
+; An if needs both branches. An empty else is written (block).
+; Try: node tools/explain.mjs examples/broken/b2_if_without_else.hlir
+(module broken_two (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 8) (output 8)
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (len input))
+   (if (lt (u64 4) n)
+    (block (assign n (u64 4))))
+   (return n))))

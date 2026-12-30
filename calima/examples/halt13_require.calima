@@ -1,0 +1,5 @@
+# Halt 13: safe_ratio(7, 0) fails its require.
+function safe_ratio(a: i32, b: i32) -> i32:
+    require b != 0
+    effects none
+    return quotient(a, b)

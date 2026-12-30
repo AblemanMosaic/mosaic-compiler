@@ -1,0 +1,4 @@
+# The n-th triangular number in u32. n * (n + 1) must fit: 65535 is the last n that works.
+function triangular(n: u32) -> u32:
+    effects none
+    return quotient(n * (n + 1), 2)

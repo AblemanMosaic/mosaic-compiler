@@ -1,0 +1,13 @@
+# Integer square root by bisection: the largest r with r * r <= n.
+function isqrt(n: u64) -> u64:
+    effects none
+    var lo: u64 = 0
+    var hi: u64 = 4294967296
+    var mid: u64 = 0
+    while lo + 1 < hi limit 40:
+        mid = quotient(lo + hi, 2)
+        if mid * mid <= n:
+            lo = mid
+        else:
+            hi = mid
+    return lo

@@ -1,0 +1,12 @@
+# A function named main is the entry wherever it stands; here it is not the last one.
+function square(x: i64) -> i64:
+    effects none
+    return x * x
+
+function main(x: i64) -> i64:
+    effects none
+    return square(x) + 1
+
+function negate(x: i64) -> i64:
+    effects none
+    return -x

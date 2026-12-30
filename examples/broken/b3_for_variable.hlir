@@ -1,0 +1,12 @@
+; broken 3: refused, category 15 (type error).
+; The loop variable of a for must be a local or parameter of an integer type (u8, u32, u64,
+; i32 or i64), and x is an f64 here. Count with an integer variable and convert it: (itof k).
+; Try: node tools/explain.mjs examples/broken/b3_for_variable.hlir
+(module broken_three (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 8) (output 8)
+ (fn main (params) (locals (x f64) (sum f64)) (returns u64)
+  (block
+   (for 8 x (f64 0) (f64 5) (block
+    (assign sum (add sum x))))
+   (putword output byte (u64 0) (cast u64 sum))
+   (return (u64 8)))))

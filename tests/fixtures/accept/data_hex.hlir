@@ -1,0 +1,10 @@
+(module data_hex (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; hex items: bare, quoted, both cases, several items, an empty quoted item
+ (data dh_palette (hex 1a1c2c "5D275d" b13e53 "" EF7D57 00))
+ (fn main (params) (locals (i u64)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (while 64 (lt i (len dh_palette)) (block
+     (put output byte i (get dh_palette byte i))
+     (assign i (add i (u64 1)))))
+   (return (len dh_palette)))))

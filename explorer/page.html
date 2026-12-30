@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
+<title>Mosaic Compiler Explorer</title>
+<style>/*styles*/</style>
+<header>
+  <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" fill="currentColor">
+    <path d="M1 1h14v14L1 8zM19 1h14L19 15zM1 12l14 7v14H1zM19 19l14-14v28H19z"/>
+  </svg>
+  <strong>Mosaic <span>Compiler Explorer</span></strong>
+  <small id="revision" title="Windows compiler source SHA-256"></small>
+  <div class="spacer"></div><button id="appearance">Appearance</button>
+</header>
+<div class="layout">
+  <aside><nav id="nav" aria-label="Explorer"></nav>
+    <div class="guide"><small>FIELD GUIDE</small><h3 id="term"></h3><p id="hint"></p><button id="lesson">Next lesson</button></div>
+  </aside>
+  <main>
+    <div class="bar"><h1 id="title" tabindex="-1">Workspace</h1><div class="spacer"></div><span id="context"></span></div>
+    <section id="workspace">
+      <div class="bar">
+        <select id="sample" aria-label="Example"></select>
+        <select id="language" aria-label="Source language"><option>Calima</option><option>Tessera</option></select>
+        <div class="spacer"></div><button id="compile">Compile</button><button class="primary" id="run">Run</button>
+      </div>
+      <div class="columns">
+        <article><h2>Source <span id="lines"></span></h2>
+          <div class="edit"><pre aria-hidden="true" id="gutter"></pre><textarea aria-label="Source code" id="source" spellcheck="false" wrap="off"></textarea></div>
+          <label id="argsLabel" for="args">Arguments</label><input id="args" spellcheck="false">
+        </article>
+        <article class="results"><h2>Execution <span>WebAssembly</span></h2>
+          <output id="result"></output><pre id="details"></pre>
+          <div id="stats"></div><button id="follow">Step through compilation &rarr;</button>
+        </article>
+      </div>
+      <article class="strip"><h2>Compiler path <span>Windows x64</span></h2><div id="route"></div></article>
+    </section>
+    <section id="semantics" hidden>
+      <article><div class="bar"><h2>Shared checked-integer model</h2><select id="projection" aria-label="Language projection"></select></div>
+        <p id="meaning"></p><code id="identity"></code>
+        <div class="columns"><div><h3>Canonical form</h3><pre id="canonical"></pre></div>
+        <div><h3 id="projectionName"></h3><pre id="projected"></pre></div></div>
+      </article>
+      <article><h2>Executable Tessera</h2><pre id="lowered"></pre></article>
+    </section>
+    <section id="atlas" hidden>
+      <article><h2>Compiler atlas <span id="fnCount"></span></h2><div id="flow"></div><p id="concept"></p>
+        <label for="function">Compiler function</label><select id="function"></select>
+        <h3>Called by</h3><div class="links" id="parents"></div>
+        <h3>Calls</h3><div class="links" id="calls"></div>
+      </article>
+      <article><h2 id="fnLine"></h2><pre id="fnCode"></pre></article>
+    </section>
+    <section id="observatory" hidden>
+      <div class="bar"><button id="back">Previous</button><button id="step" class="primary">Next step</button>
+        <button id="restart">Restart</button><div class="spacer"></div><button id="saveEvent">Save event</button></div>
+      <article><div id="trail"></div><h2 id="stage"></h2><p id="explain"></p><div id="values"></div></article>
+      <article><h2>Compiler input <span id="location"></span></h2><pre id="observed"></pre></article>
+    </section>
+    <section id="targets" hidden><div class="columns three" id="products"></div>
+      <article><div class="bar"><select id="target" aria-label="Inspect target"></select>
+        <button id="download">Save product</button></div><p id="digest"></p>
+        <label for="offset">Byte offset</label><input type="number" min="0" id="offset" value="0">
+        <pre id="hex"></pre><p id="map"></p></article>
+    </section>
+    <section id="bootstrap" hidden>
+      <article><h2>Rebuild the compiler</h2><p>Compile each writer's own Tessera source using the WebAssembly seed. Compare the complete output with the bundled reference digest.</p>
+        <button id="rebuild" class="primary">Rebuild both writers</button><div id="proof" aria-live="polite"></div></article>
+      <article><h2>What this proves</h2><p>A match reproduces the compiler binaries in this browser. A native fixed point requires running each binary on its own host. The browser never executes a Windows or Linux program.</p><code id="observerHash"></code></article>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+</div>
+<dialog aria-labelledby="themeTitle"><h2 id="themeTitle">Appearance</h2>
+  <label for="mode">Color mode</label><select id="mode"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  <label for="skin">Mosaic skin v1</label><input id="skin" type="file" accept=".json">
+  <p id="skinName" role="status"></p><button id="resetSkin">Reset</button><button class="primary" id="close">Done</button>
+</dialog>
+<script>/*script*/</script>
+</html>

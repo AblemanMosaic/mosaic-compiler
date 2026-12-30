@@ -1,0 +1,29 @@
+; 11 data: constant bytes in the module.
+; Teaches: (data NAME (bytes "text" ...)) and (data NAME (hex ITEM ...)) are read-only byte
+; arenas; (len NAME) is the length; escapes in text are \0 \n \" \\ \xHH and the text itself is
+; printable ASCII. A quote is legal nowhere else. A define names a literal.
+; Writes "Hello, " then the input then "!" and a line feed.
+(module data_demo (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 32) (output 48)
+ (data greeting (bytes "Hello, "))
+ (data ending (hex 21 0a))
+ (define max_name (u64 32))
+ (fn main (params) (locals (i u64) (at u64) (n u64)) (returns u64)
+  (block
+   (while 16 (lt i (len greeting)) (block
+    (put output byte at (get greeting byte i))
+    (assign at (add at (u64 1)))
+    (assign i (add i (u64 1)))))
+   (assign n (len input))
+   (require (not (lt max_name n)))
+   (assign i (u64 0))
+   (while 32 (lt i n) (block
+    (put output byte at (get input byte i))
+    (assign at (add at (u64 1)))
+    (assign i (add i (u64 1)))))
+   (assign i (u64 0))
+   (while 2 (lt i (len ending)) (block
+    (put output byte at (get ending byte i))
+    (assign at (add at (u64 1)))
+    (assign i (add i (u64 1)))))
+   (return at))))

@@ -1,0 +1,9 @@
+# Sum of the decimal digits.
+function digit_sum(n: u64) -> u64:
+    effects none
+    var rest: u64 = n
+    var total: u64 = 0
+    while rest > 0 limit 20:
+        total = total + remainder(rest, 10)
+        rest = quotient(rest, 10)
+    return total

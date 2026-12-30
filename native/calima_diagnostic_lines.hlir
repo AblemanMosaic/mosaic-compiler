@@ -1,0 +1,19 @@
+; Preserve all bytes except CR immediately before LF for the Native refusal locator.
+(module calima_diagnostic_lines (profile sh2) (entry main) (fuel 1000000)
+ (effects bounded_stream) (input 131072) (output 131072) (depth 8)
+ (fn main (params) (locals (i u64) (n u64) (ch u8) (skip bool)) (returns u64)
+  (block
+   (assign i (u64 0))
+   (assign n (u64 0))
+   (while 131072 (lt i (len input)) (block
+    (assign ch (get input byte i))
+    (assign skip false)
+    (if (eq ch (u8 13)) (block
+     (if (lt (add i (u64 1)) (len input)) (block
+      (if (eq (get input byte (add i (u64 1))) (u8 10))
+       (block (assign skip true)) (block))) (block))) (block))
+    (if (not skip) (block
+     (put output byte n ch)
+     (assign n (add n (u64 1)))) (block))
+    (assign i (add i (u64 1)))))
+   (return n))))

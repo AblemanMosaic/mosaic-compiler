@@ -1,0 +1,9 @@
+# How many bits of n are 1.
+function popcount(n: u64) -> u64:
+    effects none
+    var rest: u64 = n
+    var count: u64 = 0
+    while rest != 0 limit 64:
+        count = count + remainder(rest, 2)
+        rest = quotient(rest, 2)
+    return count

@@ -1,0 +1,13 @@
+; Mixed floating and integer Win64 register and stack callback slots.
+(module native_exec_callback_stack (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 8)
+ (bind gather (class source)
+  (params (a u64) (b f64) (c u64) (d f64)
+          (e u64) (f u64) (g u64) (h u64)) (returns u64))
+ (fn main (params) (locals (answer u64)) (returns u64)
+  (block
+   (assign answer
+    (host gather (u64 11) (f64 1.5) (u64 33) (f64 2.5)
+                 (u64 55) (u64 66) (u64 77) (u64 88)))
+   (putword output byte (u64 0) answer)
+   (return (u64 8)))))

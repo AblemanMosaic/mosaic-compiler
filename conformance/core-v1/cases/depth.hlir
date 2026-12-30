@@ -1,0 +1,12 @@
+(module core_depth (profile sh2) (entry main)
+ (fuel 200) (effects bounded_stream) (input 1) (output 1) (depth 4)
+ (fn dive (params (n u64) (top u64)) (locals) (returns u64)
+  (block
+   (if (lt n top) (block (return (call dive (add n (u64 1)) top))) (block))
+   (return n)))
+ (fn main (params) (locals (top u64) (result u64)) (returns u64)
+  (block
+   (assign top (cast u64 (get input byte (u64 0))))
+   (assign result (call dive (u64 0) top))
+   (put output byte (u64 0) (cast u8 result))
+   (return (u64 1)))))

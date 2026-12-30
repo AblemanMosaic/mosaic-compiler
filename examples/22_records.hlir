@@ -1,0 +1,56 @@
+; 22 whole records and arrays inside them: copy, geta, puta (r009).
+; Teaches:
+;   (FIELD TYPE COUNT)             in a record: a fixed array of COUNT cells, 1..65536
+;   (geta R FIELD INDEX SUB)       cell SUB of that field in record INDEX
+;   (puta R FIELD INDEX SUB VALUE) writes it; INDEX and then SUB are checked: halt 4
+;   (copy DST DI SRC SI)           record SI of SRC to record DI of DST, every field and every
+;                                  array cell in one statement. DST and SRC are record regions
+;                                  with exactly the same fields; they may be the same arena
+;   (copy DST DI SRC SI COUNT)     COUNT bytes between byte regions, as if through a buffer,
+;                                  so the two ranges may overlap
+; A copy checks both places before anything moves (halt 4) and costs 1 fuel, and 1 more for
+; each full 64 bytes. get and put are for plain fields; geta and puta for array fields.
+; The program keeps the best four of the entries it is given: three letters and a digit each,
+; "ann7bob9". A new entry is built in the one-record arena slot, the entries below its place
+; move down by one record each, and it is copied in. shift takes the board as a region
+; parameter; a record shape names the array's count too.
+; Output: the entries, best first, as "bob9 ann7 ".
+; Halts: 12 for an entry whose fourth byte is not a digit.
+(module records (profile sh2) (entry main)
+ (fuel 2000) (effects bounded_stream) (input 64) (output 20)
+ (define not_a_digit (u64 12))
+ (arena board 4 (record (score u64) (name u8 3)))
+ (arena slot 1 (record (score u64) (name u8 3)))
+ (arena line 5 (bytes))
+ (fn shift (params (t (record (score u64) (name u8 3))) (from u64) (last u64)) (locals (j u64)) (returns u64)
+  (block
+   ; records from..last-1 move to from+1..last, the lowest place first freed from the end
+   (assign j last)
+   (while 4 (lt from j) (block
+    (copy t j t (sub j (u64 1)))
+    (assign j (sub j (u64 1)))))
+   (return from)))
+ (fn main (params) (locals (at u64) (count u64) (p u64) (k u64) (d u8) (unused u64)) (returns u64)
+  (block
+   (while 16 (lt (add at (u64 3)) (len input)) (block
+    (for 3 k (u64 0) (u64 3) (block
+     (puta slot name (u64 0) k (get input byte (add at k)))))
+    (assign d (get input byte (add at (u64 3))))
+    (require (andthen (lt (u8 47) d) (lt d (u8 58))) not_a_digit)
+    (put slot score (u64 0) (cast u64 (sub d (u8 48))))
+    (assign at (add at (u64 4)))
+    ; its place: after every entry that is at least as good
+    (assign p (u64 0))
+    (while 4 (andthen (lt p count) (not (lt (get board score p) (get slot score (u64 0))))) (block
+     (assign p (add p (u64 1)))))
+    (if (lt p (u64 4)) (block
+     (if (lt count (u64 4)) (block (assign count (add count (u64 1)))) (block))
+     (assign unused (call shift board p (sub count (u64 1))))
+     (copy board p slot (u64 0))) (block))))
+   (for 4 p (u64 0) count (block
+    (for 3 k (u64 0) (u64 3) (block
+     (put line byte k (geta board name p k))))
+    (put line byte (u64 3) (cast u8 (add (get board score p) (u64 48))))
+    (put line byte (u64 4) (u8 32))
+    (copy output (mul p (u64 5)) line (u64 0) (u64 5))))
+   (return (mul count (u64 5))))))

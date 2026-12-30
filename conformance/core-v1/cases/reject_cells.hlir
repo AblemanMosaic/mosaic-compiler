@@ -1,0 +1,5 @@
+(module core_cells (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 1) (output 1) (depth 4)
+ (arena big 131072 (record (word u64)))
+ (fn main (params) (locals) (returns u64)
+  (block (return (u64 0)))))

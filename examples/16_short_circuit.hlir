@@ -1,0 +1,24 @@
+; 16 short circuit: and/or evaluate both sides, andthen/orelse stop early.
+; Teaches: (and A B) and (or A B) always evaluate B, so a guard written with them does not
+; guard: B's index check still runs and can halt. (andthen A B) evaluates B only when A is
+; true, (orelse A B) only when A is false. Use them whenever B could halt.
+; Asks "is byte 1 of the input a '!'?". Byte 0 of the output is the answer by andthen, safe
+; for any input. If the input starts with 'x' the same question is asked with and, which halts
+; 4 when there is no byte 1.
+(module short_circuit (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 4) (output 2)
+ (fn flag (params (yes bool)) (locals) (returns u8)
+  (block
+   (if yes (block (return (u8 1))) (block))
+   (return (u8 0))))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (len input))
+   (put output byte (u64 0)
+    (call flag (andthen (lt (u64 1) n) (eq (get input byte (u64 1)) (u8 33)))))
+   (if (orelse (eq n (u64 0)) (not (eq (get input byte (u64 0)) (u8 120))))
+    (block (return (u64 1)))
+    (block))
+   (put output byte (u64 1)
+    (call flag (and (lt (u64 1) n) (eq (get input byte (u64 1)) (u8 33)))))
+   (return (u64 2)))))

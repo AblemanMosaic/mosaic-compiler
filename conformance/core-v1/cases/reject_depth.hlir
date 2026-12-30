@@ -1,0 +1,4 @@
+(module core_no_depth (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 1) (output 1)
+ (fn main (params) (locals) (returns u64)
+  (block (return (u64 0)))))

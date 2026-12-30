@@ -1,0 +1,607 @@
+{
+ "schema": "mosaic.tessera.examples.v1",
+ "note": "For each example and case: input bytes (hex), then either output (hex) or halt (the halt code; a halted run has no output), and fuel: the fuel the run spent, as the JS target reports it. Every value was produced by running the example; a native program gives the same output on stdout and the halt code as its exit code (0 = ok), but does not report fuel.",
+ "examples": [
+  {
+   "file": "01_smallest.hlir",
+   "cases": [
+    {
+     "what": "nothing in, nothing out",
+     "input": "",
+     "output": "",
+     "fuel": 1
+    }
+   ]
+  },
+  {
+   "file": "02_bytes.hlir",
+   "cases": [
+    {
+     "what": "three bytes reversed",
+     "input": "616263",
+     "output": "636261",
+     "fuel": 13
+    },
+    {
+     "what": "empty input",
+     "input": "",
+     "output": "",
+     "fuel": 4
+    }
+   ]
+  },
+  {
+   "file": "03_arithmetic.hlir",
+   "cases": [
+    {
+     "what": "a = 200, b = 100: the sums wrap",
+     "input": "c864",
+     "output": "2c64200200204e00000000000080",
+     "fuel": 10
+    },
+    {
+     "what": "b = 0: udiv halts 6",
+     "input": "0700",
+     "halt": 6,
+     "fuel": 6
+    }
+   ]
+  },
+  {
+   "file": "04_checked.hlir",
+   "cases": [
+    {
+     "what": "1 + 2 + 3 fits a u8",
+     "input": "010203",
+     "output": "0606",
+     "fuel": 17
+    },
+    {
+     "what": "200 + 100 does not: cadd halts 5",
+     "input": "c864",
+     "halt": 5,
+     "fuel": 8
+    }
+   ]
+  },
+  {
+   "file": "05_signed.hlir",
+   "cases": [
+    {
+     "what": "a = -7, b = 2",
+     "input": "f9ffffff02000000",
+     "output": "fdfffffffffffffffcffffff01f2ffffffffffffff",
+     "fuel": 10
+    },
+    {
+     "what": "the least i32 by -1: sdiv halts 5",
+     "input": "00000080ffffffff",
+     "halt": 5,
+     "fuel": 3
+    }
+   ]
+  },
+  {
+   "file": "06_loops.hlir",
+   "cases": [
+    {
+     "what": "three bytes before the zero",
+     "input": "616263007a7a",
+     "output": "000101020202",
+     "fuel": 50
+    },
+    {
+     "what": "eight bytes: exactly the limit",
+     "input": "3132333435363738",
+     "output": "000101020202030303030404040404050505050505060606060606060707070707070707",
+     "fuel": 205
+    },
+    {
+     "what": "nine bytes: the first loop passes its limit, halt 9",
+     "input": "313233343536373839",
+     "halt": 9,
+     "fuel": 18
+    }
+   ]
+  },
+  {
+   "file": "07_fuel.hlir",
+   "cases": [
+    {
+     "what": "five bytes: 18 fuel",
+     "input": "3132333435",
+     "output": "3132333435",
+     "fuel": 18
+    },
+    {
+     "what": "six bytes need 21: halt 8 with 20 spent",
+     "input": "313233343536",
+     "halt": 8,
+     "fuel": 20
+    }
+   ]
+  },
+  {
+   "file": "08_functions.hlir",
+   "cases": [
+    {
+     "what": "5! = 120, odd",
+     "input": "05",
+     "output": "780000000000000000",
+     "fuel": 27
+    },
+    {
+     "what": "20! fits a u64, even",
+     "input": "14",
+     "output": "0000b4827c67c32101",
+     "fuel": 87
+    },
+    {
+     "what": "21! does not: cmul halts 5",
+     "input": "15",
+     "halt": 5,
+     "fuel": 44
+    }
+   ]
+  },
+  {
+   "file": "09_arenas.hlir",
+   "cases": [
+    {
+     "what": "a 3 times (last at 5), b once (at 0), n twice (last at 4)",
+     "input": "62616e616e61",
+     "output": "6103056201006e0204",
+     "fuel": 816
+    }
+   ]
+  },
+  {
+   "file": "10_byte_arena.hlir",
+   "cases": [
+    {
+     "what": "x = 0x01020304",
+     "input": "04030201",
+     "output": "0005030201101819140a040100",
+     "fuel": 45
+    },
+    {
+     "what": "three bytes: get32 halts 4",
+     "input": "040302",
+     "halt": 4,
+     "fuel": 1
+    }
+   ]
+  },
+  {
+   "file": "11_data.hlir",
+   "cases": [
+    {
+     "what": "a name",
+     "input": "576f726c64",
+     "output": "48656c6c6f2c20576f726c64210a",
+     "fuel": 67
+    }
+   ]
+  },
+  {
+   "file": "12_f64.hlir",
+   "cases": [
+    {
+     "what": "n = 2",
+     "input": "0200000000000000",
+     "output": "86050000000000000000000000000000f0054b74e8aede3f",
+     "fuel": 6
+    },
+    {
+     "what": "n = 0: 1/n is an infinity, ftoi halts 5",
+     "input": "0000000000000000",
+     "halt": 5,
+     "fuel": 4
+    }
+   ]
+  },
+  {
+   "file": "13_require.hlir",
+   "cases": [
+    {
+     "what": "a well formed message",
+     "input": "4d03616263",
+     "output": "616263",
+     "fuel": 16
+    },
+    {
+     "what": "too short: 12",
+     "input": "4d",
+     "halt": 12,
+     "fuel": 1
+    },
+    {
+     "what": "wrong first byte: 13",
+     "input": "4e00",
+     "halt": 13,
+     "fuel": 2
+    },
+    {
+     "what": "wrong count: 10 (require without a code)",
+     "input": "4d056162",
+     "halt": 10,
+     "fuel": 4
+    }
+   ]
+  },
+  {
+   "file": "14_platform.hlir",
+   "cases": [
+    {
+     "what": "the host's message is hello",
+     "input": "",
+     "output": "0100000000000000",
+     "fuel": 33,
+     "host_calls": [
+      "fetch 16 -> 5",
+      "show 5 48454c4c4f",
+      "ticks -> 1"
+     ],
+     "native_standalone_exit": 11
+    }
+   ],
+   "host": "14_platform.host.mjs",
+   "host_message": "hello"
+  },
+  {
+   "file": "15_params12.hlir",
+   "cases": [
+    {
+     "what": "10 - 40 + 90 - 160 + 250 - 360 = -210",
+     "input": "",
+     "output": "2effffffffffffff",
+     "fuel": 9
+    }
+   ]
+  },
+  {
+   "file": "16_short_circuit.hlir",
+   "cases": [
+    {
+     "what": "byte 1 is !",
+     "input": "6121",
+     "output": "01",
+     "fuel": 6
+    },
+    {
+     "what": "no byte 1: andthen does not look",
+     "input": "61",
+     "output": "00",
+     "fuel": 6
+    },
+    {
+     "what": "x: asked again with and",
+     "input": "7821",
+     "output": "0101",
+     "fuel": 9
+    },
+    {
+     "what": "x and no byte 1: and evaluates the get, halt 4",
+     "input": "78",
+     "halt": 4,
+     "fuel": 6
+    }
+   ]
+  },
+  {
+   "file": "17_for.hlir",
+   "cases": [
+    {
+     "what": "abc: sum 294, count 3",
+     "input": "616263",
+     "output": "260100000000000003",
+     "fuel": 15
+    },
+    {
+     "what": "empty input: no pass",
+     "input": "",
+     "output": "000000000000000000",
+     "fuel": 6
+    },
+    {
+     "what": "16 bytes: the limit exactly met",
+     "input": "01010101010101010101010101010101",
+     "output": "100000000000000010",
+     "fuel": 54
+    },
+    {
+     "what": "17 bytes: more passes than the limit, halt 9",
+     "input": "0101010101010101010101010101010101",
+     "halt": 9,
+     "fuel": 51
+    }
+   ]
+  },
+  {
+   "file": "18_named_codes.hlir",
+   "cases": [
+    {
+     "what": "M, 3, abc",
+     "input": "4d03616263",
+     "output": "616263",
+     "fuel": 17
+    },
+    {
+     "what": "one byte: too_short is 12",
+     "input": "4d",
+     "halt": 12,
+     "fuel": 1
+    },
+    {
+     "what": "first byte not M: bad_magic is 13",
+     "input": "5803616263",
+     "halt": 13,
+     "fuel": 2
+    },
+    {
+     "what": "wrong count: bad_count is 14",
+     "input": "4d056162",
+     "halt": 14,
+     "fuel": 4
+    }
+   ]
+  },
+  {
+   "file": "19_for_types.hlir",
+   "cases": [
+    {
+     "what": "from 250: 5 passes, b ends at 255",
+     "input": "fa",
+     "output": "1c0000000405ff",
+     "fuel": 47
+    },
+    {
+     "what": "from 255: no pass",
+     "input": "ff",
+     "output": "1c0000000400ff",
+     "fuel": 32
+    },
+    {
+     "what": "from 239: 16 passes, the limit exactly met",
+     "input": "ef",
+     "output": "1c0000000410ff",
+     "fuel": 80
+    },
+    {
+     "what": "from 0: more passes than the limit, halt 9",
+     "input": "00",
+     "halt": 9,
+     "fuel": 75
+    },
+    {
+     "what": "empty input: get halts 4 in FROM",
+     "input": "",
+     "halt": 4,
+     "fuel": 25
+    }
+   ]
+  },
+  {
+   "file": "20_depth.hlir",
+   "cases": [
+    {
+     "what": "one group",
+     "input": "2829",
+     "output": "0101",
+     "fuel": 26
+    },
+    {
+     "what": "two inside one, then another: nesting 2, 2 groups",
+     "input": "2828292829292829",
+     "output": "0202",
+     "fuel": 73
+    },
+    {
+     "what": "nested 4 deep: 5 calls active, exactly (depth 5)",
+     "input": "2828282829292929",
+     "output": "0401",
+     "fuel": 74
+    },
+    {
+     "what": "four deep three times: calls one after another do not add up",
+     "input": "282828282929292928282828292929292828282829292929",
+     "output": "0403",
+     "fuel": 202
+    },
+    {
+     "what": "nested 5 deep: a sixth call, halt 32",
+     "input": "28282828282929292929",
+     "halt": 32,
+     "fuel": 33
+    },
+    {
+     "what": "nested 9 deep: halt 32 at the same place",
+     "input": "282828282828282828292929292929292929",
+     "halt": 32,
+     "fuel": 33
+    },
+    {
+     "what": "not closed: not_closed is 12",
+     "input": "282829",
+     "halt": 12,
+     "fuel": 30
+    },
+    {
+     "what": "a stray ): stray is 13",
+     "input": "282929",
+     "halt": 13,
+     "fuel": 23
+    },
+    {
+     "what": "empty input",
+     "input": "",
+     "output": "0000",
+     "fuel": 9
+    }
+   ]
+  },
+  {
+   "file": "21_regions.hlir",
+   "cases": [
+    {
+     "what": "letters and digits, mixed",
+     "input": "613162323263",
+     "output": "4c3a61626320443a313232",
+     "fuel": 119
+    },
+    {
+     "what": "nothing in: the two labels",
+     "input": "",
+     "output": "4c3a20443a",
+     "fuel": 41
+    },
+    {
+     "what": "other bytes are skipped",
+     "input": "476f20342069742c20327821",
+     "output": "4c3a6f69747820443a3432",
+     "fuel": 149
+    },
+    {
+     "what": "eight letters and four digits: both arenas full",
+     "input": "616263646566676831323334",
+     "output": "4c3a616263646566676820443a31323334",
+     "fuel": 197
+    },
+    {
+     "what": "a ninth letter: the put through dst is one past letters, halt 4",
+     "input": "616263646566676869",
+     "halt": 4,
+     "fuel": 90
+    },
+    {
+     "what": "a fifth digit: the same put, one past digits, halt 4",
+     "input": "3132333435",
+     "halt": 4,
+     "fuel": 51
+    }
+   ]
+  },
+  {
+   "file": "22_records.hlir",
+   "cases": [
+    {
+     "what": "two entries, the second better",
+     "input": "616e6e37626f6239",
+     "output": "626f623920616e6e3720",
+     "fuel": 101
+    },
+    {
+     "what": "nothing in",
+     "input": "",
+     "output": "",
+     "fuel": 6
+    },
+    {
+     "what": "five entries: the worst is dropped",
+     "input": "616e6e37626f62396361743364616e3865766535",
+     "output": "626f62392064616e3820616e6e37206576653520",
+     "fuel": 239
+    },
+    {
+     "what": "equal scores keep their order",
+     "input": "616e6e35626f623563617435",
+     "output": "616e6e3520626f6235206361743520",
+     "fuel": 150
+    },
+    {
+     "what": "a sixth entry worse than all four is skipped",
+     "input": "616e6e37626f62396361743364616e386576653566617931",
+     "output": "626f62392064616e3820616e6e37206576653520",
+     "fuel": 268
+    },
+    {
+     "what": "three bytes left over are not an entry",
+     "input": "616e6e37626f62",
+     "output": "616e6e3720",
+     "fuel": 52
+    },
+    {
+     "what": "a fourth byte that is not a digit: require code 12 (not_a_digit)",
+     "input": "616e6e37626f6278",
+     "halt": 12,
+     "fuel": 45
+    }
+   ]
+  },
+  {
+   "file": "23_multi_bind.hlir",
+   "cases": [
+    {
+     "what": "the host's message is abc: three pairs",
+     "input": "",
+     "output": "4e02000000000000",
+     "fuel": 23,
+     "host_calls": [
+      "load 8 -> 3",
+      "store 3 73756d73 616263 610000000000000025010000000000004e02000000000000"
+     ],
+     "native_standalone_exit": 11
+    },
+    {
+     "what": "at most two pairs asked for",
+     "input": "02",
+     "output": "2501000000000000",
+     "fuel": 20,
+     "host_calls": [
+      "load 2 -> 2",
+      "store 2 73756d73 6162 61000000000000002501000000000000"
+     ],
+     "native_standalone_exit": 11
+    },
+    {
+     "what": "no pair asked for: require code 12 (none_loaded)",
+     "input": "00",
+     "halt": 12,
+     "fuel": 6,
+     "host_calls": [
+      "load 0 -> 0"
+     ],
+     "native_standalone_exit": 11
+    }
+   ],
+   "host": "23_multi_bind.host.mjs",
+   "host_message": "abc"
+  },
+  {
+   "file": "24_system_file.hlir",
+   "host": "24_system_file.host.mjs",
+   "cases": [
+    {
+     "what": "read the declared file into the output byte arena",
+     "input": "",
+     "output": "4d6f736169632066696c6520726561640a",
+     "fuel": 7,
+     "host_calls": ["file_read 17", "console_write 17"]
+    }
+   ]
+  }
+ ],
+ "broken": [
+  {
+   "file": "broken/b1_reserved_name.hlir",
+   "category": 13,
+   "line": 6,
+   "column": 29,
+   "word": "len"
+  },
+  {
+   "file": "broken/b2_if_without_else.hlir",
+   "category": 16,
+   "line": 9,
+   "column": 4,
+   "word": null
+  },
+  {
+   "file": "broken/b3_for_variable.hlir",
+   "category": 15,
+   "line": 9,
+   "column": 4,
+   "word": null
+  }
+ ]
+}

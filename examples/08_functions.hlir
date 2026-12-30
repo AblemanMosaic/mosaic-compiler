@@ -1,0 +1,29 @@
+; 08 functions: parameters, results, calls and recursion.
+; Teaches: (call F ARG ...) is an expression, so a result is always used (assign it to a local
+; to drop it); a function may call itself or a function defined after it; every body ends with
+; a return, and an early return may stand inside an if. Parameters are ordinary variables.
+; Recursion has a declared call bound; fuel also limits work in each run.
+; Input: one byte n. Output: n! as a u64 word (cmul: halts 5 from 21! on), then one byte, 1 when
+; n is even (found the slow way, by mutual recursion).
+(module functions (profile sh2) (entry main)
+ (fuel 10000) (effects bounded_stream) (input 1) (output 9) (depth 64)
+ (fn factorial (params (n u64)) (locals) (returns u64)
+  (block
+   (if (lt n (u64 2)) (block (return (u64 1))) (block))
+   (return (cmul n (call factorial (sub n (u64 1)))))))
+ (fn is_even (params (n u64)) (locals) (returns bool)
+  (block
+   (if (eq n (u64 0)) (block (return true)) (block))
+   (return (call is_odd (sub n (u64 1))))))
+ (fn is_odd (params (n u64)) (locals) (returns bool)
+  (block
+   (if (eq n (u64 0)) (block (return false)) (block))
+   (return (call is_even (sub n (u64 1))))))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (cast u64 (get input byte (u64 0))))
+   (putword output byte (u64 0) (call factorial n))
+   (if (call is_even n)
+    (block (put output byte (u64 8) (u8 1)))
+    (block (put output byte (u64 8) (u8 0))))
+   (return (u64 9)))))

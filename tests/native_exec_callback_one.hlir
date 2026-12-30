@@ -1,0 +1,8 @@
+; One native host callback returning a u64 value.
+(module native_exec_callback_one (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 8)
+ (bind answer (class source) (params) (returns u64))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (putword output byte (u64 0) (host answer))
+   (return (u64 8)))))

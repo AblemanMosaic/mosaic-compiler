@@ -1,0 +1,59 @@
+{
+  "inputs": {
+    "capture.py": "7d928770ceba7e6699f8b37986424d31b9ef5c7ec11f30e8a39b91a3a968818c",
+    "check.py": "ecbed1ae2f67480e3a7deec901ab746304c9de488f432faf3d33f7a10085fd75",
+    "edge.py": "52df8a35968d130bf5ef0e9c1c7f1a04f7c34d929cef029965d42cbc9188a49e",
+    "former.hlir": "93c1824ae9bf7d7bc8f94eab050afcc7f6d740b5f69cd05a05d7c2875052ac86",
+    "laws.json": "e6919b4e9a9cac8712b1c653cab32374bf4270ab81e67d1e9d7987c24169593b",
+    "model.gz": "f66e7bdd8ca8ac8af029e7b75b0c488ac260eacd55425d0403913f522ce91496",
+    "project.py": "319bb254e6b521e6f2ddeb18d8dd7fbf3792af0ff07230c98fa02275735e9639",
+    "reader.hlir": "82499cad983d7ec0ee56c49298b4280aa921c1d3af4e25e977119e70d239354c",
+    "rules.py": "b8095e3e34099556c6ec923fcf26ad2acf1ada3e3365b8ea3ad60ce1a4d999e5"
+  },
+  "win64": {
+    "compiler": "3e86d079d8276e23975114234cc70393b5b2e45940ca9adb7118b5ebbd96aeb3",
+    "former": "e11f206c41e5725b5cbb464645781ae5e7fb69832c469c2d2c79c1057452fd79",
+    "machines": {
+      "original": [
+        "52dc7d722e41c38856936aa9d8003d7f49d81ab42928f579cc7713c2e3ab7802",
+        "e9a318559ed6f22982864905e5934e0d2feb33b538757b0a5052ac86e6cffc3c",
+        "045ff0c37008759a3c7d5ad56b303c499028cd71760e0e1164f011ebf22c35fe"
+      ],
+      "alternate": [
+        "d2cb6b835182ed4dababe6ab0b8ae1c7eab097de64f095bd5d9b8831277ec701",
+        "f4c9ef35e7c49d319089b6fd5d0a084bd35d9596e13ef7461734b9c97bdb9ee1",
+        "36fff73b94ae41109b90c2ee93b6b7a90cb5a5f02f4dff46d67bbebb2159b7e9"
+      ]
+    },
+    "values": "cebeddf4479bd7464a4246aa2529b93687356a55bbf812f318d69e4d3250e187",
+    "sources": "f824f9bba5ededc42f53f6d4101adc425ef6ca7f4af7361a6837c4a7b7fb3a03",
+    "products": "2e2db9e0ff3524c15f66b851a3292e678bedf1d893271d4876e5d1cbf913f2d8",
+    "reader": "70c7a23cb49bcfdd1e689d5e5c095a1de601ec8d170937eb7dc7ef5cb3c374b2",
+    "controls": "0b72a7b554074014e33a5dde45276a66e4edc3f4f931b2c537d3ac0096862f5e",
+    "trial": "4802e3d252170d7954780965e2d70eea8dbb62af095878e4cd0cec04f2501a52",
+    "gcd": "e34b300dfbc38cc480907e2207f739cbbcb40112069a98e19b06fde375475b56"
+  },
+  "linux": {
+    "compiler": "f8c75e0a452455ee6a98fb98cb825bed4d20e849ec08d04edae029476b5d09e6",
+    "former": "7a46d6eeea8f351808c603a7997ae270116cc4207eb8832c588551cc97573c0a",
+    "machines": {
+      "original": [
+        "5651648ce79db8040f033a3541e093738d1aa2c242fddae5bc40358f285e2f62",
+        "aa011da166c1a2189faebe5ca1f23a1d38c382039c92cead22eef2fa3fe5ec86",
+        "045ff0c37008759a3c7d5ad56b303c499028cd71760e0e1164f011ebf22c35fe"
+      ],
+      "alternate": [
+        "cee4f6eeff419b2b62ef6d4023c2298e820dbab394617dca623e3211989d5d50",
+        "a40a2e864660e5deb351cc5442aa4fbc2e269d6241a557c455f89737eca9ad74",
+        "36fff73b94ae41109b90c2ee93b6b7a90cb5a5f02f4dff46d67bbebb2159b7e9"
+      ]
+    },
+    "values": "cebeddf4479bd7464a4246aa2529b93687356a55bbf812f318d69e4d3250e187",
+    "sources": "f824f9bba5ededc42f53f6d4101adc425ef6ca7f4af7361a6837c4a7b7fb3a03",
+    "products": "6fcfdd78116a838f9cb535adfc90234d799a6463ac555bed9792ac11f59a4abe",
+    "reader": "c28ede579504af5448987e445f54d786772b3d159507efe3f335a7cb58854258",
+    "controls": "e3ddad50fc4483a86847edc48fd3ecd5731826e9e311554dddba4d21a1d68ec1",
+    "trial": "1dae7a8bd1817bee0ae67e15ea4fa7d403f1611154b1b10437d420082e966a1d",
+    "gcd": "e34b300dfbc38cc480907e2207f739cbbcb40112069a98e19b06fde375475b56"
+  }
+}

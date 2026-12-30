@@ -1,0 +1,26 @@
+; 09 arenas: fixed tables of records.
+; Teaches: (arena NAME N (record (FIELD TYPE) ...)) declares N records, all zero at the start;
+; (get NAME FIELD INDEX) and (put NAME FIELD INDEX VALUE) read and write one field; an index
+; outside 0..N-1 halts 4. There are no record values and no pointers: a record is its index.
+; (cap NAME) is the declared N.
+; Counts how often each byte value occurs in the input and where it was seen last. Output: for
+; each value that occurs, in rising order: the value, its count, its last position (3 bytes).
+(module tally_demo (profile sh2) (entry main)
+ (fuel 10000) (effects bounded_stream) (input 64) (output 192)
+ (arena tally 256 (record (count u32) (last u64)))
+ (fn main (params) (locals (i u64) (v u64) (at u64)) (returns u64)
+  (block
+   (while 64 (lt i (len input)) (block
+    (assign v (cast u64 (get input byte i)))
+    (put tally count v (add (get tally count v) (u32 1)))
+    (put tally last v i)
+    (assign i (add i (u64 1)))))
+   (assign v (u64 0))
+   (while 256 (lt v (cap tally)) (block
+    (if (lt (u32 0) (get tally count v)) (block
+     (put output byte at (cast u8 v))
+     (put output byte (add at (u64 1)) (cast u8 (get tally count v)))
+     (put output byte (add at (u64 2)) (cast u8 (get tally last v)))
+     (assign at (add at (u64 3)))) (block))
+    (assign v (add v (u64 1)))))
+   (return at))))

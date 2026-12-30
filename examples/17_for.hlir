@@ -1,0 +1,25 @@
+; 17 for: a counted loop (r008).
+; Teaches: (for LIMIT VAR FROM TO (block ...)) is short for an assign and a while:
+;
+;   (assign i (u64 0))
+;   (while 16 (lt i (len input)) (block
+;    (assign sum (add sum (cast u64 (get input byte i))))
+;    (assign i (add i (u64 1)))))
+;
+; and compiles to exactly those bytes. VAR is a u64 local or parameter. LIMIT is a plain
+; number, as for while: more than LIMIT passes halt 9. TO is evaluated again before every pass.
+; After the loop VAR holds the value that failed the test: here the number of input bytes.
+; Fuel for k input bytes: the for itself 2 (its assign and its while), k+1 tests, and in each of
+; the k passes the body's 1 statement and 1 for the increment; then putword, put and return:
+; 2 + (k+1) + 2k + 3 = 3k + 6. Three bytes cost 15. Seventeen bytes are one pass too many: after
+; 16 passes the test is true again and the run halts 9 with 2 + 16 + 32 + 1 = 51 spent.
+; Writes the sum of the input bytes as 8 bytes, low byte first, then the count as one byte.
+(module for_demo (profile sh2) (entry main)
+ (fuel 200) (effects bounded_stream) (input 24) (output 16)
+ (fn main (params) (locals (i u64) (sum u64)) (returns u64)
+  (block
+   (for 16 i (u64 0) (len input) (block
+    (assign sum (add sum (cast u64 (get input byte i))))))
+   (putword output byte (u64 0) sum)
+   (put output byte (u64 8) (cast u8 i))
+   (return (u64 9)))))

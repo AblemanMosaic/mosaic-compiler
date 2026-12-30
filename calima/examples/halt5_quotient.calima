@@ -1,0 +1,4 @@
+# Halt 5 from a division: the least i32 divided by -1 does not fit i32.
+function ratio(a: i32, b: i32) -> i32:
+    effects none
+    return quotient(a, b)

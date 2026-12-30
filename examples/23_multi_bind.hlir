@@ -1,0 +1,32 @@
+; 23 multi_bind: a binding that reads or writes several regions (r009).
+; Teaches: (reads A B ...) and (writes A B ...) take 1 to 4 regions each. The host gets, after
+; the declared parameters, an offset and a byte length for every reads region in the order
+; written, then for every writes region. With two or more writes regions the result is a plain
+; u64 and not a count of bytes: nothing checks it, so the module does (the require below). With
+; exactly one writes region it is the count, as in example 14. A region may stand once in each
+; list; a data form may be read and not written.
+; The host of this example is examples/23_multi_bind.host.mjs. load fills keys (bytes) and vals
+; (u64 records) and returns how many pairs it gave. The module keeps the running sum of
+; key * value in sums and hands the title (a data form), the keys and the sums to store.
+; An input byte, if there is one, is the most pairs to ask for.
+(module multi_bind (profile sh2) (entry main)
+ (fuel 2000) (effects platform) (input 1) (output 8)
+ (define none_loaded (u64 12))
+ (bind load (class source) (params (limit u64)) (returns u64) (writes keys vals))
+ (bind store (class sink) (params (count u64)) (reads title keys sums))
+ (data title (bytes "sums"))
+ (arena keys 8 (bytes))
+ (arena vals 8 (record (v u64)))
+ (arena sums 8 (record (v u64)))
+ (fn main (params) (locals (limit u64) (n u64) (i u64) (s u64)) (returns u64)
+  (block
+   (assign limit (cap keys))
+   (if (lt (u64 0) (len input)) (block (assign limit (cast u64 (get input byte (u64 0))))) (block))
+   (assign n (host load limit))
+   (require (andthen (lt (u64 0) n) (not (lt limit n))) none_loaded)
+   (for 8 i (u64 0) n (block
+    (assign s (add s (mul (cast u64 (get keys byte i)) (get vals v i))))
+    (put sums v i s)))
+   (host store n)
+   (putword output byte (u64 0) s)
+   (return (u64 8)))))

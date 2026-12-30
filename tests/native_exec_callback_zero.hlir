@@ -1,0 +1,11 @@
+; A platform body with one quiet frame and one frame that needs a callback.
+(module native_exec_callback_zero (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 8)
+ (bind answer (class source) (params) (returns u64))
+ (fn main (params) (locals (value u64)) (returns u64)
+  (block
+   (assign value (u64 85))
+   (if (eq (get input byte (u64 0)) (u8 1))
+    (block (assign value (host answer))) (block))
+   (putword output byte (u64 0) value)
+   (return (u64 8)))))

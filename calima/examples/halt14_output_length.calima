@@ -1,0 +1,9 @@
+# Halt 14: the entry function of a program with effects output returns the number of output
+# bytes, and that cannot be more than the bound. Here n bytes of value 7 are written.
+function fill(n: u8) -> u8:
+    effects output 4
+    var i: u8 = 0
+    while i < n and i < 4 limit 4:
+        output[i] = 7
+        i = i + 1
+    return n

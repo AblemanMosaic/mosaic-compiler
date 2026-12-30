@@ -1,0 +1,18 @@
+# Insertion sort: the input bytes (at most 32) come out in rising order.
+function sort() -> i32:
+    effects input 32 output 32
+    var a: i32[32] = 0
+    var n: i32 = length(input)
+    var i: i32 = 0
+    var j: i32 = 0
+    var x: i32 = 0
+    for i from 0 to n limit 32:
+        x = input[i]
+        j = i
+        while j > 0 and a[j - 1] > x limit 32:
+            a[j] = a[j - 1]
+            j = j - 1
+        a[j] = x
+    for i from 0 to n limit 32:
+        output[i] = a[i]
+    return n

@@ -1,0 +1,14 @@
+# The n-th Fibonacci number (fibonacci(0) = 0). The loop keeps one number ahead, so the
+# last n that fits is 92.
+function fibonacci(n: u64) -> u64:
+    effects none
+    var a: u64 = 0
+    var b: u64 = 1
+    var t: u64 = 0
+    var i: u64 = 0
+    while i < n limit 200:
+        t = a + b
+        a = b
+        b = t
+        i = i + 1
+    return a

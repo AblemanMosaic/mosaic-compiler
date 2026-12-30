@@ -1,0 +1,29 @@
+; 14 platform: a module that calls functions of its host.
+; Teaches: (effects platform) with one (bind ...) for each host function. A sink takes values
+; and returns nothing: (host NAME ...) is a statement. A source returns a u64 or an f64:
+; (host NAME ...) is an expression. (reads A) lets the host read arena A, (writes A) lets it
+; fill A; a writes source returns the count of bytes it wrote, and a count above the arena's
+; size halts 11. A host call costs 1 fuel (as an expression: 1 more than its statement).
+; The host of this example is examples/14_platform.host.mjs. The module asks for a message
+; (fetch), upper-cases a-z, hands the result back (show) and returns the host's tick count.
+; Run by itself as a native program it has no host, so its first host call halts 11.
+(module platform_demo (profile sh2) (entry main)
+ (fuel 1000) (effects platform) (input 1) (output 8)
+ (bind fetch (class source) (params (limit u64)) (returns u64) (writes inbox))
+ (bind show (class sink) (params (count u64)) (reads outbox))
+ (bind ticks (class source) (params) (returns u64))
+ (arena inbox 16 (bytes))
+ (arena outbox 16 (bytes))
+ (fn upper (params (c u8)) (locals) (returns u8)
+  (block
+   (if (andthen (lt (u8 96) c) (lt c (u8 123))) (block (return (sub c (u8 32)))) (block))
+   (return c)))
+ (fn main (params) (locals (n u64) (i u64)) (returns u64)
+  (block
+   (assign n (host fetch (cap inbox)))
+   (while 16 (lt i n) (block
+    (put outbox byte i (call upper (get inbox byte i)))
+    (assign i (add i (u64 1)))))
+   (host show n)
+   (putword output byte (u64 0) (host ticks))
+   (return (u64 8)))))

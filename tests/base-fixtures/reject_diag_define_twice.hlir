@@ -1,0 +1,6 @@
+(module reject_diag_define_twice (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 1) (output 8)
+ (define k (u64 1))
+ (define k (u64 2))
+ (fn main (params) (locals) (returns u64)
+  (block (return k))))

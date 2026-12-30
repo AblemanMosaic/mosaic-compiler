@@ -1,0 +1,9 @@
+# Operands are evaluated left to right. With a = 0 and a large b both sides would halt:
+# the left one (halt 6) is the one that does.
+function ordered(a: i32, b: i32) -> i32:
+    effects none
+    if quotient(100, a) > b * b:
+        return 1
+    if quotient(100, a) <= b + b:
+        return 2
+    return 0

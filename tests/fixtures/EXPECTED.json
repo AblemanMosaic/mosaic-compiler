@@ -1,0 +1,365 @@
+{
+ "note": "Frozen from the r004 JS target's own output after each line was read (2026-12-24). accept: run with an empty input; a platform module's bindings are stubs that answer 0. error: the text after 'SH2 f64 WASM target refused '. r003: what the r003 target does with the same source. The bytes_* and platform_bytes_refs rows: frozen from the r005 JS target (its one addition, the writable packed byte arena).",
+ "accept": {
+  "bytes_arena.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 0,
+   "wasm_bytes": 831,
+   "wasm_sha256": "7c41b333fe8bb6620428ad79463db13a9c4dc030c91cfd210de6532fde61d2da",
+   "halt": 0,
+   "used": "9",
+   "output": "0807060504030201ff080706050403020100",
+   "r003": "refuses"
+  },
+  "bytes_halt_get.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 0,
+   "wasm_bytes": 334,
+   "wasm_sha256": "6da3ff80b51e81421bda592bf16ee7ccaf9c8dbf639329bf4cb50697235a15be",
+   "halt": 4,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  },
+  "bytes_halt_put.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 0,
+   "wasm_bytes": 283,
+   "wasm_sha256": "dc74d8ead4550ed66c5512ab675c9d55cfbed9d84cf520bbeb96d4eadb003082",
+   "halt": 4,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  },
+  "bytes_halt_word.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 0,
+   "wasm_bytes": 324,
+   "wasm_sha256": "5abd7b28d6f6828adc542cd2126ec4645621dbdf34dade8e64bc44be5977d0ff",
+   "halt": 4,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  },
+  "data_bytes.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 1,
+   "wasm_bytes": 443,
+   "wasm_sha256": "fe0907a6c5c00a8cec0cfc7a6cf7f3ea41d69cecf661719b10d315098cbf01a8",
+   "halt": 0,
+   "used": "49",
+   "output": "413b286229000a225c7fff2074776f",
+   "r003": "refuses"
+  },
+  "data_halt_index.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 1,
+   "wasm_bytes": 375,
+   "wasm_sha256": "c288b167f8bb6c6e0e9f74320a1900838d85ebb91634f79730bac5358af087e4",
+   "halt": 4,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  },
+  "data_halt_word.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 1,
+   "wasm_bytes": 459,
+   "wasm_sha256": "cfdadeed2d6ef60ec092ca4ac7b1c1d99cdce614713784f02e4b84f3a6ac214b",
+   "halt": 4,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  },
+  "data_hex.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 1,
+   "wasm_bytes": 444,
+   "wasm_sha256": "d75c58e2186b567ae8cfb7a08e1316a0bf1f35f098d70063af9ea0964dfb8add",
+   "halt": 0,
+   "used": "43",
+   "output": "1a1c2c5d275db13e53ef7d5700",
+   "r003": "refuses"
+  },
+  "data_layout.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 2,
+   "wasm_bytes": 1199,
+   "wasm_sha256": "95db8d2148677c7fc27b93af9780a00d9ba1b3686b6cb34f07ea60ae63fdcb35",
+   "halt": 0,
+   "used": "13",
+   "output": "30313233343536373536373839616263ff07000000000000ffffffffffffffff0201000000000000000000000000f83f0d01000000000000",
+   "r003": "refuses"
+  },
+  "names_not_reserved.hlir": {
+   "effects": "bounded_stream",
+   "bindings": 0,
+   "data": 0,
+   "wasm_bytes": 475,
+   "wasm_sha256": "3d24dcc3d9cc0489f0cf546766a547df1c25990f2e1ded1ebbda49d9764c2d6e",
+   "halt": 0,
+   "used": "8",
+   "output": "07",
+   "r003": "same bytes"
+  },
+  "platform_bytes_refs.hlir": {
+   "effects": "platform",
+   "bindings": 2,
+   "data": 0,
+   "wasm_bytes": 499,
+   "wasm_sha256": "e0a63ac16ea235aba9c99384fb871c606a197a9713013e29defec01c8b427d1e",
+   "halt": 0,
+   "used": "5",
+   "output": "0000000000000000",
+   "r003": "refuses"
+  },
+  "platform_define_host.hlir": {
+   "effects": "platform",
+   "bindings": 3,
+   "data": 0,
+   "wasm_bytes": 504,
+   "wasm_sha256": "3975607a6903672dc87a6e2c7e5eba83e3b775f5ba7d58f226a7c15d280f6f89",
+   "halt": 0,
+   "used": "7",
+   "output": "00",
+   "r003": "refuses"
+  },
+  "platform_forms.hlir": {
+   "effects": "platform",
+   "bindings": 9,
+   "data": 1,
+   "wasm_bytes": 1501,
+   "wasm_sha256": "7491f2753db4a119db8abf70c4d7cb484641490149b8efbaefa2acc50a8fc521",
+   "halt": 0,
+   "used": "20",
+   "output": "000000000000000001000000000000000000000000000000",
+   "r003": "refuses"
+  },
+  "platform_min.hlir": {
+   "effects": "platform",
+   "bindings": 1,
+   "data": 0,
+   "wasm_bytes": 271,
+   "wasm_sha256": "5724ef0af4a632496a120ef4737d2cbf24c996a9c5035d39bf0cf9fdcd1f1121",
+   "halt": 0,
+   "used": "2",
+   "output": "",
+   "r003": "refuses"
+  }
+ },
+ "refuse": {
+  "arena_named_as_data.hlir": {
+   "error": "duplicate arena d"
+  },
+  "bad_escape.hlir": {
+   "error": "bad escape \\t"
+  },
+  "bad_escape_hex.hlir": {
+   "error": "bad escape \\x4"
+  },
+  "bind_class.hlir": {
+   "error": "bind class s"
+  },
+  "bind_parameter_twice.hlir": {
+   "error": "duplicate bind parameter a in s"
+  },
+  "bind_parameter_type.hlir": {
+   "error": "bind parameter type u32 in s"
+  },
+  "bind_part_order.hlir": {
+   "error": "bind form q"
+  },
+  "bind_reads_twice.hlir": {
+   "error": "bind form s"
+  },
+  "bind_return_type.hlir": {
+   "error": "bind return type bool in q"
+  },
+  "bind_under_bounded_stream.hlir": {
+   "error": "bind under bounded_stream s"
+  },
+  "bind_without_params.hlir": {
+   "error": "bind params s"
+  },
+  "bytes_arena_as_data.hlir": {
+   "error": "duplicate data b"
+  },
+  "bytes_arena_extent.hlir": {
+   "error": "byte arena extent b"
+  },
+  "bytes_arena_extra.hlir": {
+   "error": "byte arena form b"
+  },
+  "bytes_arena_field.hlir": {
+   "error": "byte arena field b.x"
+  },
+  "bytes_arena_len.hlir": {
+   "error": "length of b"
+  },
+  "bytes_arena_named_input.hlir": {
+   "error": "byte arena name input"
+  },
+  "bytes_arena_put_type.hlir": {
+   "error": "put value type"
+  },
+  "bytes_arena_text.hlir": {
+   "error": "quote outside data"
+  },
+  "bytes_arena_too_long.hlir": {
+   "error": "byte arena extent b"
+  },
+  "bytes_arena_twice.hlir": {
+   "error": "duplicate arena b"
+  },
+  "bytes_arena_zero.hlir": {
+   "error": "byte arena extent b"
+  },
+  "call_to_bind.hlir": {
+   "error": "unknown call q"
+  },
+  "control_character.hlir": {
+   "error": "data character outside printable ASCII"
+  },
+  "data_bytes_bare.hlir": {
+   "error": "data bytes literal d"
+  },
+  "data_content.hlir": {
+   "error": "data content d"
+  },
+  "data_field.hlir": {
+   "error": "data field d.v"
+  },
+  "data_named_as_arena.hlir": {
+   "error": "duplicate data d"
+  },
+  "data_named_input.hlir": {
+   "error": "data name input"
+  },
+  "data_two_contents.hlir": {
+   "error": "data form"
+  },
+  "duplicate_bind.hlir": {
+   "error": "duplicate bind s"
+  },
+  "duplicate_data.hlir": {
+   "error": "duplicate data d"
+  },
+  "effects_unknown.hlir": {
+   "error": "profile or effects"
+  },
+  "empty_data.hlir": {
+   "error": "empty data d"
+  },
+  "hex_digit.hlir": {
+   "error": "hex digit 1a 2b"
+  },
+  "host_argument_count.hlir": {
+   "error": "host argument count for s"
+  },
+  "host_argument_count_arena.hlir": {
+   "error": "host argument count for s"
+  },
+  "host_argument_type_f64.hlir": {
+   "error": "host argument 1 of s"
+  },
+  "host_argument_type_u32.hlir": {
+   "error": "host argument 0 of s"
+  },
+  "host_calls_function.hlir": {
+   "error": "host to undeclared helper"
+  },
+  "host_expression_sink.hlir": {
+   "error": "host expression without a result s"
+  },
+  "host_expression_under_bounded_stream.hlir": {
+   "error": "host under bounded_stream"
+  },
+  "host_result_type.hlir": {
+   "error": "assign type n"
+  },
+  "host_statement_source.hlir": {
+   "error": "host statement drops the result of q"
+  },
+  "host_undeclared.hlir": {
+   "error": "host to undeclared nosuch"
+  },
+  "host_under_bounded_stream.hlir": {
+   "error": "host under bounded_stream"
+  },
+  "len_of_arena.hlir": {
+   "error": "length of a"
+  },
+  "newline_in_literal.hlir": {
+   "error": "unterminated quote"
+  },
+  "odd_hex.hlir": {
+   "error": "odd hex 1a2b3"
+  },
+  "platform_without_bind.hlir": {
+   "error": "platform module without bind"
+  },
+  "put_to_data.hlir": {
+   "error": "put into data d"
+  },
+  "putword_to_data.hlir": {
+   "error": "putword into data d"
+  },
+  "quote_as_data_name.hlir": {
+   "error": "quote outside data"
+  },
+  "quote_as_module_name.hlir": {
+   "error": "quote outside data"
+  },
+  "quote_in_bind.hlir": {
+   "error": "quote outside data"
+  },
+  "quote_in_define.hlir": {
+   "error": "quote outside data"
+  },
+  "quote_in_function.hlir": {
+   "error": "quote outside data"
+  },
+  "quote_nested_in_data.hlir": {
+   "error": "quote outside data"
+  },
+  "reads_stream.hlir": {
+   "error": "reads of unknown arena output in s"
+  },
+  "reads_unknown_arena.hlir": {
+   "error": "reads of unknown arena nowhere in s"
+  },
+  "sink_with_returns.hlir": {
+   "error": "sink with returns s"
+  },
+  "sink_with_writes.hlir": {
+   "error": "sink with writes s"
+  },
+  "source_without_returns.hlir": {
+   "error": "source without returns q"
+  },
+  "unterminated_quote.hlir": {
+   "error": "unterminated quote"
+  },
+  "writes_data_arena.hlir": {
+   "error": "writes of data arena d in q"
+  },
+  "writes_stream.hlir": {
+   "error": "writes of unknown arena input in q"
+  },
+  "writes_unknown_arena.hlir": {
+   "error": "writes of unknown arena nowhere in q"
+  },
+  "writes_without_count.hlir": {
+   "error": "writes without returns u64 q"
+  }
+ }
+}

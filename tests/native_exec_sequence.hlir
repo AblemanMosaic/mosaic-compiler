@@ -1,0 +1,15 @@
+; Three frames prove that body arena cells survive separate native_exec calls.
+(module native_exec_sequence (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 8)
+ (arena counter 1 (record (value u64)))
+ (bind answer (class source) (params) (returns u64))
+ (fn main (params) (locals (value u64)) (returns u64)
+  (block
+   (put counter value (u64 0)
+    (add (get counter value (u64 0)) (u64 1)))
+   (assign value (u64 85))
+   (if (eq (get input byte (u64 0)) (u8 1))
+    (block (assign value (host answer))) (block))
+   (putword output byte (u64 0)
+    (add value (get counter value (u64 0))))
+   (return (u64 8)))))

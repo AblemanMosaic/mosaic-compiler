@@ -1,0 +1,23 @@
+; 05 signed: the signed integer types i32 and i64.
+; Teaches: signed literals (i32 -1); sdiv and srem divide toward zero; ashr keeps the sign
+; (so -7 >> 1 is -4, while -7 / 2 is -3); lt compares signed; casts between integer types keep
+; the low bits and an i32 is sign-extended when it is widened. The least value divided by -1
+; does not fit: sdiv halts 5.
+; Input: two little-endian i32, a and b. Output: a/b, a%b, a>>1 as i32, one byte (1 when a < b),
+; then a*b as an i64.
+(module signed (profile sh2) (entry main)
+ (fuel 100) (effects bounded_stream) (input 8) (output 21)
+ (fn less (params (x i32) (y i32)) (locals) (returns u8)
+  (block
+   (if (lt x y) (block (return (u8 1))) (block))
+   (return (u8 0))))
+ (fn main (params) (locals (a i32) (b i32)) (returns u64)
+  (block
+   (assign a (cast i32 (get32 input byte (u64 0))))
+   (assign b (cast i32 (get32 input byte (u64 4))))
+   (put32 output byte (u64 0) (cast u32 (sdiv a b)))
+   (put32 output byte (u64 4) (cast u32 (srem a b)))
+   (put32 output byte (u64 8) (cast u32 (ashr a (i32 1))))
+   (put output byte (u64 12) (call less a b))
+   (putword output byte (u64 13) (cast u64 (mul (cast i64 a) (cast i64 b))))
+   (return (u64 21)))))

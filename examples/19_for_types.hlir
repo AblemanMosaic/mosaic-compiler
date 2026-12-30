@@ -1,0 +1,30 @@
+; 19 for over the other integer types (r009).
+; Teaches: the variable of a for may be a u8, u32, u64, i32 or i64 local or parameter. FROM and
+; TO have the variable's type, and the loop is still short for an assign and a while:
+;
+;   (assign t (i32 -3))
+;   (while 8 (lt t (i32 4)) (block
+;    (assign squares (add squares (mul t t)))
+;    (assign t (add t (i32 1)))))
+;
+; so the test is the type's own lt (signed for i32 and i64: -3 is below 4) and the step is the
+; type's own add of 1. The first loop runs t = -3 .. 3 and adds up t * t = 28; t ends as 4.
+; The second counts a u8 from the first input byte up to 255. A loop never wraps by itself: the
+; test (lt b 255) is false at 255, the greatest u8, so b ends there. From 250 that is 5 passes;
+; from 255 none; from 0 it would be 255 passes, more than the limit of 16: halt 9.
+; Fuel: the first for 2 + 8 tests + 7 passes of 2 = 24. The second for 2 + (k+1) tests + k
+; passes of 2, k = 255 - the byte. Then 5 statements. From 250: 24 + 18 + 5 = 47.
+; Writes squares as 4 bytes (low byte first), then t, the passes of the second loop, and b.
+(module for_types (profile sh2) (entry main)
+ (fuel 400) (effects bounded_stream) (input 8) (output 8)
+ (fn main (params) (locals (t i32) (squares i32) (b u8) (passes u8)) (returns u64)
+  (block
+   (for 8 t (i32 -3) (i32 4) (block
+    (assign squares (add squares (mul t t)))))
+   (for 16 b (get input byte (u64 0)) (u8 255) (block
+    (assign passes (add passes (u8 1)))))
+   (put32 output byte (u64 0) (cast u32 squares))
+   (put output byte (u64 4) (cast u8 t))
+   (put output byte (u64 5) passes)
+   (put output byte (u64 6) b)
+   (return (u64 7)))))

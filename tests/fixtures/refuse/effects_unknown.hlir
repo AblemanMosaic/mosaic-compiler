@@ -1,0 +1,2 @@
+(module r (profile sh2) (entry main) (fuel 100) (effects network) (input 8) (output 8)
+ (fn main (params) (locals) (returns u64) (block (return (u64 0)))))

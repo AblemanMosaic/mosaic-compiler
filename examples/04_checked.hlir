@@ -1,0 +1,17 @@
+; 04 checked: arithmetic that halts instead of wrapping.
+; Teaches: cadd, csub and cmul halt with code 5 when the exact result does not fit the type.
+; Use them where a wrapped value would be a wrong answer; use add, sub, mul where wrapping is
+; meant (hashes, counters modulo 2^n).
+; Sums the input bytes twice: byte 0 of the output is the wrapping sum, byte 1 the checked sum.
+; When the sum passes 255 the module halts 5 and there is no output at all.
+(module checked (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 64) (output 2)
+ (fn main (params) (locals (i u64) (wrapped u8) (exact u8)) (returns u64)
+  (block
+   (while 64 (lt i (len input)) (block
+    (assign wrapped (add wrapped (get input byte i)))
+    (assign exact (cadd exact (get input byte i)))
+    (assign i (add i (u64 1)))))
+   (put output byte (u64 0) wrapped)
+   (put output byte (u64 1) exact)
+   (return (u64 2)))))

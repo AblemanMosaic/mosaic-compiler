@@ -1,0 +1,7 @@
+# Absolute value. The least i32 has no positive counterpart: abs(-2147483648) halts with 5.
+function abs(x: i32) -> i32:
+    effects none
+    if x < 0:
+        return -x
+    else:
+        return x

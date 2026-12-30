@@ -1,0 +1,17 @@
+# clamp(x, lo, hi): x kept inside lo..hi. Three functions; the last one is the entry.
+function min(a: i32, b: i32) -> i32:
+    effects none
+    if a < b:
+        return a
+    return b
+
+function max(a: i32, b: i32) -> i32:
+    effects none
+    if a > b:
+        return a
+    return b
+
+function clamp(x: i32, lo: i32, hi: i32) -> i32:
+    require lo <= hi
+    effects none
+    return max(lo, min(x, hi))

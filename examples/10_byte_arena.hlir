@@ -1,0 +1,19 @@
+; 10 byte arena: packed bytes, and reading and writing words in them.
+; Teaches: (arena NAME N (bytes)) is N bytes with the one field byte; get32/put32 read and write
+; a u32 as 4 bytes, getword/putword a u64 as 8 bytes, low byte first, at any byte index (no
+; alignment); the same forms work on input, output and data. A word that does not lie wholly
+; inside the region halts 4: here a 3-byte input halts at the get32.
+; Input: a little-endian u32 x. The module stores x+1 at byte 1 of a scratch arena and x*x (as
+; u64) at byte 5, then copies the 13 bytes used to the output.
+(module byte_arena (profile sh2) (entry main)
+ (fuel 1000) (effects bounded_stream) (input 4) (output 13)
+ (arena scratch 13 (bytes))
+ (fn main (params) (locals (x u32) (i u64)) (returns u64)
+  (block
+   (assign x (get32 input byte (u64 0)))
+   (put32 scratch byte (u64 1) (add x (u32 1)))
+   (putword scratch byte (u64 5) (mul (cast u64 x) (cast u64 x)))
+   (while 13 (lt i (cap scratch)) (block
+    (put output byte i (get scratch byte i))
+    (assign i (add i (u64 1)))))
+   (return i))))

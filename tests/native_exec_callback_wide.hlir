@@ -1,0 +1,17 @@
+; Twelve scalar slots followed by read and write region pairs.
+(module native_exec_callback_wide (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 16)
+ (arena scratch 4 (bytes))
+ (bind exchange (class source)
+  (params (a0 u64) (a1 u64) (a2 u64) (a3 u64)
+          (a4 u64) (a5 u64) (a6 u64) (a7 u64)
+          (a8 u64) (a9 u64) (a10 u64) (a11 u64))
+  (returns u64) (reads scratch) (writes scratch))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (host exchange (u64 1) (u64 2) (u64 3) (u64 4)
+                            (u64 5) (u64 6) (u64 7) (u64 8)
+                            (u64 9) (u64 10) (u64 11) (u64 12)))
+   (put output byte (u64 0) (get scratch byte (u64 0)))
+   (put output byte (u64 1) (cast u8 n))
+   (return (u64 2)))))

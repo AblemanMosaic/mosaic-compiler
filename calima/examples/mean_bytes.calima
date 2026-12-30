@@ -1,0 +1,9 @@
+# Integers to f64 and back: the mean of the input bytes, rounded to the nearest integer
+# (ties to even). No input gives 0.0 / 0.0, which is not a number: the conversion halts with 5.
+function mean() -> u64:
+    effects input 100
+    var sum: u64 = 0
+    var i: u64 = 0
+    for i from 0 to length(input) limit 100:
+        sum = sum + input[i]
+    return u64(fround(f64(sum) / f64(length(input))))

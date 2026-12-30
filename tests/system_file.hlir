@@ -1,0 +1,16 @@
+; A complete program with a declared bounded file read and no C host.
+(module system_file (profile sh2) (entry main) (fuel 10000) (effects system) (input 1) (output 1)
+ (data filepath (hex 74657374732f73797374656d2d66696c652d646174612e74787400))
+ (arena incoming 1 (bytes))
+ (arena line 17 (bytes))
+ (bind console_read (class source) (params) (returns u64) (writes incoming))
+ (bind console_write (class source) (params) (returns u64) (reads line))
+ (bind clock_ms (class source) (params) (returns u64))
+ (bind file_read (class source) (params) (returns u64) (reads filepath) (writes line))
+ (fn main (params) (locals (n u64) (sent u64)) (returns u64)
+  (block
+   (assign n (host file_read))
+   (require (eq n (u64 17)) 12)
+   (assign sent (host console_write))
+   (require (eq sent (u64 17)) 13)
+   (return (u64 0)))))

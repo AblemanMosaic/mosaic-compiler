@@ -1,0 +1,23 @@
+(module data_layout (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 64)
+ ; Data between arenas: lengths that are not multiples of 8, getword on data, arenas after
+ ; data still hold what is put there, and data survives it.
+ (arena dl_a 3 (record (v u64)))
+ (data dl_one (bytes "0123456789abc"))
+ (arena dl_b 2 (record (x f64) (n u8)))
+ (data dl_two (hex ff))
+ (arena dl_c 1 (record (v u64)))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (put dl_a v (u64 2) (u64 18446744073709551615))
+   (put dl_b x (u64 0) (f64 1.5))
+   (put dl_b n (u64 1) (u8 7))
+   (put dl_c v (u64 0) (u64 258))
+   (putword output byte (u64 0) (getword dl_one byte (u64 0)))
+   (putword output byte (u64 8) (getword dl_one byte (u64 5)))
+   (put output byte (u64 16) (get dl_two byte (u64 0)))
+   (put output byte (u64 17) (get dl_b n (u64 1)))
+   (putword output byte (u64 24) (get dl_a v (u64 2)))
+   (putword output byte (u64 32) (get dl_c v (u64 0)))
+   (putword output byte (u64 40) (cast u64 (get dl_b x (u64 0))))
+   (putword output byte (u64 48) (add (len dl_one) (mul (len dl_two) (u64 256))))
+   (return (u64 56)))))

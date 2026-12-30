@@ -1,0 +1,73 @@
+(module recipe_reader (profile sh2) (entry main)
+ (fuel 150000000) (effects bounded_stream) (input 1048576) (output 524288) (depth 64)
+ (arena state 1 (record (nv u64) (nc u64) (dv u64) (dc u64) (reply u64)))
+ (fn word (params (p u64)) (locals (i u64) (v u64)) (returns u64)
+  (block
+   (require (not (lt (len input) (add p (u64 8)))))
+   (while 8 (lt i (u64 8)) (block
+    (assign v (bor v (shl (cast u64 (get input byte (add p i))) (mul i (u64 8)))))
+    (assign i (add i (u64 1)))))
+   (return v)))
+ (fn cell (params (i u64)) (locals (p u64)) (returns u64)
+  (block
+   (if (lt i (get state nc (u64 0))) (block
+    (assign p (add (u64 48) (mul (u64 24) (get state nv (u64 0)))))) (block
+    (assign i (sub i (get state nc (u64 0))))
+    (require (lt i (get state dc (u64 0))))
+    (assign p (add (get state reply (u64 0)) (add (u64 240) (mul (u64 24) (get state dv (u64 0))))))))
+   (return (call word (add p (mul i (u64 8)))))))
+ (fn tree (params (id u64) (pos u64) (level u64))
+  (locals (p u64) (k u64) (start u64) (n u64) (i u64) (v u64)) (returns u64)
+  (block
+   (require (lt level (u64 48)))
+   (if (lt id (get state nv (u64 0))) (block
+    (assign p (add (u64 48) (mul id (u64 24))))) (block
+    (assign id (sub id (get state nv (u64 0))))
+    (require (lt id (get state dv (u64 0))))
+    (assign p (add (get state reply (u64 0)) (add (u64 240) (mul id (u64 24)))))))
+   (assign k (call word p))
+   (assign start (call word (add p (u64 8))))
+   (assign n (call word (add p (u64 16))))
+   (require (lt start (u64 65537)))
+   (require (lt n (u64 4097)))
+   (if (eq k (u64 1)) (block
+    (put output byte pos (u8 34))
+    (while 4096 (lt i n) (block
+     (assign v (call cell (add start i)))
+     (require (and (not (lt v (u64 33))) (lt v (u64 127))))
+     (require (not (or (eq v (u64 34)) (eq v (u64 92)))))
+     (assign pos (add pos (u64 1)))
+     (put output byte pos (cast u8 v))
+     (assign i (add i (u64 1)))))
+    (assign pos (add pos (u64 1)))
+    (put output byte pos (u8 34))) (block
+    (require (eq k (u64 2)))
+    (put output byte pos (u8 91))
+    (assign pos (add pos (u64 1)))
+    (while 4096 (lt i n) (block
+     (if (lt (u64 0) i) (block
+      (put output byte pos (u8 44))
+      (assign pos (add pos (u64 1)))) (block))
+     (assign pos (call tree (call cell (add start i)) pos (add level (u64 1))))
+     (assign i (add i (u64 1)))))
+    (put output byte pos (u8 93))))
+   (return (add pos (u64 1)))))
+ (fn main (params) (locals (n u64) (c u64) (m u64) (p u64)) (returns u64)
+  (block
+   (assign n (call word (u64 8)))
+   (assign c (call word (u64 16)))
+   (assign m (call word (u64 24)))
+   (require (and (lt n (u64 8193)) (lt c (u64 32769))))
+   (require (lt m (u64 8193)))
+   (put state nv (u64 0) n)
+   (put state nc (u64 0) c)
+   (assign p (add (u64 48) (add (mul (u64 24) (add n m)) (mul (u64 8) c))))
+   (put state reply (u64 0) p)
+   (require (eq (call word p) (u64 2)))
+   (assign n (call word (add p (u64 16))))
+   (assign c (call word (add p (u64 24))))
+   (require (and (lt n (u64 8193)) (lt c (u64 32769))))
+   (put state dv (u64 0) n)
+   (put state dc (u64 0) c)
+   (require (eq (len input) (add p (add (u64 240) (add (mul n (u64 24)) (mul c (u64 8)))))))
+   (return (call tree (call word (add p (u64 8))) (u64 0) (u64 0))))))

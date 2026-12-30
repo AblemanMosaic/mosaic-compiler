@@ -1,0 +1,11 @@
+(module platform_bytes_refs (profile sh2) (entry main) (fuel 10000) (effects platform) (input 8) (output 64)
+ ; reads and writes over a byte arena: byte length 21, stride 1
+ (bind fill (class source) (params) (returns u64) (reads bp) (writes bp))
+ (bind show (class sink) (params (n u64)) (reads bp))
+ (arena bp 21 (bytes))
+ (fn main (params) (locals (n u64)) (returns u64)
+  (block
+   (assign n (host fill))
+   (host show n)
+   (putword output byte (u64 0) (add n (cast u64 (get bp byte (u64 20)))))
+   (return (u64 8)))))

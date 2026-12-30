@@ -1,0 +1,282 @@
+{
+  "schema": "mosaic.compiler.refusals.v1",
+  "language": "Tessera (profile sh2, S-expression source, .hlir)",
+  "verified_against": "source/growable-compiler-v1.hlir of revision r008 and the compiler built from it (categories verified against r005, the r006 changes against r006, the r008 changes against r008, the r009 region parameters, array fields, geta, puta and copy against r009)",
+  "maintenance": "This file is data for tools/explain.mjs and for any other tool or agent. The reserved-word list, the type list and the form table MUST track the compiler: when the compiler's keyword function or a form's part count changes, change them here. tools/check_language_json.mjs fails when reserved_words or types differ from the JS target (wasm/sh2-wasm-f64-strict.js). reserved_words_later is for words a later revision will add; it is empty at r008.",
+  "exit_code": {
+    "rule": "exit code = category + 256 * byte offset. The offset counts bytes from the start of the input (a leading (target wasm) line included) and is the last position the compiler recorded before it refused.",
+    "category_of": "exit & 255",
+    "offset_of": "exit >> 8 (unsigned 32-bit exit status, so offsets above 16,777,215 wrap)",
+    "ok": "exit 0: the program (a Win64 exe, or a wasm module after (target wasm)) is on stdout"
+  },
+  "offset_notes": [
+    "The offset is the compiler's last recorded position, not always the form at fault. It is exact for unknown names (14), reserved names (13), bad numbers (17), unknown operators and statements (20) and wrong part counts (16).",
+    "Type errors (15) often point at the last sub-expression or literal that was compiled, which sits inside or just before the statement at fault. An unknown type word points at the name in front of it.",
+    "A duplicate arena (19) points at the size number after the name; other duplicates point at the second name.",
+    "A scanner refusal (12) for a bad character inside a word points at the start of the word. Unclosed parentheses point at the last byte of the file.",
+    "Refusals found after all functions are read (21: entry function shape, no function at all) carry a stale offset: the last token compiled. A platform module without a bind reports offset 0.",
+    "An unknown entry name (14) points at the name inside (entry NAME).",
+    "r008: a for whose variable is a bool or an f64 (15; before r009 any type but u64) points at the for form itself, and so does a for whose variable is a parenthesised form (10); a FROM or TO of another type (15) points inside that operand. A require code given by name (14, 15, 17) points at the name; a require code that is a parenthesised form (17) points into the condition before it."
+  ],
+  "categories": {
+    "10": {
+      "title": "uncategorised refusal",
+      "message": "The compiler refused the source at a check that has no category of its own.",
+      "causes": [
+        "text or a second form after the module's closing parenthesis (one module per file; only (target wasm) may stand before it)",
+        "(len A) of an ordinary arena: len works for input and for data arenas; use (cap A)",
+        "(record) with no field",
+        "a parenthesised form where a plain name word is looked up (variable, arena or function name; the loop variable of for)",
+        "arenas, input and output together need more than 30,000,000 bytes"
+      ]
+    },
+    "12": {
+      "title": "scanner: bad character or unbalanced parentheses",
+      "message": "The text could not be read as words and parentheses.",
+      "causes": [
+        "a byte outside printable ASCII (a tab, line feed, carriage return and space are allowed); comments are checked too",
+        "a word with a character other than a-z, 0-9 and _ (no upper case, no dash inside a name), or a word that starts with something other than a letter, a digit or -",
+        "one closing parenthesis too many, or a form still open at the end of the file",
+        "an empty file, or text outside the module's parentheses",
+        "a quote outside the content of a (data NAME (bytes ...)) form, or a literal that is not closed on its line",
+        "forms nested deeper than 4095 (before r009 only with (target wasm))"
+      ]
+    },
+    "13": {
+      "title": "bad or reserved name",
+      "message": "A name is declared here that cannot be a name: it is a reserved word, or it does not start with a letter a-z.",
+      "causes": [
+        "the name is a reserved word (see reserved_words)",
+        "a number stands where a name is expected"
+      ]
+    },
+    "14": {
+      "title": "unknown name",
+      "message": "A name is used here that nothing declares.",
+      "causes": [
+        "a variable that is not a parameter or local of this function, and not a define",
+        "the loop variable of for is not a parameter or local of this function (a define cannot be the variable)",
+        "a require code given by a name that no define has (parameters and locals are not looked up)",
+        "an arena that is not declared (input, output, arena and data names are arenas)",
+        "a call argument that is no region where the function's parameter has a shape (r009), or a region's name where the parameter is a value",
+        "a field that the arena's record does not have (input, output, data and byte arenas have the one field byte)",
+        "a region of copy that is no arena, stream, data form or region parameter (r009)",
+        "a function that no (fn ...) defines; the name in (entry NAME) counts",
+        "a host call to a name with no bind; reads or writes of an unknown arena, at any place of the list (r009: a region parameter cannot be named in a bind)"
+      ]
+    },
+    "15": {
+      "title": "type error",
+      "message": "A value or a declaration has the wrong type here.",
+      "causes": [
+        "the two operands of an operator differ in type: nothing is widened, use (cast TYPE x), itof, utof or ftoi",
+        "an operator on a type it does not take: udiv, urem and lshr are unsigned only; sdiv, srem and ashr signed only (i32, i64); itof takes u64, i32 or i64",
+        "an integer operator on f64 values or a float operator (fdiv, fsqrt, fsin ...) on integers; and, or, not, andthen, orelse need bool",
+        "the value assigned, put or returned is not of the variable's, field's or function's type; a call argument is not of the parameter's type",
+        "the condition of if, while or require is not bool; an index is not u64",
+        "for: the loop variable is a bool or an f64 (reported at the for form), or FROM or TO is not of the variable's type",
+        "a require code name whose define is not (u64 N): another type, or a define that holds an expression",
+        "a type word that is not one of the types (see types)",
+        "put, putword or put32 to input or to a data arena; getword, putword, get32 or put32 on a field that is not u8; a put32 value that is not u32",
+        "array fields (r009): get, put, getword, putword, get32 or put32 on a field declared (FIELD TYPE COUNT), which geta and puta read and write; geta or puta on a plain field or on a byte region; a sub-index that is not u64",
+        "copy (r009): (copy DST DI SRC SI) where DST or SRC is not a record region, or their fields differ in a name, a type, a count or the order; (copy DST DI SRC SI COUNT) where one is a record region; a destination that is only read (input, a data form, a (bytes read) parameter); a region written as a form; an index or count that is not u64",
+        "region parameters (r009): a write through a (bytes read) parameter; input, a data form or a (bytes read) parameter passed as (bytes); a record passed as bytes or bytes as a record; a record shape that differs from the arena's in a field's name, type or order",
+        "a region parameter used as a value (assigned, returned, compared, cast, computed with, an index, a host argument); (len P) of a region parameter, (cap P) of a (bytes read) one; a shape as a local's type or as the return type",
+        "platform forms: a sink used as an expression, a source as a statement, a bind type other than u64 or f64, returns or writes on a sink, writes with a result that is not u64, a data form in writes, input or output in reads or writes"
+      ]
+    },
+    "16": {
+      "title": "wrong form shape or part count",
+      "message": "A form has the wrong number of parts, the wrong head word for its place, or a word where a form is needed (or the reverse).",
+      "causes": [
+        "too few or too many parts (see forms; the count includes the head word)",
+        "a module header form missing or out of order: (module NAME [(profile sh2)] (entry F) (fuel N) (effects E) (input N) (output N) [(depth N)] then arenas and defines, then functions",
+        "something other than (fn ...) after the first function, or an unknown form at module level", "(depth N) anywhere but directly after (output N), or a second (depth N)",
+        "a call with a different number of arguments than the function has parameters",
+        "a parameter's shape that is not (bytes read), (bytes) or (record (FIELD TYPE) ...) (r009)",
+        "a field of a record with other than 2 or 3 parts: (FIELD TYPE), or (FIELD TYPE COUNT) for a fixed array (r009)",
+        "(effects X) with X other than bounded_stream, platform or system; (profile X) other than sh2",
+        "a define whose value is not a literal form such as (u64 5) or (f64 1.5)",
+        "a bare word where a statement or a (name type) pair is expected"
+      ]
+    },
+    "17": {
+      "title": "bad number or literal",
+      "message": "A number or literal is malformed or outside the range of its place.",
+      "causes": [
+        "an integer with a leading zero, a letter, more than 20 digits, or above its type's maximum (u8 255, u32 4294967295); a sign on an unsigned literal",
+        "a signed literal outside its type's range (i32 -2147483648..2147483647), with a leading zero, a + sign, or written -0",
+        "a word that starts with a digit or - is read as a number: names start with a letter",
+        "an f64 literal that is not [-]digits with at most one point among them and an optional e[+-]digits, has no digit, has more than 40 digits (counted from the first that is not 0), or is out of range",
+        "(fuel N) or a while or for limit of 0 or above 150,000,000, or a limit that is not a plain number; (input N) or (output N) above 2,097,168, a record arena above 3,600,000 rows, or a byte arena above 16,777,216 bytes", "the count of an array field (FIELD TYPE COUNT) that is 0, above 65536, has a leading zero, or is a name or a form (r009)",
+        "(depth N) with N 0, above 500, or not a plain number",
+        "a require code outside 12..31, as a number or as the value of the define named; a require code that is a parenthesised form, a reserved word such as true, or a number with a sign",
+        "data content: a bad escape, a control character, an odd or non-hex digit string, an empty data arena"
+      ]
+    },
+    "18": {
+      "title": "limit exceeded",
+      "message": "A size or a count is beyond what the compiler allows.",
+      "causes": [
+        "a function with more than 12 parameters (a region parameter counts as one)",
+        "more than 4 regions in (reads ...) or in (writes ...) of a bind (r009)",
+        "more than 256 defines",
+        "an arena, input or output of size 0",
+        "a recursive call graph without (depth N), or a conservative call-stack estimate above 524,288 bytes (r017)",
+        "all arenas together above 4,000,000 cells (a cell is one field of one row, 8 bytes; an array field (FIELD TYPE COUNT) is COUNT cells)",
+        "a record shape of a region parameter with more than 4,000,000 cells (r009)",
+        "without (profile sh2): fuel or a while limit above 5,000,000, an arena above 65,536 rows, more than 131,072 cells, more than 48 functions"
+      ]
+    },
+    "19": {
+      "title": "duplicate name or define cycle",
+      "message": "A name is declared twice in the same namespace, or defines expand into each other without end.",
+      "causes": [
+        "two arenas or data forms with one name (input and output are taken)",
+        "two fields of one record, two defines, two functions, two binds with one name",
+        "a region twice in (reads ...) or twice in (writes ...) of one bind (r009; once in each is allowed)",
+        "a parameter or local declared twice in one function (parameters and locals share one namespace)",
+        "defines that use each other in a circle (refused where one is used)"
+      ]
+    },
+    "20": {
+      "title": "unknown operator or statement",
+      "message": "The head word of this form is not an operator the compiler knows in this place.",
+      "causes": [
+        "a misspelt or unsupported operator in an expression",
+        "a form that is not a statement where a statement is expected (statements: assign put putword put32 puta copy if while for require return, and host in a platform module); a bare (block ...) is not a statement",
+        "a statement (for, while, if ...) used as a value",
+        "bind or host in a module that is neither (effects platform) nor (effects system)",
+        "a system module without console_read then console_write, or with an incorrectly declared optional clock_ms, file_read, arg_read or file_write binding"
+      ]
+    },
+    "21": {
+      "title": "missing return, function or required part",
+      "message": "A function body does not end with return, or the module lacks something it must have.",
+      "causes": [
+        "the body (block ...) of a function is empty or its last statement is not (return ...): a return inside an if, while or for does not count",
+        "the module has no function, or ends before its first function",
+        "the entry function has parameters or does not return u64",
+        "(target wasm) without (profile sh2)",
+        "(effects platform) without a bind form (reported at offset 0)"
+      ]
+    }
+  },
+  "compiler_halts": {
+    "note": "These codes are halts of the compiler program itself, not refusal categories. The exit code has the same layout (code + 256 * offset): the offset is how far the compiler had got, not a fault at that place. Seen with r005: code 8 on a source of 17 MB (it ran out of fuel about 4.8 MB in); the other codes were not produced in testing.",
+    "4": "index out of range inside the compiler: one of its tables overflowed (the source is too large or too deeply nested for it)",
+    "5": "float conversion or maths domain inside the compiler",
+    "6": "division by zero inside the compiler",
+    "7": "shift count inside the compiler",
+    "8": "the compiler ran out of its own fuel (150,000,000): the source is too large, for example a single literal of several million characters",
+    "9": "a loop limit inside the compiler was reached: the source is too large",
+    "11": "platform contract breach inside the compiler"
+  },
+  "types": ["u8", "u32", "u64", "bool", "f64", "i32", "i64"],
+  "reserved_words": [
+    "module", "profile", "entry", "fuel", "effects", "bounded_stream", "input", "output", "arena", "record",
+    "fn", "params", "locals", "returns", "block", "assign", "put", "if", "while", "require", "return", "call",
+    "get", "len", "cap", "cast", "u8", "u32", "u64", "bool", "true", "false", "f64", "f64bits", "fdiv",
+    "add", "sub", "mul", "udiv", "urem", "band", "bor", "bxor", "shl", "lshr", "define", "ffma", "andthen",
+    "orelse", "getword", "putword", "fsqrt", "ffloor", "fceil", "ftrunc", "fround", "fabs", "fnegate",
+    "itof", "utof", "ftoi", "fsin", "fcos", "eq", "lt", "not", "bnot", "and", "or",
+    "i32", "i64", "cadd", "csub", "cmul", "sdiv", "srem", "ashr", "get32", "put32",
+    "copy", "geta", "puta",
+    "for"
+  ],
+  "reserved_words_later": {
+    "note": "Words a later revision of the compiler will reserve. None at r008: i32 i64 cadd csub cmul sdiv srem ashr get32 put32 were listed here for r005 and are in reserved_words since r006; for is in reserved_words since r008.",
+    "words": []
+  },
+  "not_reserved": "target, wasm, data, bytes, hex, bind, host, class, sink, source, reads, writes, platform, system, sh2, byte, depth, read are read by position and can be names",
+  "forms": {
+    "note": "parts counts every item of the form, the head word included: (assign x (u64 1)) has 3 parts. parts null: any number, see shape. where: module = directly inside the module; fn = inside a function header; statement; expression; inner = inside another form.",
+    "target": {"where": "top", "parts": 2, "shape": "(target wasm), alone before the module"},
+    "module": {"where": "top", "parts": null, "shape": "(module NAME [(profile sh2)] (entry FN) (fuel N) (effects bounded_stream|platform|system) (input N) (output N) [(depth N)] arena|define|data|bind ... fn ...)"},
+    "profile": {"where": "module", "parts": 2, "shape": "(profile sh2)"},
+    "entry": {"where": "module", "parts": 2, "shape": "(entry FN)"},
+    "fuel": {"where": "module", "parts": 2, "shape": "(fuel N)"},
+    "effects": {"where": "module", "parts": 2, "shape": "(effects bounded_stream), (effects platform) or (effects system)"},
+    "input": {"where": "module", "parts": 2, "shape": "(input N)"},
+    "output": {"where": "module", "parts": 2, "shape": "(output N)"},
+    "depth": {"where": "module", "parts": 2, "shape": "(depth N), optional, directly after (output N); N a plain number 1..500"},
+    "arena": {"where": "module", "parts": 4, "shape": "(arena NAME N (record FIELD ...)) or (arena NAME N (bytes)); a FIELD is (NAME TYPE) or, for a fixed array, (NAME TYPE COUNT)"},
+    "define": {"where": "module", "parts": 3, "shape": "(define NAME (u8|u32|u64|i32|i64|f64|f64bits LITERAL))"},
+    "data": {"where": "module", "parts": 3, "shape": "(data NAME (bytes \"text\" ...)) or (data NAME (hex ITEM ...))"},
+    "bind": {"where": "module", "parts": null, "min": 4, "max": 7, "shape": "(bind NAME (class sink|source) (params (P u64|f64) ...) [(returns u64|f64)] [(reads ARENA ...)] [(writes ARENA ...)])"},
+    "fn": {"where": "module", "parts": 6, "shape": "(fn NAME (params (P TYPE|SHAPE) ...) (locals (L TYPE) ...) (returns TYPE) (block STATEMENT ... (return EXPR)))"},
+    "params": {"where": "fn", "parts": null, "max": 13, "shape": "(params (NAME TYPE) ...), at most 12 pairs; for a region parameter (NAME SHAPE), SHAPE (bytes read), (bytes) or (record (FIELD TYPE) ...)"},
+    "locals": {"where": "fn", "parts": null, "shape": "(locals (NAME TYPE) ...)"},
+    "returns": {"where": "fn", "parts": 2, "shape": "(returns TYPE)"},
+    "record": {"where": "inner", "parts": null, "min": 2, "shape": "(record (FIELD TYPE) ...), at least one field; (FIELD TYPE COUNT) is a fixed array of COUNT cells, COUNT a plain number 1..65536 (r009)"},
+    "block": {"where": "inner", "parts": null, "shape": "(block STATEMENT ...): only as a function body and as the branches of if and the body of while or for"},
+    "assign": {"where": "statement", "parts": 3, "shape": "(assign VARIABLE EXPR)"},
+    "put": {"where": "statement", "parts": 5, "shape": "(put ARENA FIELD INDEX VALUE)"},
+    "putword": {"where": "statement", "parts": 5, "shape": "(putword ARENA FIELD INDEX VALUE), a u8 field, 8 bytes little-endian"},
+    "put32": {"where": "statement", "parts": 5, "shape": "(put32 ARENA FIELD INDEX VALUE), a u8 field, a u32 value as 4 bytes little-endian"},
+    "puta": {"where": "statement", "parts": 6, "shape": "(puta ARENA FIELD INDEX SUB VALUE), FIELD an array field (FIELD TYPE COUNT), INDEX and SUB u64, VALUE the field's type"},
+    "copy": {"where": "statement", "parts": null, "min": 5, "max": 6, "shape": "(copy DST DI SRC SI), one record between record regions with the same fields, or (copy DST DI SRC SI COUNT), COUNT bytes between byte regions; DI, SI and COUNT u64"},
+    "if": {"where": "statement", "parts": 4, "shape": "(if CONDITION (block ...) (block ...)): both branches are compulsory"},
+    "while": {"where": "statement", "parts": 4, "shape": "(while LIMIT CONDITION (block ...)), LIMIT a plain number"},
+    "for": {"where": "statement", "parts": 6, "shape": "(for LIMIT VAR FROM TO (block ...)), LIMIT a plain number, VAR a parameter or local of an integer type T (u8 u32 u64 i32 i64), FROM and TO of type T"},
+    "require": {"where": "statement", "parts": null, "min": 2, "max": 3, "shape": "(require CONDITION) or (require CONDITION CODE), CODE a number 12..31 or the name of a define that holds (u64 12..31)"},
+    "return": {"where": "statement", "parts": 2, "shape": "(return EXPR)"},
+    "host": {"where": "statement or expression", "parts": null, "min": 2, "shape": "(host BINDNAME ARG ...), as many arguments as the bind has params; platform modules only"},
+    "call": {"where": "expression", "parts": null, "min": 2, "shape": "(call FN ARG ...), as many arguments as FN has params; a region's name where the parameter has a shape"},
+    "u8": {"where": "expression", "parts": 2, "shape": "(u8 N)"},
+    "u32": {"where": "expression", "parts": 2, "shape": "(u32 N)"},
+    "u64": {"where": "expression", "parts": 2, "shape": "(u64 N)"},
+    "i32": {"where": "expression", "parts": 2, "shape": "(i32 N), N may have a - sign"},
+    "i64": {"where": "expression", "parts": 2, "shape": "(i64 N), N may have a - sign"},
+    "f64": {"where": "expression", "parts": 2, "shape": "(f64 DECIMAL), DECIMAL [-]digits with at most one point, then an optional e[+-]digits"},
+    "f64bits": {"where": "expression", "parts": 2, "shape": "(f64bits N), the bit pattern as an integer"},
+    "len": {"where": "expression", "parts": 2, "shape": "(len input) or (len DATA)"},
+    "cap": {"where": "expression", "parts": 2, "shape": "(cap ARENA)"},
+    "get": {"where": "expression", "parts": 4, "shape": "(get ARENA FIELD INDEX)"},
+    "getword": {"where": "expression", "parts": 4, "shape": "(getword ARENA FIELD INDEX), a u8 field"},
+    "get32": {"where": "expression", "parts": 4, "shape": "(get32 ARENA FIELD INDEX), a u8 field, 4 bytes little-endian as a u32"},
+    "geta": {"where": "expression", "parts": 5, "shape": "(geta ARENA FIELD INDEX SUB), FIELD an array field (FIELD TYPE COUNT), INDEX and SUB u64; the result has the field's type"},
+    "cast": {"where": "expression", "parts": 3, "shape": "(cast TYPE EXPR)"},
+    "not": {"where": "expression", "parts": 2, "shape": "(not BOOL)"},
+    "bnot": {"where": "expression", "parts": 2, "shape": "(bnot INTEGER)"},
+    "fsqrt": {"where": "expression", "parts": 2, "shape": "(fsqrt F64)"},
+    "ffloor": {"where": "expression", "parts": 2, "shape": "(ffloor F64)"},
+    "fceil": {"where": "expression", "parts": 2, "shape": "(fceil F64)"},
+    "ftrunc": {"where": "expression", "parts": 2, "shape": "(ftrunc F64)"},
+    "fround": {"where": "expression", "parts": 2, "shape": "(fround F64)"},
+    "fabs": {"where": "expression", "parts": 2, "shape": "(fabs F64)"},
+    "fnegate": {"where": "expression", "parts": 2, "shape": "(fnegate F64)"},
+    "fsin": {"where": "expression", "parts": 2, "shape": "(fsin F64)"},
+    "fcos": {"where": "expression", "parts": 2, "shape": "(fcos F64)"},
+    "itof": {"where": "expression", "parts": 2, "shape": "(itof X), X a u64, i32 or i64, read as signed"},
+    "utof": {"where": "expression", "parts": 2, "shape": "(utof U64)"},
+    "ftoi": {"where": "expression", "parts": 2, "shape": "(ftoi F64)"},
+    "ffma": {"where": "expression", "parts": 4, "shape": "(ffma A B C)"},
+    "add": {"where": "expression", "parts": 3, "shape": "(add A B)"},
+    "sub": {"where": "expression", "parts": 3, "shape": "(sub A B)"},
+    "mul": {"where": "expression", "parts": 3, "shape": "(mul A B)"},
+    "cadd": {"where": "expression", "parts": 3, "shape": "(cadd A B), halts 5 on overflow"},
+    "csub": {"where": "expression", "parts": 3, "shape": "(csub A B), halts 5 on overflow"},
+    "cmul": {"where": "expression", "parts": 3, "shape": "(cmul A B), halts 5 on overflow"},
+    "udiv": {"where": "expression", "parts": 3, "shape": "(udiv A B)"},
+    "urem": {"where": "expression", "parts": 3, "shape": "(urem A B)"},
+    "sdiv": {"where": "expression", "parts": 3, "shape": "(sdiv A B), signed"},
+    "srem": {"where": "expression", "parts": 3, "shape": "(srem A B), signed"},
+    "fdiv": {"where": "expression", "parts": 3, "shape": "(fdiv A B)"},
+    "band": {"where": "expression", "parts": 3, "shape": "(band A B)"},
+    "bor": {"where": "expression", "parts": 3, "shape": "(bor A B)"},
+    "bxor": {"where": "expression", "parts": 3, "shape": "(bxor A B)"},
+    "shl": {"where": "expression", "parts": 3, "shape": "(shl A COUNT)"},
+    "lshr": {"where": "expression", "parts": 3, "shape": "(lshr A COUNT)"},
+    "ashr": {"where": "expression", "parts": 3, "shape": "(ashr A COUNT), signed"},
+    "eq": {"where": "expression", "parts": 3, "shape": "(eq A B)"},
+    "lt": {"where": "expression", "parts": 3, "shape": "(lt A B)"},
+    "and": {"where": "expression", "parts": 3, "shape": "(and A B), both evaluated"},
+    "or": {"where": "expression", "parts": 3, "shape": "(or A B), both evaluated"},
+    "andthen": {"where": "expression", "parts": 3, "shape": "(andthen A B), B only when A is true"},
+    "orelse": {"where": "expression", "parts": 3, "shape": "(orelse A B), B only when A is false"}
+  },
+  "module_header_order": ["profile", "entry", "fuel", "effects", "input", "output"],
+  "module_header_optional": ["profile"],
+  "statements": ["assign", "put", "putword", "put32", "puta", "copy", "if", "while", "for", "require", "return", "host"]
+}

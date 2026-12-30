@@ -1,0 +1,11 @@
+10	uncategorised refusal	The compiler refused the source at a check that has no category of its own.
+12	scanner: bad character or unbalanced parentheses	The text could not be read as words and parentheses.
+13	bad or reserved name	A name is declared here that cannot be a name: it is a reserved word, or it does not start with a letter a-z.
+14	unknown name	A name is used here that nothing declares.
+15	type error	A value or a declaration has the wrong type here.
+16	wrong form shape or part count	A form has the wrong number of parts, the wrong head word for its place, or a word where a form is needed (or the reverse).
+17	bad number or literal	A number or literal is malformed or outside the range of its place.
+18	limit exceeded	A size or a count is beyond what the compiler allows.
+19	duplicate name or define cycle	A name is declared twice in the same namespace, or defines expand into each other without end.
+20	unknown operator or statement	The head word of this form is not an operator the compiler knows in this place.
+21	missing return, function or required part	A function body does not end with return, or the module lacks something it must have.

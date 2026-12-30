@@ -1,0 +1,10 @@
+# -1, 0 or 1. Every path returns inside the if: there is no return line at the end.
+function sign(x: i64) -> i64:
+    effects none
+    if x < 0:
+        return -1
+    else:
+        if x == 0:
+            return 0
+        else:
+            return 1

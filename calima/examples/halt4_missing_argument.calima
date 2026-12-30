@@ -1,0 +1,4 @@
+# Halt 4: run with one argument only, the second word is not in the input.
+function add(a: u64, b: u64) -> u64:
+    effects none
+    return a + b

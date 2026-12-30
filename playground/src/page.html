@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mosaic compiler playground: Tessera and Calima</title>
+<!--
+/*{{MANIFEST}}*/
+-->
+<style>
+/*{{STYLE}}*/
+</style>
+</head>
+<body data-state="loading">
+<header class="top">
+  <div class="title">
+    <h1>Mosaic compiler playground</h1>
+    <p class="tagline">Write a bounded program, compile it with the real compiler, run it here. Nothing leaves this page.</p>
+  </div>
+  <div class="switches">
+    <fieldset class="modes">
+      <legend>Language</legend>
+      <label><input type="radio" name="mode" id="mode-tessera" value="tessera" checked> <span>Tessera</span></label>
+      <label><input type="radio" name="mode" id="mode-calima" value="calima"> <span>Calima</span></label>
+    </fieldset>
+    <fieldset class="modes">
+      <legend>View</legend>
+      <label><input type="radio" name="view" id="view-run" value="run" checked> <span>Run</span></label>
+      <label><input type="radio" name="view" id="view-inspect" value="inspect"> <span>Inspect</span></label>
+    </fieldset>
+  </div>
+</header>
+
+<noscript><p class="box warn">This page compiles and runs programs with JavaScript and WebAssembly. Both are needed.</p></noscript>
+
+<main id="main">
+  <section class="panel" id="source-panel" aria-labelledby="source-heading">
+    <div class="panel-head">
+      <h2 id="source-heading">Source</h2>
+      <div class="pickers">
+        <span class="pick"><label for="example">Example</label> <select id="example"></select></span>
+        <span class="pick" id="pick-case"><label for="case">Case</label> <select id="case"></select></span>
+      </div>
+    </div>
+    <div class="editor" id="editor">
+      <div class="mark" id="mark" hidden></div>
+      <div class="gutter" aria-hidden="true"><div id="gutter-lines">1</div></div>
+      <textarea id="source" aria-labelledby="source-heading" aria-describedby="source-status" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off"></textarea>
+    </div>
+    <p class="status" id="source-status" role="status">Starting.</p>
+    <div id="problem" class="problem" hidden></div>
+  </section>
+
+  <div class="side">
+    <section class="panel" id="tessera-panel" aria-labelledby="tessera-heading" hidden>
+      <div class="panel-head">
+        <h2 id="tessera-heading">Generated Tessera</h2>
+        <span class="hint" id="tessera-note"></span>
+      </div>
+      <textarea id="tessera" class="readonly" readonly aria-labelledby="tessera-heading" spellcheck="false" wrap="off"></textarea>
+    </section>
+
+    <section class="panel" aria-labelledby="run-heading">
+      <h2 id="run-heading">Run</h2>
+      <form id="run-form" class="run-form">
+        <div class="field" id="field-hex">
+          <label for="input-hex">Input bytes, as hex</label>
+          <input id="input-hex" type="text" class="mono" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="for example 61 62 63">
+        </div>
+        <div class="field" id="field-args" hidden>
+          <label for="input-args">Arguments, as decimal numbers</label>
+          <input id="input-args" type="text" class="mono" spellcheck="false" autocomplete="off" placeholder="for example 1071 462">
+        </div>
+        <div class="field narrow" id="field-fuel" hidden>
+          <label for="input-fuel">Module fuel</label>
+          <input id="input-fuel" type="text" class="mono" inputmode="numeric" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="buttons">
+          <button type="submit" id="run" class="primary">Run <kbd>Ctrl+Enter</kbd></button>
+          <button type="button" id="download-wasm" disabled>Download .wasm</button>
+          <button type="button" id="download-exe" disabled>Download Windows .exe</button>
+          <button type="button" id="download-hlir" hidden disabled>Download .hlir</button>
+        </div>
+      </form>
+      <div id="result" class="result" role="status" aria-live="polite"><p class="quiet">Not run yet.</p></div>
+    </section>
+
+    <section class="panel" id="targets" aria-labelledby="targets-heading">
+      <h2 id="targets-heading">Two implementations, one answer</h2>
+      <div id="targets-body"><p class="quiet">Starting.</p></div>
+    </section>
+  </div>
+
+  <section class="panel inspect" id="inspect" aria-labelledby="inspect-heading" hidden>
+    <div class="panel-head">
+      <h2 id="inspect-heading">Inspect: which bytes come from which form</h2>
+      <fieldset class="modes">
+        <legend>Output</legend>
+        <label><input type="radio" name="inspect-target" id="inspect-wasm" value="wasm" checked> <span>WebAssembly module</span></label>
+        <label><input type="radio" name="inspect-target" id="inspect-win64" value="win64"> <span>Windows program</span></label>
+      </fieldset>
+    </div>
+    <div id="inspect-refused" class="box" hidden>
+      <p id="inspect-refused-text"></p>
+      <button type="button" id="inspect-to-run">Go to the Run view</button>
+    </div>
+    <div id="inspect-faults" class="box warn" role="alert" hidden></div>
+    <div id="inspect-body">
+      <p class="status" id="inspect-summary" role="status"></p>
+      <p class="inspect-selected" id="inspect-selected" role="status" aria-live="polite"></p>
+      <p class="inspect-selected inspect-expression" id="inspect-expression" role="status" aria-live="polite" hidden></p>
+      <div class="inspect-panes">
+        <div class="pane">
+          <h3 id="forms-heading">Source <span class="hint" id="forms-note"></span></h3>
+          <pre id="inspect-source" class="forms" role="group" aria-labelledby="forms-heading" aria-describedby="forms-keys"></pre>
+          <p class="hint" id="forms-keys">Every function and statement can be picked: click it, or move with Tab and the arrow keys and press Enter. Clicking inside a statement also picks the expression under the pointer. To edit the source, go back to the Run view.</p>
+        </div>
+        <div class="pane">
+          <h3 id="hex-heading">Output bytes <span class="hint" id="hex-note"></span></h3>
+          <div id="inspect-hex" class="hex" tabindex="0" role="group" aria-labelledby="hex-heading" aria-describedby="hex-keys"><div id="hex-rows"></div></div>
+          <p class="hint" id="hex-keys">Click a byte to find the statement and the expression it belongs to.
+            <span class="legend"><span class="swatch in-fn"></span> in a function <span class="swatch s0"></span> the picked form <span class="swatch s1"></span><span class="swatch s2"></span><span class="swatch s3"></span> statements inside it <span class="swatch xs"></span> the picked expression</span></p>
+        </div>
+      </div>
+      <h3 id="tree-heading">Expressions of the picked form <span class="hint" id="tree-note"></span></h3>
+      <div class="table-scroll tree-scroll">
+        <table id="inspect-tree" class="functions tree" aria-labelledby="tree-heading">
+          <thead><tr><th scope="col" class="left">Form</th><th scope="col">Line</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Bytes</th><th scope="col">Own code</th></tr></thead>
+          <tbody id="inspect-tree-body"></tbody>
+        </table>
+      </div>
+      <h3 id="functions-heading">Bytes per function <span class="hint" id="functions-note"></span></h3>
+      <div class="table-scroll">
+        <table id="inspect-functions" class="functions" aria-labelledby="functions-heading">
+          <thead><tr><th scope="col" class="left">Function</th><th scope="col">Line</th><th scope="col">Bytes</th><th scope="col">Of all functions</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Statements</th><th scope="col">Outside statements</th></tr></thead>
+          <tbody id="inspect-functions-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel about" aria-labelledby="about-heading">
+    <h2 id="about-heading">What am I looking at</h2>
+    <div class="about-grid">
+      <div>
+        <h3>Two languages, one family</h3>
+        <p><strong>Tessera</strong> is the S-expression core of the Mosaic HLIR family: typed, explicit, every form in parentheses. It is the language the compiler reads. <strong>Calima</strong> is the readable, indented surface of the same family. A Calima program is turned into Tessera, shown beside it, and that Tessera is what gets compiled.</p>
+      </div>
+      <div>
+        <h3>Every program is bounded</h3>
+        <p>A module declares its fuel, the size of its input and output, and the size of every arena. Every loop carries a limit. A run cannot go on forever or grow without bound: it ends with its output, or it halts with a small code that says why (4 to 11, or the program's own 12 to 31). That is also why this page needs no timeout.</p>
+      </div>
+      <div>
+        <h3>Same source, same answer</h3>
+        <p>The same source gives the same output, the same halt code and the same fuel count as a native Windows program and as a WebAssembly module. Here the source is compiled twice: by the JavaScript implementation of the language, and by the compiler itself, which is written in Tessera and runs in this page as WebAssembly. The two modules must be equal byte for byte.</p>
+      </div>
+      <div>
+        <h3>Every byte has a source</h3>
+        <p>The <strong>Inspect</strong> view shows the compiled output as bytes beside the source. The compiler writes a map of its output: for every function, statement and expression, the range of bytes that is its code. Pick a form to see its bytes and the tree of its expressions, or a byte to see its form. Bytes outside every function are headers, the runtime and data.</p>
+      </div>
+      <div>
+        <h3>A refusal has a place</h3>
+        <p>A source that is not a valid program is refused with a category and a byte offset, nothing more. The page turns those two numbers into a line, a column, a sentence and likely causes, as <code>tools/explain.mjs</code> does on the command line.</p>
+      </div>
+    </div>
+    <p class="quiet" id="versions"></p>
+  </section>
+</main>
+
+<footer>
+  <p>One static file. No network, no storage, no tracking: the compiler, both languages and the examples are inside this page. Generated by <code>tools/make_playground.mjs</code>.</p>
+</footer>
+
+<script id="pg-logic">
+/*{{LOGIC}}*/
+</script>
+<script id="pg-ui">
+/*{{UI}}*/
+</script>
+</body>
+</html>

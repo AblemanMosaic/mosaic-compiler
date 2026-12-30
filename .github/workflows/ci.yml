@@ -1,0 +1,489 @@
+# Re-derives the qualification evidence on every push and pull request:
+#   windows: the bootstrap with no binary, the compiler rebuilding itself to the same bytes, the full
+#            qualify.py (which runs the Node suites, the native runs and the headless playground load),
+#            and the Windows suites including the Native CLI and frontend comparisons;
+#   linux:   the Linux kit built by Node, tools/linux-check.sh run natively (fixed point, the way to the
+#            Windows compiler, the cases, the host path with gcc), the bootstrap in Node, and the suites
+#            for the Linux host and WebAssembly;
+#   same-compiler: the Windows compiler built on both systems has the same sha256.
+# No secrets. Go, GHC and Guile are pinned for independent reference tests.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (bootstrap, self-rebuild, full qualification)
+    runs-on: windows-latest
+    # Full qualification and the Native frontend suites run sequentially here.
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line ends as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Check line ends
+        run: node tools/ci.mjs line-ends
+
+      - name: Put MinGW-w64 gcc first on the PATH
+        run: |
+          # GitHub's Windows images ship MinGW-w64 in C:\mingw64; other gcc builds may also be on the PATH.
+          if [ -x /c/mingw64/bin/gcc.exe ]; then echo 'C:\mingw64\bin' >> "$GITHUB_PATH"; fi
+
+      - name: Tools
+        run: |
+          node --version
+          python -B --version
+          command -v gcc
+          gcc --version | head -1
+
+      - name: Bootstrap with no binary, and the compiler rebuilds itself (qualify.py --build)
+        run: python -B qualify.py --build
+
+      - name: Record the native Windows bootstrap and fixed point
+        run: node tools/build-native.mjs
+
+      - name: Full qualification (qualify.py)
+        timeout-minutes: 150
+        run: python -B qualify.py
+
+      - name: Suites qualify.py does not run
+        run: node tools/ci.mjs suites windows
+
+      - name: Bounded Go, Python, Rust, Haskell, Scheme and BASIC source profiles
+        run: |
+          rustc --version
+          node tests/language_profiles.mjs build/mosaic-compiler.exe
+          node tests/profile_references.mjs --compiler build/mosaic-compiler.exe
+          node tests/go_native_capacity_reference.mjs
+          node tests/scheme_profile.mjs build/mosaic-compiler.exe
+          node tests/basic_profile.mjs build/mosaic-compiler.exe
+          node tests/source_locations.mjs
+
+      - name: Core v1 conformance and varied-environment rebuild
+        run: |
+          node conformance/core-v1/run.mjs build/mosaic-compiler.exe
+          node tools/repro-check.mjs > qualification/repro-win64.json
+
+      - name: Differential programs and failure reduction
+        run: |
+          node tools/differential.mjs --self-test
+          node tools/differential.mjs --cases 100 --seed 20261226
+
+      - name: Compare Tessera PE image projection with the C loader
+        run: |
+          python -B tests/build_body_validator.py build/mosaic-compiler.exe build/body-validator.exe
+          python -B tests/build_body_projector.py build/mosaic-compiler.exe build/body-projector.exe
+          gcc -O2 -std=c11 -I native tests/dump_loader_image.c native/mosaic-loader.c -o build/dump-loader-image.exe
+          python -B tests/tessera_body_projector.py build/body-validator.exe build/body-projector.exe --pe build/mosaic-compiler.exe build/dump-loader-image.exe --wasm
+          python -B tests/native_exec_win64_proto.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B tests/native_exec_generic_proto.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B tests/native_exec_stream_proto.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B source/embed_win_native_exec.py build/native-exec-win64-proto/native-exec-win64.bin --check
+          python -B tests/native_exec_win64_system.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B tests/native_body_runner.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B tests/native_body_runner_stream.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+          python -B tests/native_sequence_runner.py build/mosaic-compiler.exe build/body-validator.exe build/body-projector.exe
+
+      - name: Summary
+        if: always()
+        run: node tools/ci.mjs qualify-summary
+
+      - name: Upload qualification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-windows
+          path: |
+            qualification/results-qualify.json
+            qualification/results.json
+            qualification/e2e.json
+            qualification/compiler.sha256
+            qualification/repro-win64.json
+            build/native-bootstrap-win32.json
+            build/differential-failure-*
+          if-no-files-found: warn
+
+  linux:
+    name: Linux (Linux kit, fixed point, host path, Node suites)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Tools
+        run: |
+          node --version
+          gcc --version | head -1
+          bash --version | head -1
+          sha256sum --version | head -1
+          uname -srm
+
+      - name: Build the Linux kit with Node (tools/make-linux.mjs)
+        run: node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit"
+
+      - name: Record the native Linux bootstrap and fixed point
+        run: node tools/build-native.mjs
+
+      - name: Check the Linux compiler on Linux (tools/linux-check.sh)
+        run: |
+          bash tools/linux-check.sh "$RUNNER_TEMP/linux-kit" "$RUNNER_TEMP/linux-work" | tee "$RUNNER_TEMP/linux-check.txt"
+          # the host path must have run (gcc is on the image), and the last line must be PASS
+          grep -q '^5\. host path: [0-9]' "$RUNNER_TEMP/linux-check.txt"
+          [ "$(tail -1 "$RUNNER_TEMP/linux-check.txt")" = PASS ]
+
+      - name: Whole programs with direct system effects
+        run: |
+          node tests/r011_system.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r012_system_clock.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r012_reaction_timer.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r013_system_file.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r014_system_args.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r015_system_save.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r016_system_sparse.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/system_window_shapes.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/window_counter_wasm.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+
+      - name: Bootstrap the Windows compiler with Node on Linux (tools/bootstrap.mjs)
+        run: |
+          node tools/bootstrap.mjs . "$RUNNER_TEMP/mosaic-compiler.exe"
+          mkdir -p build/ci-linux
+          echo "$(sha256sum < "$RUNNER_TEMP/mosaic-compiler.exe" | cut -d' ' -f1)  build/mosaic-compiler.exe" > build/ci-linux/compiler.sha256
+          cp "$RUNNER_TEMP/linux-check.txt" build/ci-linux/
+          cat build/ci-linux/compiler.sha256
+
+      - name: Node suites
+        run: node tools/ci.mjs suites linux
+
+      - name: Bounded Go, Python, Rust, Haskell, Scheme and BASIC source profiles
+        run: |
+          rustc --version
+          node tests/language_profiles.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/profile_references.mjs --compiler "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/go_native_capacity_reference.mjs
+          node tests/scheme_profile.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/basic_profile.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/source_locations.mjs
+          node tests/calima_native.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tests/r010_polyglot.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+
+      - name: Core v1 conformance and varied-environment rebuild
+        run: |
+          node conformance/core-v1/run.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
+          node tools/repro-check.mjs > build/ci-linux/repro-linux.json
+          node tests/stack_budget.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" > build/ci-linux/stack-linux.json
+
+      - name: Differential programs and failure reduction
+        run: |
+          node tools/differential.mjs --self-test
+          node tools/differential.mjs --cases 100 --seed 20261227
+
+      - name: Performance and capacity baseline
+        run: node tools/bench.mjs --iterations 5 --native-compiler "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" > build/ci-linux/benchmark-linux.json
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Linux"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/linux-check.txt" 2>/dev/null || echo "linux-check.sh did not run"
+            echo '```'
+            echo
+            echo "Windows compiler bootstrapped by Node on Linux: $(cat build/ci-linux/compiler.sha256 2>/dev/null || echo 'NOT BUILT')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-linux
+          path: |
+            build/ci-linux/
+            build/native-bootstrap-linux.json
+            qualification/results.json
+            build/differential-failure-*
+          if-no-files-found: warn
+
+  language-references:
+    name: GHC and Guile defined-input references
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned Ubuntu reference tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ghc=9.4.7-3 guile-3.0=3.0.9-1build2
+          /usr/bin/ghc --numeric-version
+          /usr/bin/guile --version
+          test "$(/usr/bin/ghc --numeric-version)" = 9.4.7
+          [[ "$(/usr/bin/guile --version)" == *3.0.9* ]]
+      - name: Compare admitted source subsets with reference runtimes
+        run: |
+          node tools/build-native.mjs
+          MOSAIC_GHC=/usr/bin/ghc node tests/haskell_native_frontend.mjs
+          MOSAIC_GUILE=/usr/bin/guile node tests/scheme_guile_reference.mjs
+
+  windows-no-gcc:
+    name: Windows (GCC-free full qualification)
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line ends as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: GCC-free qualification
+        run: |
+          # Windows process creation can bypass an extensionless shell stub and find gcc.exe.
+          IFS=: read -ra entries <<< "$PATH"
+          clean_path=''
+          for entry in "${entries[@]}"; do
+            if [ -e "$entry/gcc.exe" ] || [ -e "$entry/gcc" ]; then continue; fi
+            clean_path="${clean_path:+$clean_path:}$entry"
+          done
+          export PATH="$clean_path"
+          if command -v gcc >/dev/null 2>&1; then echo 'gcc is still on PATH'; exit 1; fi
+          export MOSAIC_OBJDUMP='missing-objdump-on-purpose'
+          python -B qualify.py --no-gcc
+          node tests/resource_envelope.mjs build/mosaic-compiler.exe
+          node tests/stack_budget.mjs build/mosaic-compiler.exe > qualification/stack-win64.json
+          node tools/bench.mjs --iterations 5 --native-compiler build/mosaic-compiler.exe > qualification/benchmark-win64.json
+      - name: Check Tessera body validator on Windows PE bodies
+        run: |
+          python -B tests/tessera_body_validator_pe.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe
+          python -B tests/tessera_body_validator_pe.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe --raw-pe --wasm
+          python -B tests/windows_native_tessera.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_exec_win64_system.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_exec_generic_proto.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_exec_stream_proto.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_body_runner.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_body_runner_stream.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_body_runner_corpus.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_sequence_runner.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          python -B tests/native_sequence_runner_corpus.py build/mosaic-compiler.exe build/native-no-gcc/body-validator.exe build/native-no-gcc/body-projector.exe
+          node tests/native_exec_wasm.mjs build/mosaic-compiler.exe
+      - name: Check compiler-built window input and drawing
+        run: |
+          node tests/window_contract.mjs build/mosaic-compiler.exe
+      - name: Upload GCC-free result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-windows-no-gcc
+          path: |
+            qualification/results-no-gcc.json
+            qualification/benchmark-win64.json
+            qualification/stack-win64.json
+          if-no-files-found: warn
+
+  linux-no-gcc:
+    name: Linux (GCC-free kit and host path)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build, check, and run the console program without GCC
+        run: |
+          trap 'printf "::error::Linux GCC-free step failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND"' ERR
+          mkdir -p build/no-gcc-guard
+          printf '#!/bin/sh\ntouch build/no-gcc-guard/invoked\nexit 97\n' > build/no-gcc-guard/gcc
+          chmod +x build/no-gcc-guard/gcc
+          export PATH="$(pwd)/build/no-gcc-guard:$PATH"
+          node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit-no-gcc"
+          MOSAIC_NO_GCC=1 bash tools/linux-check.sh "$RUNNER_TEMP/linux-kit-no-gcc" "$RUNNER_TEMP/linux-work-no-gcc" | tee "$RUNNER_TEMP/linux-no-gcc.txt"
+          [ "$(tail -1 "$RUNNER_TEMP/linux-no-gcc.txt")" = 'PASS (step 5, the host path, was not run: no gcc)' ]
+          node tests/r011_system.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r012_system_clock.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r012_reaction_timer.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r013_system_file.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r014_system_args.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r015_system_save.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          node tests/r016_system_sparse.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          python -B tests/build_body_validator.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux"
+          python -B tests/build_body_projector.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/linux_native_no_gcc.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/linux_no_gcc_refusals.py "$RUNNER_TEMP/linux-kit-no-gcc"
+          python -B tests/tessera_body_validator.py "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/linux-kit-no-gcc"
+          python -B tests/tessera_body_validator.py "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/linux-kit-no-gcc" --raw-elf
+          python -B tests/tessera_body_validator_wasm.py "$RUNNER_TEMP/linux-kit-no-gcc"
+          python -B tests/tessera_body_validator_wasm.py "$RUNNER_TEMP/linux-kit-no-gcc" --raw-elf
+          python -B tests/tessera_body_projector.py "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux" --elf "$RUNNER_TEMP/linux-kit-no-gcc" --wasm
+          python -B tests/linux_large_projection.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_exec_linux_proto.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_exec_generic_proto.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_exec_stream_proto.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B source/embed_linux_native_exec.py build/native-exec-linux-proto/native-exec-linux.bin --check
+          python -B tests/native_exec_linux_system.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_body_runner.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_body_runner_stream.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_sequence_runner.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_sequence_runner_corpus.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_sequence_full.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          python -B tests/native_sequence_typed.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          node tests/resource_envelope.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          python -B tests/native_body_runner_corpus.py "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux" "$RUNNER_TEMP/body-validator-linux" "$RUNNER_TEMP/body-projector-linux"
+          node tests/native_exec_wasm.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          command -v Xvfb
+          as --64 source/linux_x11_window.S -o "$RUNNER_TEMP/linux_x11_window.o"
+          readelf -r "$RUNNER_TEMP/linux_x11_window.o" | grep -q 'There are no relocations'
+          objcopy -O binary -j .text "$RUNNER_TEMP/linux_x11_window.o" "$RUNNER_TEMP/linux_x11_window.bin"
+          python -B source/embed_linux_x11.py "$RUNNER_TEMP/linux_x11_window.bin" --check
+          python -B tests/linux_x11_protocol.py
+          node tests/window_contract.mjs "$RUNNER_TEMP/linux-kit-no-gcc/mosaic-compiler-linux"
+          test ! -e build/no-gcc-guard/invoked
+
+  native-calima-windows:
+    name: Native Calima pipeline (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line ends as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build compiler from source and exercise the Node-free frontend lane
+        run: |
+          node tools/bootstrap.mjs . build/mosaic-compiler.exe
+          node tests/native_calima_pipeline.mjs
+
+  stack-hosts:
+    name: Fixed stack budget (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep Windows line ends as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build this host's compiler from source
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            node tools/bootstrap.mjs . build/mosaic-compiler.exe
+          else
+            node tools/make-linux.mjs . build/stack-kit
+          fi
+      - name: Run the fixed 2 MiB stack cases
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            node tests/stack_budget.mjs build/mosaic-compiler.exe > "$RUNNER_TEMP/stack-budget.json"
+          else
+            node tests/stack_budget.mjs build/stack-kit/mosaic-compiler-linux > "$RUNNER_TEMP/stack-budget.json"
+          fi
+          cat "$RUNNER_TEMP/stack-budget.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stack-budget-${{ matrix.os }}
+          path: ${{ runner.temp }}/stack-budget.json
+
+  same-compiler:
+    name: The same Windows compiler from both systems
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualification-windows
+          path: windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualification-linux
+          path: linux
+      - name: Compare
+        run: |
+          w=$(cut -d' ' -f1 windows/qualification/compiler.sha256)
+          l=$(cut -d' ' -f1 linux/build/ci-linux/compiler.sha256)
+          echo "Windows: $w"
+          echo "Linux:   $l"
+          echo "build/mosaic-compiler.exe sha256: Windows $w, Linux $l" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$w" ] && [ "$w" = "$l" ]
+      - name: Compare native bootstrap records
+        run: |
+          mkdir -p qualification
+          node tools/compare-bootstrap-evidence.mjs windows/build/native-bootstrap-win32.json linux/build/native-bootstrap-linux.json windows/qualification/compiler.sha256 > qualification/native-bootstraps.json
+          cat qualification/native-bootstraps.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-bootstrap-pair
+          path: qualification/native-bootstraps.json

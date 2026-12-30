@@ -1,0 +1,4 @@
+# Halt 6: average(total, 0).
+function average(total: i64, count: i64) -> i64:
+    effects none
+    return quotient(total, count)

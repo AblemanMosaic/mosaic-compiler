@@ -1,0 +1,9 @@
+(module data_halt_index (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 8)
+ ; reading past a data arena's length halts 4, although the memory behind it is the module's
+ (data dx_five (bytes "12345"))
+ (arena dx_after 4 (record (v u64)))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (put output byte (u64 0) (get dx_five byte (u64 4)))
+   (put output byte (u64 1) (get dx_five byte (len dx_five)))
+   (return (u64 2)))))

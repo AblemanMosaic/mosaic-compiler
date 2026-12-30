@@ -1,0 +1,7 @@
+# 1 for a leap year of the Gregorian calendar, else 0.
+function leap_year(year: i32) -> i32:
+    require year > 0
+    effects none
+    if remainder(year, 4) == 0 and (remainder(year, 100) != 0 or remainder(year, 400) == 0):
+        return 1
+    return 0

@@ -1,0 +1,321 @@
+; Standalone execution stage for an already validated, Tessera-projected body.
+; Arguments: INPUT_FILE DESCRIPTOR_FILE PROJECTED_IMAGE_FILE.
+; A one-binding body may take a fourth argument, CALLBACK_FILE. An 8-byte file
+; holds one fixed u64 response. A tape file holds the u64 call count followed by
+; that many u64 responses, at most 64. Its first two u64 arguments are reported.
+; With multiple bindings, each tape entry is (expected binding index, u64
+; response). A one-binding writable-region tape starts with mode 4, call count,
+; byte offset and capacity, then 80-byte records: response, fill length and
+; 64 payload bytes. The runner checks call count, region location and extent.
+; A multi-binding mode-5 file starts with mode 5, call count and 93-word
+; records for scalar/f64 arguments, responses and bounded read/write regions.
+; A mode-6 file starts with mode 6, call count and payload length, then 64-word
+; records and a packed payload. It supports 1024 calls and four regions each way.
+; These are partial callback forms. Validation and projection are separate
+; Tessera programs; the caller must not forge either input.
+; Its 88-byte reply holds success, result length, fuel left, halt, the first
+; 32 output bytes, callback count and the first two recorded arguments or
+; binding indices. For modes 4, 5 and 6, the first extra word is the problem count.
+; It accepts at most 4096 input bytes and
+; 8192 body cells.
+(module native_body_runner (profile sh2) (entry main) (fuel 100000000)
+ (effects system) (input 1) (output 1)
+ (arena incoming 1 (bytes))
+ (arena filepath 512 (bytes))
+ (arena image 1572864 (bytes))
+ (arena outgoing 88 (bytes))
+ (arena state 200000 (record (word u64)))
+ (bind console_read (class source) (params) (returns u64) (writes incoming))
+ (bind console_write (class source) (params) (returns u64) (reads outgoing))
+ (bind arg_read (class source) (params (index u64)) (returns u64) (writes filepath))
+ (bind file_read (class source) (params) (returns u64) (reads filepath) (writes image))
+ (bind native_exec (class source) (params) (returns u64) (reads image) (writes state))
+ (fn load_generic (params (size u64) (total u64) (bindcount u64) (hostcell u64))
+  (locals (tape_n u64) (i u64) (j u64) (region_at u64)) (returns u64)
+  (block
+   (assign tape_n (getword image byte (u64 8)))
+   (require (and (lt (u64 0) tape_n)
+                 (not (lt (u64 64) tape_n))) 22)
+   (require (eq size (add (u64 16) (mul tape_n (u64 744)))) 22)
+   (put state word (add total (u64 6)) (u64 5))
+   (put state word (add total (u64 7)) hostcell)
+   (put state word (add total (u64 8)) tape_n)
+   (assign i (u64 0))
+   (while 64 (lt i tape_n) (block
+    (assign region_at (add (u64 16) (mul i (u64 744))))
+    (assign j (u64 0))
+    (while 93 (lt j (u64 93)) (block
+     (put state word
+      (add (add (add total (u64 352)) (mul i (u64 93))) j)
+      (getword image byte (add region_at (mul j (u64 8)))))
+     (assign j (add j (u64 1)))))
+    (assign region_at (add (add total (u64 352)) (mul i (u64 93))))
+    (require (lt (get state word region_at) bindcount) 22)
+    (require (and (not (lt (u64 12)
+                           (get state word (add region_at (u64 3)))))
+                  (not (lt (u64 15)
+                           (get state word (add region_at (u64 4)))))) 22)
+    (require (not (lt (u64 1)
+                       (get state word (add region_at (u64 2))))) 22)
+    (require (and
+     (or (eq (get state word (add region_at (u64 5))) (u64 16))
+          (not (lt (u64 14) (get state word (add region_at (u64 5))))))
+     (or (eq (get state word (add region_at (u64 8))) (u64 16))
+          (not (lt (u64 14) (get state word (add region_at (u64 8))))))) 22)
+    (require (and
+     (and (not (lt (u64 256) (get state word (add region_at (u64 7)))))
+          (not (lt (u64 256) (get state word (add region_at (u64 10))))))
+     (and (not (lt (get state word (add region_at (u64 10)))
+                   (get state word (add region_at (u64 11)))))
+          (not (lt (u64 1) (get state word (add region_at (u64 12))))))) 22)
+    (assign i (add i (u64 1)))))
+   (return tape_n)))
+ (fn load_stream (params (size u64) (total u64) (bindcount u64) (hostcell u64))
+  (locals (tape_n u64) (payload_n u64) (padded u64) (i u64)
+          (record_at u64) (payload_at u64)) (returns u64)
+  (block
+   (assign tape_n (getword image byte (u64 8)))
+   (assign payload_n (getword image byte (u64 16)))
+   (require (not (lt (u64 1024) tape_n)) 22)
+   (require (not (lt (u64 1000000) payload_n)) 22)
+   (assign padded (mul (udiv (add payload_n (u64 7)) (u64 8)) (u64 8)))
+   (require (eq size (add (add (u64 24) (mul tape_n (u64 512))) padded)) 22)
+   (assign record_at (add total (u64 367)))
+   (assign payload_at (add record_at (mul tape_n (u64 64))))
+   (require (not (lt (u64 200000)
+                     (add payload_at (udiv padded (u64 8))))) 22)
+   (put state word (add total (u64 6)) (u64 6))
+   (put state word (add total (u64 7)) hostcell)
+   (put state word (add total (u64 8)) tape_n)
+   (put state word (add total (u64 365)) payload_n)
+   (assign i (u64 0))
+   (while 65536 (lt i (mul tape_n (u64 64))) (block
+    (put state word (add record_at i)
+     (getword image byte (add (u64 24) (mul i (u64 8)))))
+    (assign i (add i (u64 1)))))
+   (assign i (u64 0))
+   (while 125000 (lt i (udiv padded (u64 8))) (block
+    (put state word (add payload_at i)
+     (getword image byte
+      (add (add (u64 24) (mul tape_n (u64 512))) (mul i (u64 8)))))
+    (assign i (add i (u64 1)))))
+   (assign i (u64 0))
+   (while 1024 (lt i tape_n) (block
+    (assign record_at (add (add total (u64 367)) (mul i (u64 64))))
+    (require (lt (get state word record_at) bindcount) 22)
+    (require (and
+     (and (not (lt (u64 256) (get state word (add record_at (u64 3)))))
+          (not (lt (u64 15) (band (get state word (add record_at (u64 4)))
+                                    (u64 9223372036854775807)))))
+     (and (not (lt (u64 4) (get state word (add record_at (u64 5)))))
+          (not (lt (u64 4) (get state word (add record_at (u64 6))))))) 22)
+    (require (not (lt (u64 1) (get state word (add record_at (u64 2))))) 22)
+    (assign i (add i (u64 1)))))
+   (return tape_n)))
+ (fn main (params)
+  (locals (n u64) (given u64) (total u64) (fuel_v u64) (inputcap u64)
+          (outputcap u64) (bindcount u64) (hostcell u64) (ok u64)
+          (tape_n u64) (mode u64) (i u64) (j u64)
+          (region_at u64) (region_cap u64)) (returns u64)
+  (block
+   (assign n (host arg_read (u64 0)))
+   (require (lt (u64 0) n) 21)
+   (assign given (host file_read))
+   (require (not (lt (u64 4096) given)) 22)
+   (assign i (u64 0))
+   (while 4096 (lt i given) (block
+    (put state word (add (u64 4) i) (cast u64 (get image byte i)))
+    (assign i (add i (u64 1)))))
+   (assign n (host arg_read (u64 1)))
+   (require (lt (u64 0) n) 21)
+   (assign n (host file_read))
+   (require (eq n (u64 120)) 22)
+   (require (and (eq (get image byte (u64 0)) (u8 1))
+                 (eq (get image byte (u64 1)) (u8 0))) 22)
+   (assign total (getword image byte (u64 88)))
+   (assign fuel_v (getword image byte (u64 96)))
+   (assign inputcap (getword image byte (u64 104)))
+   (assign outputcap (getword image byte (u64 112)))
+   (assign bindcount (getword image byte (u64 72)))
+   (assign hostcell (getword image byte (u64 64)))
+   (require (and (not (lt (u64 8192) total))
+                 (not (lt inputcap given))) 22)
+   (require (not (lt (u64 320) bindcount)) 22)
+   (if (lt (u64 0) bindcount) (block
+    (require (lt hostcell total) 22)
+    (assign n (host arg_read (u64 3)))
+    (require (lt (u64 0) n) 21)
+    (assign n (host file_read))
+    (if (and (not (lt n (u64 24)))
+             (eq (getword image byte (u64 0)) (u64 6))) (block
+     (assign mode (u64 6))
+     (assign tape_n (call load_stream n total bindcount hostcell))) (block))) (block))
+   (if (and (eq bindcount (u64 1)) (not (eq mode (u64 6)))) (block
+    (require (lt hostcell total) 22)
+    (assign n (host arg_read (u64 3)))
+    (require (lt (u64 0) n) 21)
+    (assign n (host file_read))
+    (if (and (not (lt n (u64 760)))
+             (eq (getword image byte (u64 0)) (u64 5))) (block
+     (assign mode (u64 5))
+     (assign tape_n (call load_generic n total bindcount hostcell))) (block
+    (if (eq n (u64 8)) (block
+     (assign mode (u64 1))
+     (put state word (add total (u64 8)) (getword image byte (u64 0)))) (block
+     (require (not (lt n (u64 16))) 22)
+     (if (and (not (lt n (u64 112)))
+              (eq (getword image byte (u64 0)) (u64 4))) (block
+      (assign mode (u64 4))
+      (assign tape_n (getword image byte (u64 8)))
+      (assign region_at (getword image byte (u64 16)))
+      (assign region_cap (getword image byte (u64 24)))
+      (require (and (lt (u64 0) tape_n)
+                    (not (lt (u64 64) tape_n))) 22)
+      (require (eq n (add (u64 32) (mul tape_n (u64 80)))) 22)
+      (require (and (not (lt (u64 64) region_cap))
+                    (not (lt (mul total (u64 8)) region_at))) 22)
+      (require (not (lt (sub (mul total (u64 8)) region_at)
+                        region_cap)) 22)
+      (put state word (add total (u64 8)) tape_n)
+      (put state word (add total (u64 11)) region_at)
+      (put state word (add total (u64 12)) region_cap)
+      (assign i (u64 0))
+      (while 64 (lt i tape_n) (block
+       (assign j (add (u64 32) (mul i (u64 80))))
+       (put state word (add (add total (u64 14)) (mul i (u64 10)))
+        (getword image byte j))
+       (require (not (lt region_cap
+                         (getword image byte (add j (u64 8))))) 22)
+       (put state word (add (add total (u64 15)) (mul i (u64 10)))
+        (getword image byte (add j (u64 8))))
+       (assign j (u64 0))
+       (while 8 (lt j (u64 8)) (block
+        (put state word
+         (add (add (add total (u64 16)) (mul i (u64 10))) j)
+         (getword image byte
+          (add (add (u64 48) (mul i (u64 80))) (mul j (u64 8)))))
+        (assign j (add j (u64 1)))))
+       (assign i (add i (u64 1)))))) (block
+     (assign tape_n (getword image byte (u64 0)))
+     (require (and (lt (u64 0) tape_n) (not (lt (u64 64) tape_n))) 22)
+     (require (eq n (add (u64 8) (mul tape_n (u64 8)))) 22)
+     (assign mode (u64 2))
+     (put state word (add total (u64 8)) tape_n)
+     (assign i (u64 0))
+     (while 64 (lt i tape_n) (block
+      (put state word (add (add total (u64 11)) i)
+       (getword image byte (add (u64 8) (mul i (u64 8)))))
+      (assign i (add i (u64 1)))))))))))
+    (put state word (add total (u64 6)) mode)
+    (put state word (add total (u64 7)) hostcell)) (block))
+   (if (and (lt (u64 1) bindcount) (not (eq mode (u64 6)))) (block
+    (require (lt hostcell total) 22)
+    (assign n (host arg_read (u64 3)))
+    (require (lt (u64 0) n) 21)
+    (assign n (host file_read))
+    (if (and (not (lt n (u64 760)))
+             (eq (getword image byte (u64 0)) (u64 5))) (block
+     (assign mode (u64 5))
+     (assign tape_n (call load_generic n total bindcount hostcell))) (block
+    (require (not (lt n (u64 24))) 22)
+    (assign tape_n (getword image byte (u64 0)))
+    (require (and (lt (u64 0) tape_n) (not (lt (u64 64) tape_n))) 22)
+    (require (eq n (add (u64 8) (mul tape_n (u64 16)))) 22)
+    (assign mode (u64 3))
+    (put state word (add total (u64 6)) mode)
+    (put state word (add total (u64 7)) hostcell)
+    (put state word (add total (u64 8)) tape_n)
+    (assign i (u64 0))
+    (while 64 (lt i tape_n) (block
+     (assign n (getword image byte (add (u64 8) (mul i (u64 16)))))
+     (require (lt n bindcount) 22)
+     (put state word (add (add (add total (u64 330))
+                      (mul tape_n (u64 2))) i) n)
+     (put state word (add (add total (u64 330)) i)
+      (getword image byte (add (u64 16) (mul i (u64 16)))))
+     (assign i (add i (u64 1)))))))) (block))
+   (assign n (host arg_read (u64 2)))
+   (require (lt (u64 0) n) 21)
+   (assign n (host file_read))
+   (require (not (lt n (u64 32))) 22)
+   (if (eq mode (u64 5)) (block
+    (assign i (u64 0))
+    (while 64 (lt i tape_n) (block
+     (assign region_at (add (add total (u64 352)) (mul i (u64 93))))
+     (if (not (eq (get state word (add region_at (u64 5))) (u64 16))) (block
+      (assign region_cap (mul total (u64 8)))
+      (if (eq (get state word (add region_at (u64 12))) (u64 1))
+       (block (assign region_cap n)) (block))
+      (require (not (lt region_cap
+                        (get state word (add region_at (u64 6))))) 22)
+      (require (not (lt (sub region_cap
+                            (get state word (add region_at (u64 6))))
+                        (get state word (add region_at (u64 7))))) 22)) (block))
+     (if (not (eq (get state word (add region_at (u64 8))) (u64 16))) (block
+      (assign region_cap (mul total (u64 8)))
+      (require (not (lt region_cap
+                        (get state word (add region_at (u64 9))))) 22)
+      (require (not (lt (sub region_cap
+                            (get state word (add region_at (u64 9))))
+                        (get state word (add region_at (u64 10))))) 22)) (block))
+     (assign i (add i (u64 1)))))) (block))
+   (put state word (u64 0) (sub n (u64 32)))
+   (put state word (u64 1) fuel_v)
+   (put state word (u64 2) given)
+   (put state word (u64 3) total)
+   (assign ok (host native_exec))
+   (if (and (or (or (or (or (eq mode (u64 2)) (eq mode (u64 3)))
+                        (eq mode (u64 4))) (eq mode (u64 5))) (eq mode (u64 6)))
+            (not (eq (get state word (add total (u64 9))) tape_n)))
+    (block (assign ok (u64 0))) (block))
+   (if (and (eq mode (u64 4))
+            (not (eq (get state word (add total (u64 13))) (u64 0))))
+    (block (assign ok (u64 0))) (block))
+   (if (and (eq mode (u64 5))
+            (not (eq (get state word (add total (u64 330))) (u64 0))))
+    (block (assign ok (u64 0))) (block))
+   (if (and (eq mode (u64 6))
+            (not (eq (get state word (add total (u64 330))) (u64 0))))
+    (block (assign ok (u64 0))) (block))
+   (if (eq mode (u64 3)) (block
+    (assign i (u64 0))
+    (while 64 (lt i tape_n) (block
+     (if (not (eq (get state word (add (add (add total (u64 330)) tape_n) i))
+                  (get state word (add (add (add total (u64 330))
+                                           (mul tape_n (u64 2))) i))))
+      (block (assign ok (u64 0))) (block))
+     (assign i (add i (u64 1)))))) (block))
+   (putword outgoing byte (u64 0) ok)
+   (putword outgoing byte (u64 8) (get state word (u64 0)))
+   (putword outgoing byte (u64 16) (get state word (u64 1)))
+   (putword outgoing byte (u64 24) (get state word (u64 2)))
+   (assign i (u64 0))
+   (while 32 (and (lt i (u64 32)) (lt i outputcap)) (block
+    (put outgoing byte (add (u64 32) i)
+     (cast u8 (get state word (add (add (u64 4) inputcap) i))))
+    (assign i (add i (u64 1)))))
+   (putword outgoing byte (u64 64) (get state word (add total (u64 9))))
+   (if (eq mode (u64 2)) (block
+    (putword outgoing byte (u64 72)
+     (get state word (add (add total (u64 11)) tape_n)))
+    (if (lt (u64 1) tape_n) (block
+     (putword outgoing byte (u64 80)
+      (get state word (add (add total (u64 12)) tape_n)))) (block))) (block))
+   (if (eq mode (u64 3)) (block
+    (putword outgoing byte (u64 72)
+     (get state word (add (add total (u64 330)) tape_n)))
+    (if (lt (u64 1) tape_n) (block
+     (putword outgoing byte (u64 80)
+      (get state word (add (add (add total (u64 330)) tape_n) (u64 1))))) (block))) (block))
+   (if (eq mode (u64 4)) (block
+    (putword outgoing byte (u64 72)
+     (get state word (add total (u64 13))))) (block))
+   (if (eq mode (u64 5)) (block
+    (putword outgoing byte (u64 72)
+     (get state word (add total (u64 330))))) (block))
+   (if (eq mode (u64 6)) (block
+    (putword outgoing byte (u64 72)
+     (get state word (add total (u64 330))))) (block))
+   (assign n (host console_write))
+   (require (eq n (u64 88)) 23)
+   (return (u64 0)))))

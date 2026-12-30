@@ -1,0 +1,16 @@
+(module names_not_reserved (profile sh2) (entry main) (fuel 10000) (effects bounded_stream) (input 8) (output 8)
+ ; The JS target reserves no word (as r003): the new words are still usable as names here, and
+ ; this source gives the bytes the r003 target gives.  The self-hosted compiler (stage S3) is
+ ; expected to reserve data, bind and host; see DESIGN-NOTES.md.
+ (arena platform 2 (record (sink u64) (source u64)))
+ (define bytes (u64 3))
+ (fn hex (params (data u64) (bind u64)) (locals (host u64)) (returns u64)
+  (block (assign host (add data bind)) (return host)))
+ (fn main (params) (locals (class u64) (reads u64) (writes u64)) (returns u64)
+  (block
+   (assign class (call hex bytes (u64 4)))
+   (put platform sink (u64 1) class)
+   (assign reads (get platform sink (u64 1)))
+   (assign writes (get platform source (u64 1)))
+   (put output byte (u64 0) (cast u8 (add reads writes)))
+   (return (u64 1)))))

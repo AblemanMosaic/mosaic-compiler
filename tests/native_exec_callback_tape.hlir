@@ -1,0 +1,9 @@
+; Two calls through one native host binding with a scalar argument.
+(module native_exec_callback_tape (profile sh2) (entry main) (fuel 1000)
+ (effects platform) (input 1) (output 16)
+ (bind answer (class source) (params (number u64)) (returns u64))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (putword output byte (u64 0) (host answer (u64 7)))
+   (putword output byte (u64 8) (host answer (u64 9)))
+   (return (u64 16)))))

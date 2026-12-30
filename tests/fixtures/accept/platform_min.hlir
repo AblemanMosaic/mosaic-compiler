@@ -1,0 +1,7 @@
+(module platform_min (profile sh2) (entry main) (fuel 100) (effects platform) (input 8) (output 8)
+ ; the least platform module: one sink without parameters
+ (bind pm_ping (class sink) (params))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (host pm_ping)
+   (return (u64 0)))))

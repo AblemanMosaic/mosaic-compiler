@@ -1,0 +1,9 @@
+# n! with checked arithmetic: 21! does not fit u64, so factorial(21) halts with code 5.
+function factorial(n: u64) -> u64:
+    effects none
+    var result: u64 = 1
+    var i: u64 = 2
+    while i <= n limit 100:
+        result = result * i
+        i = i + 1
+    return result
