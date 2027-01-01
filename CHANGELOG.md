@@ -1,5 +1,12 @@
 # Mosaic Compiler changelog
 
+## r035
+
+- New target `arm64-macos`: Mach-O programs for Apple silicon, system programs included. The compiler
+  writes the whole file, its ad-hoc signature too, so the same source gives the same file on every
+  host. The compiler itself is such a program.
+- On a Mac with Apple silicon the command line builds for `arm64-macos` by default.
+
 ## r034
 
 - `f64` on `riscv32-linux`, `xtensa-linux` and `esp32`, with the bits of the other targets. The

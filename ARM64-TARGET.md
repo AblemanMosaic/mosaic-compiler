@@ -1,33 +1,37 @@
-# The ARM64 targets (`arm64-linux`, `arm64-android`)
+# The ARM64 targets (`arm64-linux`, `arm64-android`, `arm64-macos`)
 
 The Mosaic Compiler writes ARM64 (AArch64) machine code for the whole of Tessera, with no assembler,
-linker or C library: static programs for Linux (64-bit Raspberry Pi systems, servers) and shared
-libraries for Android. The compiler itself is such a program, so it also runs on ARM64.
+linker or C library: static programs for Linux (64-bit Raspberry Pi systems, servers), signed
+programs for macOS on Apple silicon, and shared libraries for Android. The compiler itself is such a
+program, so it also runs on ARM64.
 
 ```
 node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-linux -o float64
 node tools/mosaic.mjs run   examples/02_bytes.hlir --target arm64-linux --input FILE     (Linux, needs qemu-aarch64 on x64)
 node tools/mosaic.mjs build examples/02_bytes.hlir --target arm64-android -o libbytes.so
+node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-macos -o float64
 ```
 
-Both targets build on Windows and Linux x64 and on Linux ARM64, with the native compiler
+The targets build on Windows and Linux x64, on Linux ARM64 and on a Mac, with the native compiler
 (`--engine native`) or the hosted one (the default), and give the same bytes. `--refusal-exit N`
 works for `arm64-linux` as for `armv7-linux` ([ARMV7-TARGET.md](ARMV7-TARGET.md)).
 
 **What has been tested:** everything below, under `qemu-aarch64`; and on an ARM64 Linux computer, in CI
 (`tests/arm64/examples.mjs`): the compiler rebuilds itself, and the examples and the floating-point
-records give the recorded results. No Android system has loaded a library.
+records give the recorded results. No Android system has loaded a library. The macOS
+files are checked by their format and run as Linux programs with a stand-in for the system library; no Mac
+has run one yet.
 
 ## What is compiled
 
-| | `arm64-linux` | `arm64-android` |
+| | `arm64-linux`, `arm64-macos` | `arm64-android` |
 |---|---|---|
 | Accepted | every type and form of the language, `f64` included; `(effects bounded_stream)`; `(effects platform)` | the same |
 | `(effects system)` | `console_read`, `console_write`, `clock_ms`, `file_read`, `arg_read`, `file_write` | refused |
 | Refused, category 22 | `window_io`, `native_exec` | every system binding |
 | The same as the other targets | every other refusal, with the same category; the halts and their codes; fuel and loop limits | the same |
 
-## The compiler on ARM64 Linux
+## The compiler on ARM64 Linux and on a Mac
 
 ```
 node tools/mosaic.mjs build source/arm64-linux-growable-compiler-v1.hlir --target arm64-linux -o build/mosaic-compiler-linux
@@ -36,7 +40,8 @@ node tools/mosaic.mjs build source/arm64-linux-growable-compiler-v1.hlir --targe
 
 The program is the whole compiler: source on standard input, an ARM64 program on standard output, and
 refusals as the x64 Linux compiler gives them. It compiles its own source to the same bytes. On an
-ARM64 computer the command line uses it as the native compiler in `build/`.
+ARM64 computer the command line uses it as the native compiler in `build/`. On a Mac it is the same with
+`arm64-macos` in both places and the name `build/mosaic-compiler-macos`.
 
 ## The Linux program
 
@@ -47,6 +52,22 @@ ARM64 computer the command line uses it as the native compiler in `build/`.
 | Entry | `0x401000` (file offset 4096) |
 | System calls | `mmap` (222) once, `read` (63), `write` (64), `exit_group` (94); the system bindings also `openat`, `close` and `clock_gettime` |
 | Exit status | 0 with the output written; a halt code (4 to 32) with nothing written; 2 for more than `(input N)` bytes; 3 when a system call fails |
+
+## The macOS program
+
+| Item | Value |
+|---|---|
+| File | Mach-O, `arm64`, position-independent; `__TEXT` with the head, the code (from file offset 4096) and the constant bytes, `__DATA` with eight addresses, `__LINKEDIT`; pages of 16 KiB |
+| macOS | 11.0 or later, on Apple silicon |
+| System library | `/usr/lib/libSystem.B.dylib`, eight functions: `read`, `write`, `open`, `close`, `clock_gettime`, `_exit`, `mmap`, `munmap` |
+| Signature | ad hoc, in the file: a SHA-256 for every 4096 bytes. Apple silicon runs no program without one |
+| Exit status | as for Linux |
+
+macOS keeps its system-call numbers to itself, so the program calls the system library, whose addresses
+`dyld` writes into `__DATA` at the start. The compiler writes the signature too, so neither Xcode nor
+`codesign` is needed, and the same source gives the same file on every host. An ad-hoc signature names no
+one: a program that arrives through a browser is still quarantined by macOS. Changing a byte of the file
+makes the signature wrong; sign it again with `codesign -f -s - FILE`.
 
 ## The Android library
 
@@ -111,8 +132,8 @@ address for each `bind`; without a table, or with 0 in it, a host call halts wit
 
 `node tools/make-arm64.mjs` (`--check` compares) joins `source/growable-compiler-v1.hlir`, the x86-64
 compiler, with `source/arm64-linux-backend.hlir` into `source/arm64-linux-growable-compiler-v1.hlir`, and
-with the layer `source/arm64-android-backend.hlir` on top into the Android one. Both backends are
-Tessera; the reader, the type rules and the refusals are the x86-64 compiler's.
+with a layer on top, `source/arm64-android-backend.hlir` or `source/arm64-macos-backend.hlir`, into the
+other two. The backends are Tessera, the SHA-256 of the signature included; the reader, the type rules and the refusals are the x86-64 compiler's.
 
 ## Tests
 
@@ -127,6 +148,9 @@ For each target, compared with x86-64 on the same inputs:
 - the example programs, the cases of the other targets and `tests/arm64/make-cases.mjs`: output and exit
   code;
 - the 32,440 arithmetic records and the 260,000 floating-point records, bit for bit;
-- Linux: the system programs with their files and exit codes, and where the arguments of host calls are;
+- Linux and macOS: the system programs with their files and exit codes, and where the arguments of host calls are;
+- macOS: a check of the file (`tests/arm64/macho.mjs`: load commands, symbols, the hash of every page), and
+  the same runs as a Linux program with a stand-in for the system library; `tests/arm64/mac.mjs` repeats
+  them on a Mac;
 - Android: the JNI entry with two simulated direct buffers, buffers it must refuse, the registers a
   caller keeps, and a host table.

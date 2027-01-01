@@ -9,7 +9,8 @@
 #   riscv32: the same for the RISC-V Linux target under qemu-riscv32 (tests/riscv32);
 #   xtensa:  the same for the Xtensa LX6 Linux target under qemu-xtensa (tests/xtensa);
 #   esp32:   ESP32 firmware in a model of the chip written in Tessera (tests/esp32);
-#   arm64:   the same for the ARM64 Linux and Android targets under qemu-aarch64 (tests/arm64);
+#   arm64:   the same for the ARM64 Linux, Android and macOS targets under qemu-aarch64 (tests/arm64),
+#            then on an ARM64 Linux computer and on a Mac;
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
 # No secrets. Go, GHC and Guile are pinned for independent reference tests.
 name: CI
@@ -297,7 +298,7 @@ jobs:
         run: bash tests/riscv32/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
 
   arm64:
-    name: ARM64 Linux and Android targets (qemu-aarch64 against x86-64)
+    name: ARM64 Linux, Android and macOS targets (qemu-aarch64 against x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -321,7 +322,7 @@ jobs:
       - name: The command line, hosted and native compilers compared, writes the same files
         run: |
           cc="$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
-          for t in linux android; do
+          for t in linux android macos; do
             node tools/mosaic.mjs build source/arm64-$t-growable-compiler-v1.hlir --target arm64-$t --engine compare --compiler "$cc" -o "$RUNNER_TEMP/$t"
             cmp "$RUNNER_TEMP/$t" "$RUNNER_TEMP/cases/work-arm64-$t/native"
           done
@@ -330,6 +331,49 @@ jobs:
           name: arm64-float
           path: ${{ runner.temp }}/cases/work-arm64-linux/float
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-mac-cases
+          path: |
+            ${{ runner.temp }}/cases/results-macos
+            ${{ runner.temp }}/cases/system-macos
+            ${{ runner.temp }}/cases/cases
+            ${{ runner.temp }}/cases/arm64
+            ${{ runner.temp }}/cases/system
+            ${{ runner.temp }}/cases/work-arm64-macos/float
+          retention-days: 3
+
+  arm64-mac:
+    name: The compiler on a Mac with Apple silicon
+    needs: arm64
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the compiler here, hosted, and let it build itself
+        run: |
+          s=source/arm64-macos-growable-compiler-v1.hlir; mkdir -p build
+          node tools/mosaic.mjs build $s -o build/mosaic-compiler-macos
+          codesign --verify --strict --verbose=4 build/mosaic-compiler-macos
+          otool -L build/mosaic-compiler-macos
+          chmod +x build/mosaic-compiler-macos
+          build/mosaic-compiler-macos < $s | cmp - build/mosaic-compiler-macos
+      - name: The native compiler through the command line, for four targets
+        run: |
+          for t in arm64-macos arm64-linux linux win64; do
+            node tools/mosaic.mjs build examples/12_f64.hlir --target $t --engine compare -o "$RUNNER_TEMP/f64-$t"
+          done
+          printf abc > "$RUNNER_TEMP/abc"
+          node tools/mosaic.mjs run examples/02_bytes.hlir --input "$RUNNER_TEMP/abc" | od -An -tx1
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-mac-cases
+          path: ${{ runner.temp }}/mac
+      - name: Everything the x86-64 programs did, again on this computer
+        run: node tests/arm64/mac.mjs "$RUNNER_TEMP/mac"
 
   arm64-native:
     name: The compiler on an ARM64 Linux computer

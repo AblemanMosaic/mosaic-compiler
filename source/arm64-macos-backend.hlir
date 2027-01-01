@@ -1,0 +1,489 @@
+; The macOS program of the ARM64 code: a layer on source/arm64-linux-backend.hlir, which writes the
+; code of the program. tools/make-arm64.mjs joins both with source/growable-compiler-v1.hlir into
+; source/arm64-macos-growable-compiler-v1.hlir. Here are the calls of the system library, the
+; Mach-O file and its signature; see ARM64-TARGET.md.
+;
+; macOS promises no system-call numbers, so the program calls eight functions of libSystem. asvc
+; keeps its meaning (a Linux system call, every register but x0 and x8 kept) and calls a stub, which
+; saves the registers, puts the arguments as macOS wants them and calls the function.
+; The file: __TEXT (the head, and from 4096 the code and the constant bytes), __DATA (the addresses
+; of the functions, which dyld writes), __LINKEDIT (names, symbols, signature). Pages have 16 KiB.
+; The signature is ad hoc: the SHA-256 of every 4096 bytes before it, by no one in particular.
+
+;;; arena
+ ; 0 read 1 write 2 open 3 close 4 clock_gettime 5 _exit 6 mmap 7 munmap 8 mremap: the stubs; 9 the
+ ; place of the address of the table of functions
+ (arena mc 16 (record (at u64)))
+ (arena shk 64 (record (v u64)))
+ (arena shw 64 (record (v u64)))
+ (arena shh 8 (record (v u64)))
+
+;;; replace asvc
+ (fn asvc (params (n u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; a Linux system call by its number, through its stub; x30 is kept
+  (assign k #9)
+  (if (eq n #63) (block (assign k #0)) (block))
+  (if (eq n #64) (block (assign k #1)) (block))
+  (if (eq n #56) (block (assign k #2)) (block))
+  (if (eq n #57) (block (assign k #3)) (block))
+  (if (eq n #113) (block (assign k #4)) (block))
+  (if (eq n #94) (block (assign k #5)) (block))
+  (if (eq n #222) (block (assign k #6)) (block))
+  (if (eq n #215) (block (assign k #7)) (block))
+  (if (eq n #216) (block (assign k #8)) (block))
+  (require (lt k #9) 22)
+  [aw $A9BF7BFD]
+  [abl (get mc at k)]
+  (return (call aw $A8C17BFD))))
+
+;;; add
+ (fn mcall (params (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; a call of function k of libSystem
+  [ali #17 k]
+  (return (call abl (get mc at #9)))))
+ ; x1 to x7, x9 to x15, x29 and x30 on the stack (op stp, sp down) or from it
+ (fn msave (params (down bool)) (locals (i u64) (j u64) (a u64) (c u64) (discard u64)) (returns u64)
+  (block
+  (while 8 (lt i #8) (block
+   (assign j i)
+   (if (not down) (block (assign j (sub #7 i))) (block))
+   (assign a (add (mul j #2) #1))
+   (if (lt #3 j) (block (assign a (add a #1))) (block))
+   (assign c (add a #1))
+   (if (eq j #3) (block (assign c #9)) (block))
+   (if (eq j #7) (block
+    (assign a #29)
+    (assign c #30)) (block))
+   (if down (block [aw (bor $A9BF03E0 (bor (shl c #10) a))]) (block [aw (bor $A8C103E0 (bor (shl c #10) a))]))
+   (assign i (add i #1))))
+  (return #0)))
+ (fn mstubs (params ) (locals (k u64) (i u64) (j u64) (discard u64)) (returns u64)
+  (block
+  ; x17 the function: adrp x16, add x16 (written by elf_header); ldr x16, [x16, x17, lsl 3]; br x16
+  (put mc at #9 (get st pos #0))
+  [le #0 #8]
+  [aw $F8717A10]
+  [aw $D61F0200]
+  (while 9 (lt k #9) (block
+   (put mc at k (get st pos #0))
+   [msave true]
+   (if (eq k #2) (block
+    ; openat(at, path, flags, mode): open(path, flags, mode), the mode on the stack; the flags are
+    ; 0, or write only, create, truncate
+    [a3 $AA0003E0 #0 #0 #1]
+    [acmpi #2 #0]
+    [ali #1 #1537]
+    [aw $9A8103E1]
+    [aw $F81F0FE3]) (block))
+   ; CLOCK_MONOTONIC is 6; private and anonymous is 4098
+   (if (eq k #4) (block [ali #0 #6]) (block))
+   (if (eq k #6) (block [ali #3 #4098]) (block))
+   (if (eq k #8) (block
+    ; mremap(address, size, new size): a new mapping, the old bytes copied, the old one returned
+    [aw $A9BF53F3]
+    [aw $A9BF5BF5]
+    [a3 $AA0003E0 #19 #0 #0]
+    [a3 $AA0003E0 #20 #0 #1]
+    [a3 $AA0003E0 #1 #0 #2]
+    [ali #0 #0]
+    [ali #2 #3]
+    [ali #3 #4098]
+    [ali #4 #18446744073709551615]
+    [ali #5 #0]
+    [mcall #6]
+    [a3 $AA0003E0 #21 #0 #0]
+    [aw $B140041F]
+    (assign i (call ajc #8))
+    [ali #4 #0]
+    (assign j (get st pos #0))
+    [a3 $8B000000 #1 #19 #4]
+    [aw $A9400C22]
+    [a3 $8B000000 #1 #21 #4]
+    [aw $A9000C22]
+    [aim #0 #4 #4 #16]
+    [a3 $EB00001F #0 #4 #20]
+    [fix (call ajc #3) j]
+    [a3 $AA0003E0 #0 #0 #19]
+    [a3 $AA0003E0 #1 #0 #20]
+    [mcall #7]
+    [fix i (get st pos #0)]
+    [a3 $AA0003E0 #0 #0 #21]
+    [aw $A8C15BF5]
+    [aw $A8C153F3]) (block
+    [mcall k]))
+   (if (eq k #2) (block [aim #0 #31 #31 #16]) (block))
+   ; these return an int: sxtw x0, w0
+   (if (or (or (eq k #2) (eq k #3)) (or (eq k #4) (eq k #7))) (block [aw $93407C00]) (block))
+   [msave false]
+   [aw $D65F03C0]
+   (assign k (add k #1))))
+  (return #0)))
+ ; the bytes of v up to the first zero
+ (fn mtext (params (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  (while 8 (not (eq v #0)) (block
+   [b (band v #255)]
+   (assign v (lshr v #8))))
+  (return #0)))
+ (fn mname (params (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (eq k #0) (block [mtext $646165725F]) (block))
+  (if (eq k #1) (block [mtext $65746972775F]) (block))
+  (if (eq k #2) (block [mtext $6E65706F5F]) (block))
+  (if (eq k #3) (block [mtext $65736F6C635F]) (block))
+  (if (eq k #4) (block [mtext $675F6B636F6C635F] [mtext $656D69747465]) (block))
+  (if (eq k #5) (block [mtext $746978655F5F]) (block))
+  (if (eq k #6) (block [mtext $70616D6D5F]) (block))
+  (if (eq k #7) (block [mtext $70616D6E756D5F]) (block))
+  (return (call b #0))))
+ ; zeros up to a multiple of n
+ (fn mpad (params (n u64)) (locals (discard u64)) (returns u64)
+  (block
+  (while 16384 (not (eq (urem (get st pos #0) n) #0)) (block
+   [b #0]))
+  (return (get st pos #0))))
+ ; a 32-bit number, the high byte first
+ (fn mbe (params (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [b (band (lshr v #24) #255)]
+  [b (band (lshr v #16) #255)]
+  [b (band (lshr v #8) #255)]
+  (return (call b (band v #255)))))
+ (fn shc (params (i u64) (p u64) (q u64) (r u64) (s u64)) (locals ) (returns u64)
+  (block
+  (put shk v i (lshr p #32))
+  (put shk v (add i #1) (band p #4294967295))
+  (put shk v (add i #2) (lshr q #32))
+  (put shk v (add i #3) (band q #4294967295))
+  (put shk v (add i #4) (lshr r #32))
+  (put shk v (add i #5) (band r #4294967295))
+  (put shk v (add i #6) (lshr s #32))
+  (put shk v (add i #7) (band s #4294967295))
+  (return #0)))
+ (fn shinit (params ) (locals (discard u64)) (returns u64)
+  (block
+  [shc #0 $428A2F9871374491 $B5C0FBCFE9B5DBA5 $3956C25B59F111F1 $923F82A4AB1C5ED5]
+  [shc #8 $D807AA9812835B01 $243185BE550C7DC3 $72BE5D7480DEB1FE $9BDC06A7C19BF174]
+  [shc #16 $E49B69C1EFBE4786 $0FC19DC6240CA1CC $2DE92C6F4A7484AA $5CB0A9DC76F988DA]
+  [shc #24 $983E5152A831C66D $B00327C8BF597FC7 $C6E00BF3D5A79147 $06CA635114292967]
+  [shc #32 $27B70A852E1B2138 $4D2C6DFC53380D13 $650A7354766A0ABB $81C2C92E92722C85]
+  [shc #40 $A2BFE8A1A81A664B $C24B8B70C76C51A3 $D192E819D6990624 $F40E3585106AA070]
+  [shc #48 $19A4C1161E376C08 $2748774C34B0BCB5 $391C0CB34ED8AA4A $5B9CCA4F682E6FF3]
+  [shc #56 $748F82EE78A5636F $84C878148CC70208 $90BEFFFAA4506CEB $BEF9A3F7C67178F2]
+  (return #0)))
+ ; SHA-256 (FIPS 180-4) of n output bytes from offset from, written to offset to. A number x of 32
+ ; bits is doubled, x * (2^32 + 1), so that a rotation is a shift
+ (fn sha (params (from u64) (n u64) (to u64)) (locals (at u64) (i u64) (x u64) (y u64) (end u64) (j u64) (a u64) (c u64) (d u64) (e u64) (f u64) (g u64) (h u64) (p u64) (discard u64)) (returns u64)
+  (block
+  (put shh v #0 $6A09E667)
+  (put shh v #1 $BB67AE85)
+  (put shh v #2 $3C6EF372)
+  (put shh v #3 $A54FF53A)
+  (put shh v #4 $510E527F)
+  (put shh v #5 $9B05688C)
+  (put shh v #6 $1F83D9AB)
+  (put shh v #7 $5BE0CD19)
+  (assign end (mul (add (udiv (add n #8) #64) #1) #64))
+  (while 1000000 (lt at end) (block
+   (assign i #0)
+   (while 16 (lt i #16) (block
+    (assign x #0)
+    (assign j (add at (mul i #4)))
+    (if (not (lt n (add j #4))) (block
+     (assign y (add from j))
+     (assign x (bor (bor (shl (cast u64 (get output byte y)) #24) (shl (cast u64 (get output byte (add y #1))) #16)) (bor (shl (cast u64 (get output byte (add y #2))) #8) (cast u64 (get output byte (add y #3))))))) (block
+     ; the last bytes, then 128, zeros and the length in bits
+     (assign y #0)
+     (while 4 (lt y #4) (block
+      (assign x (shl x #8))
+      (if (lt (add j y) n) (block (assign x (bor x (cast u64 (get output byte (add from (add j y))))))) (block))
+      (if (eq (add j y) n) (block (assign x (bor x #128))) (block))
+      (assign y (add y #1))))
+     (if (eq (add j #4) end) (block (assign x (mul n #8))) (block))))
+    (put shw v i x)
+    (assign i (add i #1))))
+   (while 48 (lt i #64) (block
+    (assign x (mul (get shw v (sub i #15)) #4294967297))
+    (assign y (mul (get shw v (sub i #2)) #4294967297))
+    (assign x (bxor (bxor (lshr x #7) (lshr x #18)) (lshr (band x #4294967295) #3)))
+    (assign y (bxor (bxor (lshr y #17) (lshr y #19)) (lshr (band y #4294967295) #10)))
+    (put shw v i (band (add (add (band x #4294967295) (band y #4294967295)) (add (get shw v (sub i #16)) (get shw v (sub i #7)))) #4294967295))
+    (assign i (add i #1))))
+   (assign a (get shh v #0))
+   (assign c (get shh v #1))
+   (assign d (get shh v #2))
+   (assign p (get shh v #3))
+   (assign e (get shh v #4))
+   (assign f (get shh v #5))
+   (assign g (get shh v #6))
+   (assign h (get shh v #7))
+   (assign i #0)
+   (while 64 (lt i #64) (block
+    (assign y (mul e #4294967297))
+    (assign y (band (bxor (bxor (lshr y #6) (lshr y #11)) (lshr y #25)) #4294967295))
+    (assign x (add (add h y) (add (bxor g (band e (bxor f g))) (add (get shk v i) (get shw v i)))))
+    (assign y (mul a #4294967297))
+    (assign y (add (band (bxor (bxor (lshr y #2) (lshr y #13)) (lshr y #22)) #4294967295) (bor (band a c) (band d (bor a c)))))
+    (assign h g)
+    (assign g f)
+    (assign f e)
+    (assign e (band (add p x) #4294967295))
+    (assign p d)
+    (assign d c)
+    (assign c a)
+    (assign a (band (add x y) #4294967295))
+    (assign i (add i #1))))
+   [shadd #0 a]
+   [shadd #1 c]
+   [shadd #2 d]
+   [shadd #3 p]
+   [shadd #4 e]
+   [shadd #5 f]
+   [shadd #6 g]
+   [shadd #7 h]
+   (assign at (add at #64))))
+  (assign i #0)
+  (while 32 (lt i #32) (block
+   [patch (add to i) (band (lshr (get shh v (lshr i #2)) (sub #24 (mul (band i #3) #8))) #255) #1]
+   (assign i (add i #1))))
+  (return #0)))
+ (fn shadd (params (i u64) (x u64)) (locals ) (returns u64)
+  (block
+  (put shh v i (band (add (get shh v i) x) #4294967295))
+  (return #0)))
+ ; a segment: its name, memory, place and size in the file, protection and number of sections
+ (fn mseg (params (name u64) (rest u64) (addr u64) (size u64) (at u64) (fsize u64) (prot u64) (sects u64)) (locals (discard u64)) (returns u64)
+  (block
+  [le #25 #4]
+  [le (add #72 (mul sects #80)) #4]
+  [le name #8]
+  [le rest #8]
+  [le addr #8]
+  [le size #8]
+  [le at #8]
+  [le fsize #8]
+  [le prot #4]
+  [le prot #4]
+  [le sects #4]
+  (return (call le #0 #4))))
+
+;;; patch runtime_legacy
+;;; old
+  (assign initial (call branch (u64 233)))
+;;; new
+  (assign initial (call branch #233))
+  [mstubs]
+;;; end
+
+;;; patch runtime_legacy
+;;; old
+  (assign discard (call fix initial (get st pos (u64 0))))
+;;; new
+  [fix initial (get st pos #0)]
+  ; dyld calls with the number of arguments and their table; both at the first stack pointer
+  [aw $A9BF07E0]
+;;; end
+
+;;; patch runtime_dynamic
+;;; old
+  (assign initial (call branch (u64 233)))
+;;; new
+  (assign initial (call branch #233))
+  [mstubs]
+;;; end
+
+;;; patch sysfns
+;;; old
+   (assign discard (call aim (u64 0) (u64 4) (u64 4) (u64 8)))
+;;; new
+   ; the table itself is the second cell
+   [als #0 #3 #4 #4 #8]
+;;; end
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (code u64) (data u64) (names u64) (syms u64) (strs u64) (sig u64) (end u64) (n u64) (k u64) (head u64) (discard u64)) (returns u64)
+  (block
+  ; the rest of the last page of code, the page of the functions' addresses
+  (assign code (get st pos #0))
+  (assign data (call mpad #16384))
+  [b #0]
+  (assign names (call mpad #16384))
+  ; what dyld binds: library 1, pointers, from the start of segment 2; each name and its pointer
+  [le $725111 #3]
+  [b #0]
+  (while 8 (lt k #8) (block
+   [b #64]
+   [mname k]
+   [b #144]
+   (assign k (add k #1))))
+  [b #0]
+  (assign syms (call mpad #8))
+  ; the symbols: undefined, external, of library 1; then their numbers, for the section of addresses
+  (assign k #0)
+  (while 8 (lt k #8) (block
+   [le $0100000100000000 #8]
+   [le #0 #8]
+   (assign k (add k #1))))
+  (assign k #0)
+  (while 8 (lt k #8) (block
+   [le k #4]
+   (assign k (add k #1))))
+  (assign strs (get st pos #0))
+  [b #0]
+  (assign k #0)
+  (while 8 (lt k #8) (block
+   [patch (add syms (mul k #16)) (sub (get st pos #0) strs) #4]
+   [mname k]
+   (assign k (add k #1))))
+  (assign sig (call mpad #16))
+  ; the signature: one blob, the code directory, with a hash for each 4096 bytes before it
+  (assign n (udiv (add sig #4095) #4096))
+  [mbe $FADE0CC0]
+  [mbe (add #116 (mul n #32))]
+  [mbe #1]
+  [mbe #0]
+  [mbe #20]
+  [mbe $FADE0C02]
+  [mbe (add #96 (mul n #32))]
+  ; version 2.4; ad hoc, signed by a linker; the hashes at 96, the name at 88
+  [mbe $20400]
+  [mbe $20002]
+  [mbe #96]
+  [mbe #88]
+  [mbe #0]
+  [mbe n]
+  [mbe sig]
+  ; 32 bytes of SHA-256, pages of 2^12
+  [mbe $2002000C]
+  (assign k #0)
+  (while 8 (lt k #8) (block
+   [mbe #0]
+   (assign k (add k #1))))
+  ; the executable segment: from 0, its size, of a main program
+  [mbe #0]
+  [mbe data]
+  [mbe #0]
+  [mbe #1]
+  ; "mosaic"
+  [le $00636961736F6D #8]
+  (assign k #0)
+  (while 100000 (lt k n) (block
+   [le #0 #8]
+   [le #0 #8]
+   [le #0 #8]
+   [le #0 #8]
+   (assign k (add k #1))))
+  (assign end (call mpad #16))
+  ; the head, from the start of the file
+  (put st pos #0 #0)
+  [le $0100000CFEEDFACF #8]
+  [le $0000000200000000 #8]
+  [le #13 #4]
+  [le #776 #4]
+  [le $200085 #8]
+  ; no memory below 4 GiB; the code; the functions' addresses; the names
+  [mseg $455A454741505F5F $4F52 #0 $100000000 #0 #0 #0 #0]
+  [mseg $545845545F5F $0 $100000000 data #0 data #5 #1]
+  [le $747865745F5F #8]
+  [le #0 #8]
+  [le $545845545F5F #8]
+  [le #0 #8]
+  [le $100001000 #8]
+  [le (sub code #4096) #8]
+  [le #4096 #4]
+  [le #2 #4]
+  [le #0 #8]
+  [le $80000400 #8]
+  [le #0 #8]
+  [mseg $415441445F5F $0 (add $100000000 data) #16384 data #16384 #3 #1]
+  [le $746F675F5F #8]
+  [le #0 #8]
+  [le $415441445F5F #8]
+  [le #0 #8]
+  [le (add $100000000 data) #8]
+  [le #64 #8]
+  [le data #4]
+  [le #3 #4]
+  [le #0 #8]
+  [le #6 #8]
+  [le #0 #8]
+  [mseg $44454B4E494C5F5F $5449 (add $100000000 names) (mul (udiv (add (sub end names) #16383) #16384) #16384) names (sub end names) #1 #0]
+  ; LC_DYLD_INFO_ONLY
+  [le $80000022 #4]
+  [le #48 #4]
+  [le #0 #8]
+  [le names #4]
+  [le (sub syms names) #4]
+  [le #0 #8]
+  [le #0 #8]
+  [le #0 #8]
+  ; LC_SYMTAB, LC_DYSYMTAB
+  [le $1800000002 #8]
+  [le syms #4]
+  [le #8 #4]
+  [le strs #4]
+  [le (sub sig strs) #4]
+  [le $500000000B #8]
+  [le #0 #8]
+  [le #0 #8]
+  [le #0 #4]
+  [le #8 #4]
+  [le #0 #8]
+  [le #0 #8]
+  [le #0 #8]
+  [le (add syms #128) #4]
+  [le #8 #4]
+  [le #0 #8]
+  [le #0 #8]
+  ; LC_LOAD_DYLINKER "/usr/lib/dyld"
+  [le $200000000E #8]
+  [le #12 #4]
+  [le $7273752F #4]
+  [le $6C79642F62696C2F #8]
+  [le $64 #8]
+  ; LC_UUID, filled below; LC_BUILD_VERSION: macOS 11.0
+  [le $180000001B #8]
+  (assign head (get st pos #0))
+  [le #0 #8]
+  [le #0 #8]
+  [le $1800000032 #8]
+  [le $000B000000000001 #8]
+  [le $000B0000 #8]
+  ; LC_MAIN: the start of the code, the system's stack size
+  [le $1880000028 #8]
+  [le #4096 #8]
+  [le #0 #8]
+  ; LC_LOAD_DYLIB "/usr/lib/libSystem.B.dylib", any version
+  [le $380000000C #8]
+  [le $0000000200000018 #8]
+  [le $0001000000010000 #8]
+  [le $62696C2F7273752F #8] [le $7473795362696C2F #8] [le $6C79642E422E6D65 #8] [le $6269 #8]
+  ; LC_CODE_SIGNATURE
+  [le $100000001D #8]
+  [le sig #4]
+  [le (sub end sig) #4]
+  (require (eq (get st pos #0) #808))
+  (put st pos #0 end)
+  ; the address of the functions' addresses in the stubs
+  [aadr (get mc at #9) #16 data]
+  ; the identity of the file is the hash of the other pages' hashes; then the first page's hash
+  [shinit]
+  (assign sig (add sig #116))
+  (assign k #1)
+  (while 100000 (lt k n) (block
+   (assign code #4096)
+   (if (lt (sub (sub sig #116) (mul k #4096)) #4096) (block
+    (assign code (sub (sub sig #116) (mul k #4096)))) (block))
+   [sha (mul k #4096) code (add sig (mul k #32))]
+   (assign k (add k #1))))
+  [sha (add sig #32) (mul (sub n #1) #32) sig]
+  (assign k #0)
+  (while 16 (lt k #16) (block
+   [patch (add head k) (cast u64 (get output byte (add sig k))) #1]
+   (assign k (add k #1))))
+  [patch (add head #6) (bor (band (cast u64 (get output byte (add head #6))) #15) #48) #1]
+  [patch (add head #8) (bor (band (cast u64 (get output byte (add head #8))) #63) #128) #1]
+  [sha #0 #4096 sig]
+  (return end)))
