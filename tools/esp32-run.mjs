@@ -1,6 +1,7 @@
-// Give input to an esp32 program that runs on a connected board, and take its answer.
+// Give input to an esp32 or pico2 program that runs on a connected board, and take its answer.
 //   node tools/esp32-run.mjs --port COM5|/dev/ttyUSB0 [--input FILE] [--seconds N]
-// The program must be running on the board already (ESP32-TARGET.md says how to load it into RAM).
+// The program must be running on the board already (ESP32-TARGET.md and PICO2-TARGET.md say how to load
+// it into RAM).
 // This opens the port at 115200 baud without moving the lines that reset the board. The output bytes
 // go to standard output; the exit status is the halt code, or 2 when no answer comes.
 import fs from "node:fs";

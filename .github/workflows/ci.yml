@@ -9,6 +9,7 @@
 #   riscv32: the same for the RISC-V Linux target under qemu-riscv32 (tests/riscv32);
 #   xtensa:  the same for the Xtensa LX6 Linux target under qemu-xtensa (tests/xtensa);
 #   esp32:   ESP32 firmware in a model of the chip written in Tessera (tests/esp32);
+#   pico2:   Pico 2 firmware: a model of the chip, and its Thumb-2 code under qemu-arm (tests/pico2);
 #   arm64:   the same for the ARM64 Linux, Android and macOS targets under qemu-aarch64 (tests/arm64),
 #            then on an ARM64 Linux computer and on a Mac;
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
@@ -447,6 +448,32 @@ jobs:
         run: |
           for part in 0 1 2 3; do
             node tests/esp32/run.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases/cases" $part/4 & pids="$pids $!"
+          done
+          for pid in $pids; do wait "$pid"; done
+
+  pico2:
+    name: Pico 2 firmware (a model of the chip and qemu-arm against x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The Pico 2 compiler source is what its sources give
+        run: node tools/make-pico2.mjs --check
+      - name: Install qemu-user
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Build the x86-64 Linux compiler and prepare the cases
+        run: |
+          node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit"
+          node tests/armv7/prepare.mjs "$RUNNER_TEMP/cases"
+      - name: The Thumb-2 code in Linux programs, every case and record
+        run: bash tests/pico2/thumb.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
+      - name: Programs as serial sessions, the largest module, arithmetic records, wrong images
+        run: |
+          for part in 0 1 2 3; do
+            node tests/pico2/run.mjs "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases/cases" $part/4 & pids="$pids $!"
           done
           for pid in $pids; do wait "$pid"; done
 

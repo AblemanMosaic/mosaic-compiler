@@ -1,4 +1,4 @@
-// The serial protocol of an esp32 program (ESP32-TARGET.md), for a host: bytes only, no port.
+// The serial protocol of esp32 and pico2 programs (ESP32-TARGET.md), for a host: bytes only, no port.
 const sum = b => { let s = 1; for (const x of b) s = (Math.imul(s, 31) + x) >>> 0; return s; };
 const u32 = (...n) => { const b = Buffer.alloc(4 * n.length); n.forEach((v, i) => b.writeUInt32LE(v >>> 0, 4 * i)); return b; };
 

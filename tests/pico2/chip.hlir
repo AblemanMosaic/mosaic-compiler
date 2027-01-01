@@ -1,0 +1,541 @@
+; A model of the RP2350 (Raspberry Pi Pico 2) for the images of the pico2 target, in Tessera: the
+; Thumb-2 instructions the target writes, the RAM, and the registers its start uses.
+;
+; Input:   u64 the length of the image, u64 the length of the serial input, the image, the serial input
+; Output:  u64 the instructions run, then the bytes the program sent on the serial port
+; The UF2 image is checked and loaded as the boot ROM does it, into RAM that holds other bytes than
+; zero. The model ends when the program waits for a byte after the last one. It stops (halts) at
+;   12 an instruction outside the set, or one with the stack pointer, the program counter or flags
+;      where Arm calls the result unpredictable
+;   14 an address that is not RAM or a register named here; the program or its constants written;
+;      code run outside them; the stack pointer misaligned
+;   15 a register used in a way the chip would not take: a clock chosen before it is stable, a block
+;      used while it is in reset or before its clock runs, a wrong order or value in the start, the
+;      port used before the start is complete, read while it is empty or written while it is full
+;   17 an image the ROM would refuse
+; Every device that needs time is ready at the second look; the transmitter is full, and the receiver
+; empty, at every other look.
+(module chip (profile sh2) (entry main) (fuel 150000000) (effects bounded_stream) (input 2000000) (output 1000000)
+ (define illegal (u64 12))
+ (define outside (u64 14))
+ (define device (u64 15))
+ (define badimage (u64 17))
+ (define base (u64 536870912))
+ (define ramsize (u64 532480))
+ (define word (u64 4294967295))
+ (arena reg 16 (record (v u64)))
+ (arena st 1 (record (from u64) (rx u64) (at u64) (out u64) (done bool) (size u64) (n bool) (z bool) (c bool) (o bool) (cond u64) (masked bool) (limit bool) (vtor bool) (dog bool) (txlook u64) (rxlook u64) (txroom bool) (rxready bool)))
+ ; the devices: what the start has done so far
+ (arena dv 1 (record (delay bool) (xosc bool) (stable bool) (ref bool) (refready bool) (resus bool) (sys u64) (sysready bool) (peri u64) (reset u64) (held u64) (pll u64) (look u64) (pins u64) (uart u64)))
+ (arena ram 532480 (bytes))
+ (fn x (params (r u64)) (locals) (returns u64)
+  (block (return (get reg v r))))
+ ; a register that may not be the stack pointer or the program counter
+ (fn g (params (r u64)) (locals) (returns u64)
+  (block
+   (require (not (or (eq r (u64 13)) (eq r (u64 15)))) illegal)
+   (return (get reg v r))))
+ (fn setx (params (r u64) (n u64)) (locals) (returns u64)
+  (block
+   (require (not (or (eq r (u64 13)) (eq r (u64 15)))) illegal)
+   (put reg v r (band n word))
+   (return (u64 0))))
+ (fn setsp (params (n u64)) (locals) (returns u64)
+  (block
+   (require (eq (band n (u64 3)) (u64 0)) outside)
+   (put reg v (u64 13) (band n word))
+   (return (u64 0))))
+ (fn flag (params (b bool)) (locals) (returns u64)
+  (block (if b (block (return (u64 1))) (block)) (return (u64 0))))
+ (fn neg (params (v u64)) (locals) (returns bool)
+  (block (return (eq (band (lshr v (u64 31)) (u64 1)) (u64 1)))))
+ (fn ready (params) (locals) (returns bool)
+  (block
+   (return (and (and (and (get st masked (u64 0)) (get st limit (u64 0))) (and (get st vtor (u64 0)) (get st dog (u64 0))))
+                (and (and (eq (get dv pll (u64 0)) (u64 6)) (eq (get dv sys (u64 0)) (u64 3))) (and (eq (get dv pins (u64 0)) (u64 15)) (eq (get dv uart (u64 0)) (u64 4))))))))
+ (fn slow (params) (locals) (returns bool)
+  (block
+   ; a busy flag: set at every second look
+   (put dv look (u64 0) (add (get dv look (u64 0)) (u64 1)))
+   (return (eq (band (get dv look (u64 0)) (u64 1)) (u64 0)))))
+ (fn devget (params (a u64)) (locals (n u64)) (returns u64)
+  (block
+   (if (eq a (u64 1074200600)) (block
+    ; UARTFR: bit 5 the transmitter is full, bit 4 the receiver is empty
+    (require (call ready) device)
+    (put st txlook (u64 0) (add (get st txlook (u64 0)) (u64 1)))
+    (put st txroom (u64 0) (eq (band (get st txlook (u64 0)) (u64 1)) (u64 0)))
+    ; the program waits for a byte after the last one: it looked three times and sent nothing
+    (put st rxlook (u64 0) (add (get st rxlook (u64 0)) (u64 1)))
+    (if (and (eq (get st at (u64 0)) (get st rx (u64 0))) (lt (u64 2) (get st rxlook (u64 0)))) (block (put st done (u64 0) true)) (block))
+    (if (eq (get st at (u64 0)) (get st rx (u64 0))) (block (put st rxready (u64 0) false)) (block
+     (put st rxready (u64 0) (get st txroom (u64 0)))))
+    (if (not (get st txroom (u64 0))) (block (assign n (u64 32))) (block))
+    (if (not (get st rxready (u64 0))) (block (assign n (bor n (u64 16)))) (block))
+    (return n)) (block))
+   (if (eq a (u64 1074200576)) (block
+    (require (and (call ready) (get st rxready (u64 0))) device)
+    (put st rxready (u64 0) false)
+    (put st rxlook (u64 0) (u64 0))
+    (assign n (get st at (u64 0)))
+    (put st at (u64 0) (add n (u64 1)))
+    ; above the byte, the error bits are not zero on a real line
+    (return (bor (u64 256) (cast u64 (get input byte (add (get st from (u64 0)) n)))))) (block))
+   (if (eq a (u64 1074036740)) (block
+    (require (get dv xosc (u64 0)) device)
+    (if (call slow) (block (put dv stable (u64 0) true) (return (u64 2147487744))) (block))
+    (return (u64 4096))) (block))
+   (if (eq a (u64 1073807416)) (block
+    (if (not (get dv ref (u64 0))) (block (return (u64 1))) (block))
+    (if (call slow) (block (put dv refready (u64 0) true) (return (u64 4))) (block))
+    (return (u64 1))) (block))
+   (if (eq a (u64 1073807428)) (block
+    (if (call slow) (block
+     (put dv sysready (u64 0) true)
+     (if (eq (get dv sys (u64 0)) (u64 2)) (block (put dv sys (u64 0) (u64 3))) (block))
+     (if (eq (get dv sys (u64 0)) (u64 3)) (block (return (u64 2))) (block))
+     (return (u64 1))) (block))
+    ; not yet: the source it had
+    (if (or (eq (get dv sys (u64 0)) (u64 1)) (and (eq (get dv sys (u64 0)) (u64 0)) (not (get dv sysready (u64 0))))) (block (return (u64 2))) (block))
+    (return (u64 1))) (block))
+   (if (eq a (u64 1073872904)) (block
+    ; RESET_DONE: UART0 comes out of reset only with its clock
+    (require (eq (get dv peri (u64 0)) (u64 4)) device)
+    (if (call slow) (block (put dv held (u64 0) (get dv reset (u64 0)))) (block))
+    (return (bxor (u64 536870911) (get dv held (u64 0))))) (block))
+   (require (eq a (u64 1074069504)) outside)
+   (if (and (not (lt (get dv pll (u64 0)) (u64 3))) (call slow)) (block (put dv pll (u64 0) (u64 4)) (return (u64 2147483649))) (block))
+   (return (u64 1))))
+ (fn out_of_reset (params (bit u64)) (locals) (returns u64)
+  (block
+   (require (eq (band (lshr (get dv held (u64 0)) bit) (u64 1)) (u64 0)) device)
+   (return (u64 0))))
+ ; v must be want, and the steps done so far must be n: they are now one more
+ (fn inorder (params (v u64) (want u64) (have u64) (n u64)) (locals) (returns u64)
+  (block
+   (require (and (eq v want) (eq have n)) device)
+   (return (add n (u64 1)))))
+ (fn devput (params (a u64) (v u64)) (locals (d u64)) (returns u64)
+  (block
+   (if (eq a (u64 1074200576)) (block
+    (require (and (and (call ready) (get st txroom (u64 0))) (lt v (u64 256))) device)
+    (put st txroom (u64 0) false)
+    (put st rxlook (u64 0) (u64 0))
+    (put output byte (add (u64 8) (get st out (u64 0))) (cast u8 v))
+    (put st out (u64 0) (add (get st out (u64 0)) (u64 1)))
+    (return (u64 0))) (block))
+   (if (eq a (u64 3758157064)) (block (require (eq v base) device) (put st vtor (u64 0) true) (return (u64 0))) (block))
+   (if (eq a (u64 1074638848)) (block (require (eq v (u64 1073741824)) device) (put st dog (u64 0) true) (return (u64 0))) (block))
+   ; the oscillator and the clocks
+   (if (eq a (u64 1074036748)) (block (require (eq v (u64 282)) device) (put dv delay (u64 0) true) (return (u64 0))) (block))
+   (if (eq a (u64 1074036736)) (block
+    (require (and (eq v (u64 16431776)) (get dv delay (u64 0))) device)
+    (put dv xosc (u64 0) true)
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073807492)) (block (require (eq v (u64 0)) device) (put dv resus (u64 0) true) (return (u64 0))) (block))
+   (if (eq a (u64 1073807408)) (block
+    (require (and (and (eq v (u64 2)) (get dv resus (u64 0))) (get dv stable (u64 0))) device)
+    (put dv ref (u64 0) true)
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073807412)) (block (require (and (eq v (u64 65536)) (get dv refready (u64 0))) device) (return (u64 0))) (block))
+   (if (eq a (u64 1073819708)) (block
+    ; the clear alias of CLK_SYS_CTRL: clk_ref, without a break
+    (require (and (eq v (u64 1)) (get dv refready (u64 0))) device)
+    (put dv sys (u64 0) (u64 0))
+    (put dv sysready (u64 0) false)
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073807424)) (block (require (and (eq v (u64 65536)) (get dv sysready (u64 0))) device) (return (u64 0))) (block))
+   (if (eq a (u64 1073807420)) (block
+    (require (and (eq (get dv sys (u64 0)) (u64 0)) (get dv sysready (u64 0))) device)
+    (if (eq v (u64 0)) (block (require (eq (get dv pll (u64 0)) (u64 6)) device) (return (u64 0))) (block))
+    (require (and (eq v (u64 1)) (eq (get dv pll (u64 0)) (u64 6))) device)
+    (put dv sys (u64 0) (u64 2))
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073807432)) (block
+    (assign d (get dv peri (u64 0)))
+    (if (eq v (u64 0)) (block (put dv peri (u64 0) (call inorder v (u64 0) d (u64 0))) (return (u64 0))) (block))
+    (if (eq v (u64 128)) (block (put dv peri (u64 0) (call inorder v (u64 128) d (u64 2))) (return (u64 0))) (block))
+    (require (get dv stable (u64 0)) device)
+    (put dv peri (u64 0) (call inorder v (u64 2176) d (u64 3)))
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073807436)) (block (put dv peri (u64 0) (call inorder v (u64 65536) (get dv peri (u64 0)) (u64 1))) (return (u64 0))) (block))
+   ; the set and clear aliases of RESET: nothing that clk_sys runs from is reset
+   (if (eq a (u64 1073881088)) (block
+    (require (and (eq v (u64 335561280)) (and (eq (get dv sys (u64 0)) (u64 0)) (get dv sysready (u64 0)))) device)
+    (put dv reset (u64 0) (bor (get dv reset (u64 0)) v))
+    (put dv held (u64 0) (bor (get dv held (u64 0)) v))
+    (return (u64 0))) (block))
+   (if (eq a (u64 1073885184)) (block
+    (require (eq v (u64 67125824)) device)
+    (put dv reset (u64 0) (band (get dv reset (u64 0)) (bxor v word)))
+    (return (u64 0))) (block))
+   ; the PLL
+   (if (eq (lshr a (u64 16)) (u64 16389)) (block
+    (assign d (call out_of_reset (u64 14)))
+    (assign d (get dv pll (u64 0)))
+    (if (eq a (u64 1074069504)) (block (put dv pll (u64 0) (call inorder v (u64 1) d (u64 0))) (return (u64 0))) (block))
+    (if (eq a (u64 1074069512)) (block (put dv pll (u64 0) (call inorder v (u64 125) d (u64 1))) (return (u64 0))) (block))
+    (if (eq a (u64 1074069516)) (block (put dv pll (u64 0) (call inorder v (u64 335872) d (u64 4))) (return (u64 0))) (block))
+    (require (eq a (u64 1074081796)) outside)
+    (if (eq v (u64 8)) (block (put dv pll (u64 0) (call inorder v (u64 8) d (u64 5))) (return (u64 0))) (block))
+    (put dv pll (u64 0) (call inorder v (u64 33) d (u64 2)))
+    (return (u64 0))) (block))
+   ; pins
+   (if (or (eq a (u64 1073905668)) (eq a (u64 1073905676))) (block
+    (assign d (call out_of_reset (u64 6)))
+    (require (eq v (u64 2)) device)
+    (put dv pins (u64 0) (bor (get dv pins (u64 0)) (add (u64 1) (band (lshr a (u64 3)) (u64 1)))))
+    (return (u64 0))) (block))
+   (if (or (eq a (u64 1073971204)) (eq a (u64 1073971208))) (block
+    (assign d (call out_of_reset (u64 9)))
+    (require (and (eq (band (get dv pins (u64 0)) (u64 3)) (u64 3)) (eq v (add (u64 82) (band a (u64 8))))) device)
+    (put dv pins (u64 0) (bor (get dv pins (u64 0)) (band a (u64 12))))
+    (return (u64 0))) (block))
+   ; the port
+   (require (eq (lshr a (u64 8)) (u64 4196096)) outside)
+   (assign d (call out_of_reset (u64 26)))
+   (assign d (get dv uart (u64 0)))
+   (if (eq a (u64 1074200612)) (block (put dv uart (u64 0) (call inorder v (u64 6) d (u64 0))) (return (u64 0))) (block))
+   (if (eq a (u64 1074200616)) (block (put dv uart (u64 0) (call inorder v (u64 33) d (u64 1))) (return (u64 0))) (block))
+   (if (eq a (u64 1074200620)) (block (put dv uart (u64 0) (call inorder v (u64 112) d (u64 2))) (return (u64 0))) (block))
+   (require (eq a (u64 1074200624)) outside)
+   (put dv uart (u64 0) (call inorder v (u64 769) d (u64 3)))
+   (return (u64 0))))
+ (fn load (params (a u64) (size u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign a (band a word))
+   (if (and (not (lt a base)) (lt (sub a base) ramsize)) (block
+    (assign i (sub a base))
+    (if (eq size (u64 1)) (block (return (cast u64 (get ram byte i)))) (block))
+    (return (cast u64 (get32 ram byte i)))) (block))
+   (require (and (eq size (u64 4)) (eq (band a (u64 3)) (u64 0))) outside)
+   (return (call devget a))))
+ (fn store (params (a u64) (size u64) (n u64)) (locals (i u64)) (returns u64)
+  (block
+   (assign a (band a word))
+   (if (and (not (lt a base)) (lt (sub a base) ramsize)) (block
+    (assign i (sub a base))
+    (require (not (lt i (get st size (u64 0)))) outside)
+    (if (eq size (u64 1)) (block (put ram byte i (cast u8 (band n (u64 255))))) (block
+     (put32 ram byte i (cast u32 n))))
+    (return (u64 0))) (block))
+   (require (and (eq size (u64 4)) (eq (band a (u64 3)) (u64 0))) outside)
+   (return (call devput a n))))
+ ; n z and, for a sum a + b + k, c and v
+ (fn nz (params (r u64)) (locals) (returns u64)
+  (block
+   (put st n (u64 0) (call neg r))
+   (put st z (u64 0) (eq (band r word) (u64 0)))
+   (return (u64 0))))
+ (fn sum (params (a u64) (b u64) (k u64) (s bool)) (locals (r u64) (d u64)) (returns u64)
+  (block
+   (assign r (add (add a b) k))
+   (if s (block
+    (assign d (call nz r))
+    (put st c (u64 0) (not (lt r (u64 4294967296))))
+    (put st o (u64 0) (call neg (band (bxor a r) (bxor b r))))) (block))
+   (return (band r word))))
+ (fn holds (params (c u64)) (locals (r bool) (k u64)) (returns bool)
+  (block
+   (assign k (lshr c (u64 1)))
+   (require (lt k (u64 7)) illegal)
+   (if (eq k (u64 0)) (block (assign r (get st z (u64 0)))) (block
+    (if (eq k (u64 1)) (block (assign r (get st c (u64 0)))) (block
+     (if (eq k (u64 2)) (block (assign r (get st n (u64 0)))) (block
+      (if (eq k (u64 3)) (block (assign r (get st o (u64 0)))) (block
+       (if (eq k (u64 4)) (block (assign r (and (get st c (u64 0)) (not (get st z (u64 0)))))) (block
+        (assign r (eq (call flag (get st n (u64 0))) (call flag (get st o (u64 0)))))
+        (if (eq k (u64 6)) (block (assign r (and r (not (get st z (u64 0)))))) (block))))))))))))
+   (if (eq (band c (u64 1)) (u64 1)) (block (return (not r))) (block))
+   (return r)))
+ ; a data-processing instruction on n and the second operand b; k: the carry out of its shift, 2 for
+ ; none
+ (fn alu (params (op u64) (s bool) (rn u64) (d u64) (b u64) (k u64) (plain bool)) (locals (a u64) (r u64) (z u64) (logic bool)) (returns u64)
+  (block
+   ; the stack pointer: add and sub to it or from it, a comparison with it, mov from and to it
+   (if (eq rn (u64 13)) (block
+    (require (or (eq op (u64 8)) (eq op (u64 13))) illegal)
+    (assign a (call x (u64 13)))) (block
+    (if (eq rn (u64 15)) (block (require (or (eq op (u64 2)) (eq op (u64 3))) illegal)) (block (assign a (call g rn))))))
+   (assign logic true)
+   (if (eq op (u64 0)) (block (assign r (band a b))) (block
+    (if (eq op (u64 1)) (block (assign r (band a (bxor b word)))) (block
+     (if (eq op (u64 2)) (block (assign r (bor a b))) (block
+      (if (eq op (u64 3)) (block
+       (assign b (bxor b word))
+       (assign r (bor a b))) (block
+       (if (eq op (u64 4)) (block (assign r (bxor a b))) (block
+        (assign logic false)
+        (if (eq op (u64 8)) (block (assign r (call sum a b (u64 0) s))) (block
+         (if (eq op (u64 10)) (block (assign r (call sum a b (call flag (get st c (u64 0))) s))) (block
+          (if (eq op (u64 11)) (block (assign r (call sum a (bxor b word) (call flag (get st c (u64 0))) s))) (block
+           (if (eq op (u64 13)) (block (assign r (call sum a (bxor b word) (u64 1) s))) (block
+            (require (eq op (u64 14)) illegal)
+            (assign r (call sum b (bxor a word) (u64 1) s))))))))))))))))))))
+   (if (and logic s) (block
+    (assign z (call nz r))
+    (if (lt k (u64 2)) (block (put st c (u64 0) (eq k (u64 1)))) (block))) (block))
+   (if (eq d (u64 15)) (block
+    ; tst teq cmn cmp
+    (require (and s (or (or (eq op (u64 0)) (eq op (u64 4))) (or (eq op (u64 8)) (eq op (u64 13))))) illegal)
+    (return (u64 0))) (block))
+   (if (eq d (u64 13)) (block
+    (require (and (not s) (or (eq rn (u64 13)) (and (eq op (u64 2)) (and (eq rn (u64 15)) plain)))) illegal)
+    (return (call setsp r))) (block))
+   (return (call setx d r))))
+ ; b shifted by k, 0 to 255; and the last bit that this shifts out, 2 for none
+ (fn shifted (params (ty u64) (b u64) (k u64)) (locals) (returns u64)
+  (block
+   (require (lt ty (u64 3)) illegal)
+   (if (eq ty (u64 0)) (block
+    (if (lt (u64 31) k) (block (return (u64 0))) (block))
+    (return (band (shl b k) word))) (block))
+   (if (and (eq ty (u64 2)) (call neg b)) (block
+    (if (lt (u64 31) k) (block (return word)) (block))
+    (return (band (lshr (bor b (shl word (u64 32))) k) word))) (block))
+   (if (lt (u64 31) k) (block (return (u64 0))) (block))
+   (return (lshr b k))))
+ (fn lost (params (ty u64) (b u64) (k u64)) (locals) (returns u64)
+  (block
+   (if (eq k (u64 0)) (block (return (u64 2))) (block))
+   (if (eq ty (u64 0)) (block
+    (if (lt (u64 32) k) (block (return (u64 0))) (block))
+    (return (band (lshr (shl b k) (u64 32)) (u64 1)))) (block))
+   (if (lt (u64 32) k) (block
+    (if (eq ty (u64 2)) (block (return (call flag (call neg b)))) (block))
+    (return (u64 0))) (block))
+   (return (band (lshr b (sub k (u64 1))) (u64 1)))))
+ (fn step (params (pc u64)) (locals (h u64) (l u64) (n u64) (d u64) (t u64) (m u64) (k u64) (a u64) (b u64) (s bool) (e u64) (w u64) (skip bool)) (returns u64)
+  (block
+   ; the program is whole blocks of 256 bytes, below the cells: the word at pc is in RAM
+   (assign w (sub pc base))
+   (require (lt (add w (u64 1)) (get st size (u64 0))) outside)
+   (assign w (cast u64 (get32 ram byte w)))
+   (assign h (band w (u64 65535)))
+   (assign l (lshr w (u64 16)))
+   (if (not (eq (get st cond (u64 0)) (u64 0))) (block
+    (assign skip (not (call holds (sub (get st cond (u64 0)) (u64 1)))))
+    (put st cond (u64 0) (u64 0))
+    ; a 16-bit instruction does not follow it, nor a branch
+    (require (lt (u64 59391) h) illegal)
+    (if skip (block (return (add pc (u64 4)))) (block))
+    (require (not (and (eq (lshr h (u64 11)) (u64 30)) (eq (lshr l (u64 15)) (u64 1)))) illegal)) (block))
+   (if (lt h (u64 59392)) (block
+    (if (eq h (u64 48896)) (block (return (add pc (u64 2)))) (block))
+    (if (and (eq (band h (u64 65295)) (u64 48904)) (lt (lshr (band h (u64 255)) (u64 4)) (u64 14))) (block
+     (put st cond (u64 0) (add (u64 1) (lshr (band h (u64 255)) (u64 4))))
+     (return (add pc (u64 2)))) (block))
+    (if (eq h (u64 46706)) (block (put st masked (u64 0) true) (return (add pc (u64 2)))) (block))
+    ; bx lr
+    (require (eq h (u64 18288)) illegal)
+    (assign a (call x (u64 14)))
+    (require (eq (band a (u64 1)) (u64 1)) illegal)
+    (return (sub a (u64 1)))) (block))
+   (require (lt (add (sub pc base) (u64 3)) (get st size (u64 0))) outside)
+   (assign n (band h (u64 15)))
+   (assign t (lshr l (u64 12)))
+   (assign d (band (lshr l (u64 8)) (u64 15)))
+   (assign m (band l (u64 15)))
+   (assign pc (add pc (u64 4)))
+   (if (eq (lshr h (u64 11)) (u64 30)) (block
+    (if (eq (lshr l (u64 15)) (u64 1)) (block
+     (if (eq h (u64 62336)) (block
+      ; msr msplim, r0
+      (require (and (eq l (u64 34826)) (eq (call x (u64 0)) (u64 0))) illegal)
+      (put st limit (u64 0) true)
+      (return pc)) (block))
+     ; branches: a the distance, 21 or 25 bits
+     (assign e (band (lshr h (u64 10)) (u64 1)))
+     (assign a (band (lshr l (u64 13)) (u64 1)))
+     (assign b (band (lshr l (u64 11)) (u64 1)))
+     (if (eq (band l (u64 53248)) (u64 32768)) (block
+      (assign k (band (lshr h (u64 6)) (u64 15)))
+      (if (not (call holds k)) (block (return pc)) (block))
+      (assign a (bor (bor (shl e (u64 20)) (shl b (u64 19))) (bor (shl a (u64 18)) (shl (band h (u64 63)) (u64 12)))))
+      (assign k (u64 21))) (block
+      (require (or (eq (band l (u64 53248)) (u64 36864)) (eq (band l (u64 53248)) (u64 53248))) illegal)
+      (if (eq (band l (u64 16384)) (u64 16384)) (block (put reg v (u64 14) (bor pc (u64 1)))) (block))
+      (assign a (bor (bor (shl e (u64 24)) (shl (bxor (bxor a e) (u64 1)) (u64 23))) (bor (shl (bxor (bxor b e) (u64 1)) (u64 22)) (shl (band h (u64 1023)) (u64 12)))))
+      (assign k (u64 25))))
+     (assign a (bor a (shl (band l (u64 2047)) (u64 1))))
+     (if (eq e (u64 1)) (block (assign a (sub a (shl (u64 1) k)))) (block))
+     (return (band (add pc a) word))) (block))
+    ; a constant: i, imm3, imm8
+    (assign k (bor (shl (band (lshr h (u64 10)) (u64 1)) (u64 11)) (bor (shl (band t (u64 7)) (u64 8)) (band l (u64 255)))))
+    (assign e (band (lshr h (u64 4)) (u64 63)))
+    (if (eq (band e (u64 32)) (u64 0)) (block
+     (assign b (band k (u64 255)))
+     (assign a (u64 2))
+     (if (lt (u64 1023) k) (block
+      (assign m (lshr k (u64 7)))
+      (assign b (bor (band k (u64 127)) (u64 128)))
+      (assign b (band (bor (lshr b m) (shl b (sub (u64 32) m))) word))
+      (assign a (lshr b (u64 31)))) (block
+      (require (lt k (u64 256)) illegal)))
+     (assign e (call alu (band (lshr e (u64 1)) (u64 15)) (eq (band e (u64 1)) (u64 1)) n d b a false))
+     (return pc)) (block))
+    (if (or (eq e (u64 32)) (eq e (u64 42))) (block
+     ; addw, subw
+     (if (eq e (u64 42)) (block (assign k (sub (u64 0) k))) (block))
+     (assign e (call setx d (add (call g n) k)))
+     (return pc)) (block))
+    (assign b (bor (shl n (u64 12)) k))
+    (if (eq e (u64 36)) (block (assign e (call setx d b)) (return pc)) (block))
+    (require (eq e (u64 44)) illegal)
+    (assign e (call setx d (bor (band (call g d) (u64 65535)) (shl b (u64 16)))))
+    (return pc)) (block))
+   (if (eq (lshr h (u64 9)) (u64 117)) (block
+    ; the second operand is a register, shifted
+    (require (lt t (u64 8)) illegal)
+    (assign k (bor (shl t (u64 2)) (band (lshr l (u64 6)) (u64 3))))
+    (assign e (band (lshr l (u64 4)) (u64 3)))
+    (require (or (eq e (u64 0)) (lt (u64 0) k)) illegal)
+    (if (eq m (u64 13)) (block
+     ; only mov rd, sp
+     (require (and (eq (band h (u64 511)) (u64 79)) (and (eq k (u64 0)) (not (eq d (u64 13))))) illegal)
+     (assign e (call setx d (call x (u64 13))))
+     (return pc)) (block))
+    (assign b (call g m))
+    (assign a (u64 2))
+    (if (lt (u64 0) k) (block
+     (assign a (call lost e b k))
+     (assign b (call shifted e b k))) (block))
+    (assign a (call alu (band (lshr h (u64 5)) (u64 15)) (eq (band h (u64 16)) (u64 16)) n d b a (eq k (u64 0))))
+    (return pc)) (block))
+   (if (or (eq h (u64 59693)) (eq h (u64 59581))) (block
+    ; push and pop of two registers or more, pop with pc
+    (assign a (call x (u64 13)))
+    (assign n (u64 0))
+    (assign k l)
+    (while 16 (not (eq k (u64 0))) (block
+     (assign k (band k (sub k (u64 1))))
+     (assign n (add n (u64 1)))))
+    (require (and (lt (u64 1) n) (eq (band l (u64 8192)) (u64 0))) illegal)
+    (if (eq h (u64 59693)) (block
+     (require (eq (band l (u64 32768)) (u64 0)) illegal)
+     (assign a (sub a (mul n (u64 4))))
+     (assign e (call setsp a))) (block
+     (require (not (eq (band l (u64 49152)) (u64 49152))) illegal)
+     (assign e (call setsp (add a (mul n (u64 4)))))))
+    (assign k (u64 0))
+    (if (eq (band l (u64 255)) (u64 0)) (block (assign k (u64 8))) (block))
+    (while 16 (not (eq (lshr l k) (u64 0))) (block
+     (if (eq (band (lshr l k) (u64 1)) (u64 1)) (block
+      (if (eq h (u64 59693)) (block (assign e (call store a (u64 4) (call x k)))) (block
+       (assign b (call load a (u64 4)))
+       (if (eq k (u64 15)) (block
+        (require (eq (band b (u64 1)) (u64 1)) illegal)
+        (assign pc (sub b (u64 1)))) (block (assign e (call setx k b))))))
+      (assign a (add a (u64 4)))) (block))
+     (assign k (add k (u64 1)))))
+    (return pc)) (block))
+   (if (eq (lshr h (u64 8)) (u64 248)) (block
+    ; loads and stores of a byte or a word
+    (assign e (band (lshr h (u64 4)) (u64 15)))
+    (assign s (eq (band e (u64 1)) (u64 1)))
+    (assign k (band l (u64 4095)))
+    (if (eq n (u64 13)) (block (assign a (call x (u64 13)))) (block (assign a (call g n))))
+    (if (lt e (u64 8)) (block
+     (if (eq (band l (u64 3840)) (u64 3072)) (block (assign b (sub a (band l (u64 255))))) (block
+      (if (eq (band l (u64 3840)) (u64 2816)) (block
+       (require (not (eq t n)) illegal)
+       (assign b a)
+       (assign a (add a (band l (u64 255))))
+       (if (eq n (u64 13)) (block (assign k (call setsp a))) (block (assign k (call setx n a))))) (block
+       (require (eq (band l (u64 4032)) (u64 0)) illegal)
+       (assign b (add a (shl (call g m) (band (lshr l (u64 4)) (u64 3)))))))))) (block
+     (assign b (add a k))))
+    (assign e (band e (u64 6)))
+    (require (or (eq e (u64 0)) (eq e (u64 4))) illegal)
+    (assign e (add (u64 1) (mul (lshr e (u64 2)) (u64 3))))
+    (if s (block
+     (assign b (call load b e))
+     (assign e (call setx t b))) (block (assign e (call store b e (call g t)))))
+    (return pc)) (block))
+   (if (and (eq (band h (u64 65408)) (u64 64000)) (eq (band l (u64 61680)) (u64 61440))) (block
+    ; a shift by a register
+    (assign b (call g n))
+    (assign k (band (call g m) (u64 255)))
+    (assign e (band (lshr h (u64 5)) (u64 3)))
+    (assign a (call lost e b k))
+    (assign b (call shifted e b k))
+    (assign e (call setx d b))
+    (if (eq (band h (u64 16)) (u64 16)) (block
+     (assign e (call nz b))
+     (if (lt a (u64 2)) (block (put st c (u64 0) (eq a (u64 1)))) (block))) (block))
+    (return pc)) (block))
+   (require (eq (band l (u64 240)) (u64 0)) illegal)
+   (assign a (mul (call g n) (call g m)))
+   (if (eq (band h (u64 65520)) (u64 64256)) (block
+    (if (not (eq t (u64 15))) (block (assign a (add a (call g t)))) (block))
+    (assign e (call setx d a))
+    (return pc)) (block))
+   (require (not (eq t d)) illegal)
+   (if (eq (band h (u64 65520)) (u64 64480)) (block
+    (assign a (add a (bor (call g t) (shl (call g d) (u64 32)))))) (block
+    (require (eq (band h (u64 65520)) (u64 64416)) illegal)))
+   (assign e (call setx t a))
+   (assign e (call setx d (lshr a (u64 32))))
+   (return pc)))
+ (fn u32at (params (i u64)) (locals) (returns u64)
+  (block (return (cast u64 (get32 input byte i)))))
+ (fn ramat (params (i u64)) (locals) (returns u64)
+  (block (return (cast u64 (get32 ram byte i)))))
+ ; the boot ROM: the blocks to RAM, then the block that describes the image, then its vector table
+ (fn boot (params (ilen u64)) (locals (n u64) (i u64) (j u64) (at u64) (low u64) (b u64) (vt u64)) (returns u64)
+  (block
+   (require (and (eq (band ilen (u64 511)) (u64 0)) (lt (u64 0) ilen)) badimage)
+   (assign n (udiv ilen (u64 512)))
+   (require (not (lt (u64 2144) n)) badimage)
+   (assign low (call u32at (u64 28)))
+   (while 2144 (lt i n) (block
+    (assign at (add (u64 16) (mul i (u64 512))))
+    (require (and (eq (getword input byte at) (u64 11411366465101776469)) (eq (call u32at (add at (u64 508))) (u64 179400496))) badimage)
+    (require (and (eq (call u32at (add at (u64 8))) (u64 8192)) (eq (call u32at (add at (u64 16))) (u64 256))) badimage)
+    (require (and (eq (call u32at (add at (u64 20))) i) (eq (call u32at (add at (u64 24))) n)) badimage)
+    (require (eq (call u32at (add at (u64 28))) (u64 3834380121)) badimage)
+    (assign b (call u32at (add at (u64 12))))
+    (require (and (eq b (add base (mul i (u64 256)))) (lt (add (mul i (u64 256)) (u64 255)) ramsize)) badimage)
+    (for 64 j (u64 0) (u64 64) (block
+     (put32 ram byte (add (mul i (u64 256)) (mul j (u64 4))) (get32 input byte (add (add at (u64 32)) (mul j (u64 4)))))))
+    (assign i (add i (u64 1)))))
+   (put st size (u64 0) (mul n (u64 256)))
+   (assign i (u64 0))
+   (while 133120 (not (eq (call ramat i) (u64 4294958803))) (block
+    (assign i (add i (u64 4)))
+    (require (lt i (get st size (u64 0))) badimage)))
+   ; items: the image type, the vector table, the last one with their size in words
+   (require (and (eq (call ramat (add i (u64 4))) (u64 270598466)) (eq (call ramat (add i (u64 8))) (u64 515))) badimage)
+   (assign vt (call ramat (add i (u64 12))))
+   (require (and (eq (call ramat (add i (u64 16))) (u64 1023)) (and (eq (call ramat (add i (u64 20))) (u64 0)) (eq (call ramat (add i (u64 24))) (u64 2870097273)))) badimage)
+   (require (and (eq vt base) (eq (band vt (u64 127)) (u64 0))) badimage)
+   (for 14 j (u64 2) (u64 16) (block (require (eq (band (call ramat (mul j (u64 4))) (u64 1)) (u64 1)) badimage)))
+   (put reg v (u64 13) (call ramat (u64 0)))
+   (require (eq (band (call ramat (u64 0)) (u64 7)) (u64 0)) badimage)
+   (assign b (call ramat (u64 4)))
+   (require (eq (band b (u64 1)) (u64 1)) badimage)
+   (return (sub b (u64 1)))))
+ (fn main (params) (locals (pc u64) (n u64) (i u64) (at u64) (ilen u64)) (returns u64)
+  (block
+   (require (lt (u64 64) (len input)) badimage)
+   (assign ilen (getword input byte (u64 0)))
+   (put st rx (u64 0) (getword input byte (u64 8)))
+   (put st from (u64 0) (add ilen (u64 16)))
+   (require (and (lt ilen (len input)) (eq (add (get st from (u64 0)) (get st rx (u64 0))) (len input))) badimage)
+   (assign at (u64 1515870810))
+   (while 133120 (lt i ramsize) (block
+    (put32 ram byte i (cast u32 (band at word)))
+    (assign at (add (band (mul at (u64 1664525)) word) (u64 1013904223)))
+    (assign i (add i (u64 4)))))
+   (for 16 i (u64 0) (u64 16) (block
+    (put reg v i (u64 3735928559))))
+   ; as the ROM leaves the devices: clk_sys from its second source, most blocks in reset
+   (put dv sys (u64 0) (u64 1))
+   (put dv reset (u64 0) (u64 16776703))
+   (put dv held (u64 0) (u64 16776703))
+   (assign pc (call boot ilen))
+   (while 150000000 (not (get st done (u64 0))) (block
+    (assign pc (call step pc))
+    (assign n (add n (u64 1)))))
+   (putword output byte (u64 0) n)
+   (return (add (u64 8) (get st out (u64 0)))))))

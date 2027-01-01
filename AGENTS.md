@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r035 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r036 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -24,8 +24,11 @@ For production changes follow [the recovery checks](production/README.md). Prese
   `source/esp32-backend.hlir` on top of the Xtensa one, `node tools/make-esp32.mjs`, also after any
   change to `source/xtensa-backend.hlir`. Never write an image to the flash of a board without its
   owner's word: load it into RAM.
-- `f64` on those three targets is `source/f64-library.hlir`, compiled into each program that needs it
-  (`source/softfloat-backend.hlir`). After a change to either, run the three tools again.
+- `--target pico2` writes Raspberry Pi Pico 2 firmware (`PICO2-TARGET.md`), stream modules only:
+  `source/thumb-backend.hlir` and `source/pico2-backend.hlir` on top of the ARMv7 one,
+  `node tools/make-pico2.mjs`, also after any change to `source/armv7-backend.hlir`. Its images go to RAM.
+- `f64` on those four targets is `source/f64-library.hlir`, compiled into each program that needs it
+  (`source/softfloat-backend.hlir`). After a change to either, run the four tools again.
 - `--target arm64-linux`, `--target arm64-macos` and `--target arm64-android` write ARM64 programs and
   shared libraries (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layers
   `source/arm64-macos-backend.hlir` and `source/arm64-android-backend.hlir`, `node tools/make-arm64.mjs`.

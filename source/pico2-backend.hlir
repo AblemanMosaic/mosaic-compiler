@@ -1,0 +1,400 @@
+; Raspberry Pi Pico 2 firmware (RP2350, one of its Cortex-M33 processors) for the Mosaic Compiler.
+;
+; This file is not a module; see tools/make-target.mjs. It lies on source/thumb-backend.hlir, which
+; writes the instructions; here are the parts that a bare chip needs in place of Linux: the image,
+; the memory map, the start and the serial port.
+;
+; The file is a UF2 whose blocks all go to RAM: the chip's loader copies them there and starts the
+; program; flash memory is not touched. From $20000000 to $20082000:
+;   the 16 words of the vector table, then the block that tells the loader what this is, and the code
+;   the constant bytes
+;   the stack, which goes down from the cells and needs what resource_check finds for the heaviest path
+;   the cells, then the raw bytes of input or output
+; A module whose memory does not fit is refused, category 18.
+;
+; The program runs at 150 MHz from the board's 12 MHz crystal, with interrupts and the watchdog off,
+; on one processor. It uses nothing of the ROM or of any SDK. Serial port: UART0 on GPIO 0 (out) and
+; 1 (in), 115200 baud; the protocol is that of source/esp32-backend.hlir.
+
+;;; arena
+ (arena pf 1 (record (putc u64) (getc u64) (put4 u64) (get4 u64) (finish u64) (top u64)))
+
+;;; add
+ (fn p_back (params (c u64) (dest u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; a branch to code already written, on condition c (14: always)
+  (if (eq c #14) (block (assign at (call branch #233))) (block (assign at (call arm_jcc c))))
+  [fix at dest]
+  (return #0)))
+ (fn p_here (params (at u64)) (locals (discard u64)) (returns u64)
+  (block
+  [fix at (get st pos #0)]
+  (return #0)))
+ (fn p_ldr (params (t u64) (n u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor $E5900000 (shl n #16)) (bor (shl t #12) k))]
+  (return #0)))
+ (fn p_str (params (t u64) (n u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor $E5800000 (shl n #16)) (bor (shl t #12) k))]
+  (return #0)))
+ (fn p_set (params (a u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the device register at a = v
+  [arm_movi #1 a]
+  [arm_movi #0 v]
+  [p_str #0 #1 #0]
+  (return #0)))
+ (fn p_wait (params (a u64) (m u64)) (locals (loop u64) (discard u64)) (returns u64)
+  (block
+  ; until all bits m of the device register at a are set
+  [arm_movi #1 a]
+  [arm_movi #2 m]
+  (assign loop (get st pos #0))
+  [p_ldr #0 #1 #0]
+  [arm_dp #0 #0 #0 #0 #2]
+  [arm_dp #10 #1 #0 #0 #2]
+  [p_back #1 loop]
+  (return #0)))
+ (fn p_sum (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; r7 = r7 * 31 + the byte in r0; uses r2
+  [arm_shi #3 #0 #2 #7 #7 #0 #5]
+  [arm_dp #4 #0 #7 #2 #0]
+  [arm_w $E12FFF1E]
+  (return #0)))
+ (fn p_magic (params (c u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the three bytes "MOS" and the byte c are sent, and the sum starts
+  (assign c (bor #5459789 (shl c #24)))
+  (while 4 (lt i #4) (block
+   [arm_movi #0 (band (lshr c (mul i #8)) #255)]
+   [arm_bl (get pf putc #0)]
+   (assign i (add i #1))))
+  [arm_movi #7 #1]
+  (return #0)))
+ (fn p_io (params ) (locals (loop u64) (i u64) (discard u64)) (returns u64)
+  (block
+  ; putc: the byte in r0 is sent, once the transmitter is not full, and added to the sum
+  (put pf putc #0 (get st pos #0))
+  [arm_movi #1 $40070000]
+  (assign loop (get st pos #0))
+  [p_ldr #2 #1 #24]
+  [arm_dpi #8 #1 #0 #2 #32]
+  [p_back #1 loop]
+  [p_str #0 #1 #0]
+  [p_sum]
+  ; getc: r0 = the next byte received, added to the sum
+  (put pf getc #0 (get st pos #0))
+  [arm_movi #1 $40070000]
+  (assign loop (get st pos #0))
+  [p_ldr #2 #1 #24]
+  [arm_dpi #8 #1 #0 #2 #16]
+  [p_back #1 loop]
+  [p_ldr #0 #1 #0]
+  [arm_dpi #0 #0 #0 #0 #255]
+  [p_sum]
+  ; put4: the word in r3
+  (put pf put4 #0 (get st pos #0))
+  [arm_w $E92D4010]
+  (assign i #0)
+  (while 4 (lt i #4) (block
+   (if (eq i #0) (block [arm_mov #0 #3]) (block [arm_shi #13 #0 #0 #0 #3 #1 (mul i #8)]))
+   [arm_dpi #0 #0 #0 #0 #255]
+   [arm_bl (get pf putc #0)]
+   (assign i (add i #1))))
+  [arm_w $E8BD8010]
+  ; get4: r3 = a word
+  (put pf get4 #0 (get st pos #0))
+  [arm_w $E92D4010]
+  [arm_movi #4 #0]
+  (assign i #0)
+  (while 4 (lt i #4) (block
+   [arm_bl (get pf getc #0)]
+   [arm_shi #12 #0 #4 #4 #0 #0 (mul i #8)]
+   (assign i (add i #1))))
+  [arm_mov #3 #4]
+  [arm_w $E8BD8010]
+  (return #0)))
+ (fn p_start (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; interrupts masked, no stack limit, the stack, the vector table, the watchdog off
+  [tw $B672 $BF00]
+  [arm_movi #0 #0]
+  [tw $F380 $880A]
+  [arm_movi #0 (get pf top #0)]
+  [arm_mov #13 #0]
+  [p_set $E000ED08 $20000000]
+  [p_set $400DB000 $40000000]
+  ; the crystal oscillator: its start takes 282 * 256 periods; 1 to 15 MHz, enabled
+  [p_set $4004800C #282]
+  [p_set $40048000 $FABAA0]
+  [p_wait $40048004 $80000000]
+  ; clk_ref from it, clk_sys from clk_ref, clk_peri from the oscillator; no rescue of clk_sys
+  [p_set $40010084 #0]
+  [p_set $40010030 #2]
+  [p_wait $40010038 #4]
+  [p_set $40010034 $10000]
+  [p_set $4001303C #1]
+  [p_wait $40010044 #1]
+  [p_set $40010040 $10000]
+  [p_set $40010048 #0]
+  [p_set $4001004C $10000]
+  [p_set $40010048 $80]
+  [p_set $40010048 $880]
+  ; USB, UART0, the system PLL, pads and pin functions into reset; all but USB out of it
+  [p_set $40022000 $14004240]
+  [p_set $40023000 $4004240]
+  [p_wait $40020008 $4004240]
+  ; the PLL: 12 MHz * 125 / 5 / 2 = 150 MHz for clk_sys
+  [p_set $40050000 #1]
+  [p_set $40050008 #125]
+  [p_set $40053004 $21]
+  [p_wait $40050000 $80000000]
+  [p_set $4005000C $52000]
+  [p_set $40053004 #8]
+  [p_set $4001003C #0]
+  [p_set $4001003C #1]
+  [p_wait $40010044 #2]
+  ; GPIO 0 and 1 are UART0; the input is pulled up
+  [p_set $40028004 #2]
+  [p_set $4002800C #2]
+  [p_set $40038004 $52]
+  [p_set $40038008 $5A]
+  ; 12 MHz / (16 * (6 + 33/64)) = 115108 baud, 8 data bits, FIFOs
+  [p_set $40070024 #6]
+  [p_set $40070028 #33]
+  [p_set $4007002C $70]
+  [p_set $40070030 $301]
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (initial u64) (serve u64) (k u64) (arena_size u64) (raw_size u64) (cellsat u64) (rawat u64) (loop u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; after the vector table and the block: the serial routines; the end of a run, with its answer;
+  ; the halts; the arithmetic routines; the loop that takes requests; the start
+  (put st pos #0 #96)
+  (require (eq (get wp system #0) #0) 22)
+  (put st diag #0 #0)
+  (assign arena_size (mul (get st cells #0) #8))
+  (assign raw_size (get st ni #0))
+  (if (lt raw_size (get st no #0)) (block
+   (assign raw_size (get st no #0))) (block))
+  (assign raw_size (mul (udiv (add raw_size #7) #8) #8))
+  (require (lt (add arena_size raw_size) #532000) 18)
+  (assign rawat (sub $20082000 raw_size))
+  (assign cellsat (sub rawat arena_size))
+  (put pf top #0 cellsat)
+  [p_io]
+  ; finish: r6 the status, r5 the bytes of output at the raw place, none after a halt
+  (put pf finish #0 (get st pos #0))
+  [arm_movi #0 cellsat]
+  [arm_mov #13 #0]
+  [arm_dpi #10 #1 #0 #6 #0]
+  [arm_if #1]
+  [arm_dpi #13 #0 #5 #0 #0]
+  [p_magic #60]
+  [arm_mov #3 #6]
+  [arm_bl (get pf put4 #0)]
+  [arm_mov #3 #5]
+  [arm_bl (get pf put4 #0)]
+  [arm_movi #8 rawat]
+  (assign loop (get st pos #0))
+  [arm_dpi #10 #1 #0 #5 #0]
+  (assign done (call arm_jcc #0))
+  [arm_w $E5D80000]
+  [arm_bl (get pf putc #0)]
+  [arm_dpi #4 #0 #8 #8 #1]
+  [arm_dpi #2 #0 #5 #5 #1]
+  [p_back #14 loop]
+  [p_here done]
+  [arm_mov #3 #7]
+  [arm_bl (get pf put4 #0)]
+  (assign serve (call branch #233))
+  ; the halts
+  (assign k #0)
+  (while 150000000 (lt k #33) (block
+   (put halts offset k (get st pos #0))
+   [arm_dpi #13 #0 #6 #0 k]
+   [p_back #14 (get pf finish #0)]
+   (assign k (add k #1))))
+  [arm_lib]
+  ; serve: wait for "MOS>"
+  [p_here serve]
+  (assign serve (get st pos #0))
+  [arm_movi #5 #0]
+  (assign loop (get st pos #0))
+  [arm_bl (get pf getc #0)]
+  [arm_shi #12 #0 #5 #0 #5 #0 #8]
+  [arm_movi #1 $4D4F533E]
+  [arm_dp #10 #1 #0 #5 #1]
+  [p_back #1 loop]
+  [arm_movi #7 #1]
+  [arm_bl (get pf get4 #0)]
+  [arm_mov #5 #3]
+  [arm_bl (get pf get4 #0)]
+  ; r6 the status; a length that its complement does not confirm is not waited for
+  [arm_dpi #13 #0 #6 #0 #1]
+  [arm_dp #15 #0 #3 #0 #3]
+  [arm_dp #10 #1 #0 #3 #5]
+  [p_back #1 (get pf finish #0)]
+  [arm_dpi #13 #0 #6 #0 #0]
+  [arm_movi #1 (get st ni #0)]
+  [arm_dp #10 #1 #0 #1 #5]
+  [arm_if #3]
+  [arm_dpi #13 #0 #6 #0 #2]
+  ; the bytes, kept unless they are too many
+  [arm_movi #8 rawat]
+  [arm_mov #4 #5]
+  (assign loop (get st pos #0))
+  [arm_dpi #10 #1 #0 #4 #0]
+  (assign done (call arm_jcc #0))
+  [arm_bl (get pf getc #0)]
+  [arm_dpi #10 #1 #0 #6 #0]
+  [arm_if #0]
+  [arm_w $E5C80000]
+  [arm_dpi #4 #0 #8 #8 #1]
+  [arm_dpi #2 #0 #4 #4 #1]
+  [p_back #14 loop]
+  [p_here done]
+  [arm_mov #4 #7]
+  [arm_bl (get pf get4 #0)]
+  [arm_dp #10 #1 #0 #3 #4]
+  [arm_if #1]
+  [arm_dpi #13 #0 #6 #0 #1]
+  [arm_dpi #10 #1 #0 #6 #0]
+  [p_back #1 (get pf finish #0)]
+  ; the cells are zeroed, and the input bytes go one to a cell; r8 is their count
+  [arm_movi #10 cellsat]
+  [arm_movi #6 rawat]
+  [arm_movi #0 #0]
+  [arm_mov #1 #10]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #1 #6]
+  (assign done (call arm_jcc #2))
+  [arm_w $E4810004]
+  [arm_w $E4810004]
+  [p_back #14 loop]
+  [p_here done]
+  [arm_mov #8 #5]
+  [arm_movi #4 #0]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #4 #8]
+  (assign done (call arm_jcc #2))
+  [arm_w $E7D6C004]
+  [arm_w $E78AC184]
+  [arm_dpi #4 #0 #4 #4 #1]
+  [p_back #14 loop]
+  [p_here done]
+  [arm_movi #9 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11
+  [arm_movi #12 (get st no #0)]
+  [arm_dpi #13 #0 #14 #0 #0]
+  [arm_dp #10 #1 #0 #12 #0]
+  [arm_dp #6 #1 #14 #14 #1]
+  [arm_halt #3 #11]
+  [arm_mov #5 #0]
+  [arm_movi #6 rawat]
+  [arm_movi #7 (add cellsat (get rg base #2))]
+  [arm_movi #4 #0]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #4 #5]
+  (assign done (call arm_jcc #2))
+  [arm_w $E797C184]
+  [arm_w $E7C6C004]
+  [arm_dpi #4 #0 #4 #4 #1]
+  [p_back #14 loop]
+  [p_here done]
+  [arm_movi #6 #0]
+  [p_back #14 (get pf finish #0)]
+  ; the start, and where a fault goes: it stays there
+  (assign initial (get st pos #0))
+  [p_start]
+  [p_magic #33]
+  [arm_movi #3 (get st ni #0)]
+  [arm_bl (get pf put4 #0)]
+  [arm_movi #3 (get st no #0)]
+  [arm_bl (get pf put4 #0)]
+  [arm_mov #3 #7]
+  [arm_bl (get pf put4 #0)]
+  [p_back #14 serve]
+  (assign done (get st pos #0))
+  [p_back #14 done]
+  [patch #0 cellsat #4]
+  [patch #4 (add $20000001 initial) #4]
+  (assign k #2)
+  (while 14 (lt k #16) (block
+   [patch (mul k #4) (add $20000001 done) #4]
+   (assign k (add k #1))))
+  ; the block: an executable for the secure Arm side of the RP2350, its vector table, the last
+  ; item with the size of both, no next block
+  [patch #64 $FFFFDED3 #4]
+  [patch #68 $10210142 #4]
+  [patch #72 $203 #4]
+  [patch #76 $20000000 #4]
+  [patch #80 $3FF #4]
+  [patch #84 #0 #4]
+  [patch #88 $AB123579 #4]
+  (return #0)))
+
+;;; replace ntail
+ (fn ntail (params ) (locals (r u64) (discard u64)) (returns u64)
+  (block
+  ; the constant bytes, after the code
+  (if (eq (get wm mode #0) #1) (block
+   (return #0)) (block))
+  (assign r #3)
+  (while 150000000 (not (lt (get st regs #0) r)) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    (put wda at r (get st pos #0))
+    [wdcontent (get wrd node r) true]) (block))
+   (assign r (add r #1))))
+  (return #0)))
+
+;;; patch resolve_relocs
+;;; old
+    (assign v (add (u64 65536) (get wda at (sub f (u64 131072)))))
+;;; new
+    (assign v (add $20000000 (get wda at (sub f #131072))))
+;;; end
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (f u64) (m u64) (end u64) (n u64) (i u64) (j u64) (at u64) (discard u64)) (returns u64)
+  (block
+  ; halt 18 unless the program and its stack fit below the cells
+  (assign end (get st pos #0))
+  (assign f #1)
+  (while 150000000 (not (lt (get st funcs #0) f)) (block
+   (if (lt m (get funs distance f)) (block
+    (assign m (get funs distance f))) (block))
+   (assign f (add f #1))))
+  (put st diag #0 #0)
+  (require (not (lt (sub (get pf top #0) $20000000) (add end (add m #256)))) 18)
+  ; the UF2 file: a block of 512 bytes for each 256, written from the last one down over the image
+  (assign n (udiv (add end #255) #256))
+  (put st pos #0 (mul n #512))
+  (assign i n)
+  (while 4096 (lt #0 i) (block
+   (assign i (sub i #1))
+   (assign at (mul i #512))
+   (assign j #256)
+   (while 256 (lt #0 j) (block
+    (assign j (sub j #1))
+    (assign f #0)
+    (if (lt (add (mul i #256) j) end) (block
+     (assign f (cast u64 (get output byte (add (mul i #256) j))))) (block))
+    (put output byte (add (add at #32) j) (cast u8 f))))
+   [patch at $9E5D51570A324655 #8]
+   [patch (add at #8) #8192 #4]
+   [patch (add at #12) (add $20000000 (mul i #256)) #4]
+   [patch (add at #16) #256 #4]
+   [patch (add at #20) i #4]
+   [patch (add at #24) n #4]
+   [patch (add at #28) $E48BFF59 #4]
+   (assign j #288)
+   (while 64 (lt j #508) (block
+    [patch (add at j) #0 #4]
+    (assign j (add j #4))))
+   [patch (add at #508) $AB16F30 #4]))
+  (return (mul n #512))))

@@ -1,0 +1,275 @@
+; Thumb-2 (ARMv7-M) for the Cortex-M processors: a layer on source/armv7-backend.hlir.
+;
+; This file is not a module; see tools/make-target.mjs. That backend writes the code of functions and
+; operations as A32 words, all of them through arm_w. Here arm_w writes the Thumb-2 instruction that
+; does the same, so registers, frames and calls are those of ARMV7-TARGET.md. What Thumb-2 lacks:
+;   a condition on any instruction    an IT instruction before it, and a no-op, so that every place
+;                                     stays a multiple of 4
+;   rsc, an operand shifted by a register: arm_neg and arm_shift are replaced
+;   a load or store more than 255 bytes below its base: the base is moved and, for a store, moved back
+; A word with no translation is refused, category 22. f64 is the library of source/softfloat-backend.hlir:
+; the floating-point unit of these processors is for 32-bit numbers, or not there.
+;
+; With the start and the head of source/armv7-backend.hlir this is a Linux program for the tests
+; (tests/cortexm/run.sh); the targets are in the layers above it.
+
+;;; add
+ (fn sf_drop (params (bytes u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; remove the arguments of a call from the stack
+  [arm_dpi #4 #0 #13 #13 bytes]
+  (return #0)))
+ (fn tw (params (h u64) (l u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; an instruction of two halfwords
+  [le h #2]
+  [le l #2]
+  (return #0)))
+ ; the T32 opcode of an A32 data-processing operation
+ (fn t_op (params (op u64)) (locals ) (returns u64)
+  (block
+  (require (not (eq op #7)) 22)
+  (return (band (lshr $31228D400BA8ED40 (mul op #4)) #15))))
+ ; d = n + (up 1) or - (up 0) a 12-bit constant, without flags
+ (fn t_addw (params (up u64) (d u64) (n u64) (v u64)) (locals ) (returns u64)
+  (block
+  (return (call tw (bor (bor (sub $F2A0 (mul up #160)) (shl (lshr v #11) #10)) n) (bor (shl (band (lshr v #8) #7) #12) (bor (shl d #8) (band v #255)))))))
+ (fn t_imm (params (v u64)) (locals (i u64) (x u64) (r u64)) (returns u64)
+  (block
+  ; the constant of an A32 data-processing instruction (8 bits turned right by twice 4 bits) as the
+  ; bits of a T32 one: i at 26, imm3 at 12, 8 bits at 0
+  (assign x (band v #255))
+  (assign r (mul (band (lshr v #8) #15) #2))
+  (if (or (eq r #0) (eq x #0)) (block (return x)) (block))
+  (while 8 (lt x #128) (block
+   (assign x (shl x #1))
+   (assign r (add r #1))))
+  (if (lt #31 r) (block
+   ; shifted left past the end: a small number
+   (require (lt (sub r #32) #8) 22)
+   (assign x (shl (band v #255) (sub #32 (mul (band (lshr v #8) #15) #2))))
+   (require (lt x #256) 22)
+   (return x)) (block))
+  (require (lt #7 r) 22)
+  (return (bor (bor (shl (lshr r #4) #26) (shl (band (lshr r #1) #7) #12)) (bor (shl (band r #1) #7) (band x #127))))))
+
+;;; replace arm_w
+ (fn arm_w (params (v u64)) (locals (c u64) (f u64) (op u64) (s u64) (n u64) (d u64) (m u64) (k u64) (h u64) (discard u64)) (returns u64)
+  (block
+  (assign c (get af cnd #0))
+  (if (eq c #0) (block (assign c (lshr v #28))) (block
+   (assign c (sub c #1))
+   (put af cnd #0 #0)))
+  (assign f (band (lshr v #25) #7))
+  (assign op (band (lshr v #21) #15))
+  (assign s (band (lshr v #20) #1))
+  (assign n (band (lshr v #16) #15))
+  (assign d (band (lshr v #12) #15))
+  (assign m (band v #15))
+  (if (eq f #5) (block
+   ; b and bl, to be fixed; a conditional b reaches 1 MiB
+   (if (eq (band (lshr v #24) #1) #1) (block
+    (require (eq c #14) 22)
+    (return (call tw $F000 $F800))) (block))
+   (if (eq c #14) (block (return (call tw $F000 $B800))) (block))
+   (return (call tw (bor $F000 (shl c #6)) $8000))) (block))
+  (if (not (eq c #14)) (block
+   [le $BF00 #2]
+   [le (bor $BF08 (shl c #4)) #2]) (block))
+  (if (and (eq f #0) (eq (band v #144) #144)) (block
+   ; products: mul, mla, umull, umlal
+   (assign k (band (lshr v #8) #15))
+   (require (eq (band v $1100060) #0) 22)
+   (if (eq op #0) (block (return (call tw (bor $FB00 m) (bor $F000 (bor (shl n #8) k))))) (block))
+   (if (eq op #1) (block (return (call tw (bor $FB00 m) (bor (shl d #12) (bor (shl n #8) k))))) (block))
+   (require (or (eq op #4) (eq op #5)) 22)
+   (return (call tw (bor (bor $FBA0 (shl (sub op #4) #6)) m) (bor (shl d #12) (bor (shl n #8) k))))) (block))
+  (if (and (eq f #0) (eq (band v $FFFFFF0) $12FFF10)) (block
+   ; bx, and a no-op
+   [le (bor $4700 (shl m #3)) #2]
+   (return (call le $BF00 #2))) (block))
+  (if (eq f #0) (block
+   (if (or (eq op #13) (eq op #15)) (block (assign n #15)) (block))
+   (if (and (lt #7 op) (lt op #12)) (block
+    (require (eq s #1) 22)
+    (assign d #15)) (block))
+   (if (eq (band v #16) #16) (block
+    ; mov of a register shifted by a register
+    (require (eq op #13) 22)
+    (return (call tw (bor (bor $FA00 (band v #96)) (bor (shl s #4) m)) (bor $F000 (bor (shl d #8) (band (lshr v #8) #15)))))) (block))
+   (assign k (band (lshr v #7) #31))
+   (assign h (bor (bor $EA00 (shl (call t_op op) #5)) (bor (shl s #4) n)))
+   (return (call tw h (bor (bor (shl (lshr k #2) #12) (shl d #8)) (bor (bor (shl (band k #3) #6) (lshr (band v #96) #1)) m))))) (block))
+  (if (eq f #1) (block
+   (if (and (eq s #0) (or (eq op #8) (eq op #10))) (block
+    ; movw, movt
+    (assign k (bor (shl n #12) (band v #4095)))
+    (assign h (bor (add $F240 (mul (sub op #8) #64)) (bor (shl (band (lshr k #11) #1) #10) n)))
+    (return (call tw h (bor (shl (band (lshr k #8) #7) #12) (bor (shl d #8) (band k #255)))))) (block))
+   (if (or (eq op #13) (eq op #15)) (block (assign n #15)) (block))
+   (if (and (lt #7 op) (lt op #12)) (block (assign d #15)) (block))
+   (assign k (call t_imm v))
+   (assign h (bor (bor $F000 (lshr k #16)) (bor (shl (call t_op op) #5) (bor (shl s #4) n))))
+   (return (call tw h (bor (band k #65535) (shl d #8))))) (block))
+  ; loads and stores of a word or a byte: h the kind, for a displacement up to 255
+  (assign h (bor (bor $F840 (shl s #4)) n))
+  (if (eq (band (lshr v #22) #1) #1) (block (assign h (sub h #64))) (block))
+  (if (eq f #2) (block
+   (assign k (band v #4095))
+   (if (eq (band v $1A00000) $1800000) (block (return (call tw (add h #128) (bor (shl d #12) k)))) (block))
+   (if (eq (band v $1A00000) $800000) (block
+    ; the base moves afterwards
+    (require (lt k #256) 22)
+    (return (call tw h (bor (shl d #12) (bor $B00 k))))) (block))
+   (require (eq (band v $1A00000) $1000000) 22)
+   (if (lt k #256) (block (return (call tw h (bor (shl d #12) (bor $C00 k))))) (block))
+   (require (and (eq c #14) (not (eq d n))) 22)
+   (if (eq s #1) (block
+    [t_addw #0 d n k]
+    (return (call tw (add (bor (band h $FFF0) d) #128) (shl d #12)))) (block))
+   [t_addw #0 n n k]
+   [tw (add h #128) (shl d #12)]
+   (return (call t_addw #1 n n k))) (block))
+  (if (eq f #3) (block
+   ; the displacement is a register shifted left by at most 3
+   (require (and (eq (band v $1A00070) $1800000) (lt (band (lshr v #7) #31) #4)) 22)
+   (return (call tw h (bor (shl d #12) (bor (shl (band (lshr v #7) #3) #4) m))))) (block))
+  (if (eq f #4) (block
+   ; push and pop of two registers or more
+   (require (or (eq (band (lshr v #16) #4095) $92D) (eq (band (lshr v #16) #4095) $8BD)) 22)
+   (require (not (eq (band v (sub (band v #65535) #1)) #0)) 22)
+   (return (call tw (bor $E000 (band (lshr v #16) #4095)) (band v #65535)))) (block))
+  ; svc 0, and a no-op
+  (require (eq (band v $FFFFFFF) $F000000) 22)
+  [le $DF00 #2]
+  (return (call le $BF00 #2))))
+
+;;; replace fix
+ (fn fix (params (at u64) (dest u64)) (locals (v u64) (up bool) (s u64) (j1 u64) (j2 u64) (h u64) (l u64) (discard u64)) (returns u64)
+  (block
+  ; the branch at `at` goes to dest: v the distance from at + 4, in two's complement
+  (assign up (not (lt dest (add at #4))))
+  (if up (block (assign v (sub dest (add at #4)))) (block (assign v (sub (add at #4) dest))))
+  (assign l (shl (cast u64 (get output byte (add at #3))) #8))
+  (assign h (bor (cast u64 (get output byte at)) (shl (cast u64 (get output byte (add at #1))) #8)))
+  (if (eq (band l $1000) #0) (block
+   (require (lt v #1048576) 18)) (block
+   (require (lt v #16777216) 18)))
+  (if (not up) (block
+   (assign s #1)
+   (assign v (band (sub #0 v) #4294967295))) (block))
+  (if (eq (band l $1000) #0) (block
+   (assign h (bor (band h $FBC0) (bor (shl s #10) (band (lshr v #12) #63))))
+   (assign j1 (band (lshr v #18) #1))
+   (assign j2 (band (lshr v #19) #1))) (block
+   (assign h (bor $F000 (bor (shl s #10) (band (lshr v #12) #1023))))
+   (assign j1 (bxor (bxor (band (lshr v #23) #1) s) #1))
+   (assign j2 (bxor (bxor (band (lshr v #22) #1) s) #1))))
+  (assign l (bor (bor (band l $D000) (bor (shl j1 #13) (shl j2 #11))) (band (lshr v #1) #2047)))
+  [patch at (bor h (shl l #16)) #4]
+  (return #0)))
+
+;;; replace arm_neg
+ (fn arm_neg (params (lo u64) (hi u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the pair = 0 - the pair: its complement and 1; the flags are those of the subtraction
+  [arm_dp #15 #0 lo #0 lo]
+  [arm_dp #15 #0 hi #0 hi]
+  [arm_dpi #4 #1 lo lo #1]
+  [arm_dpi #5 #1 hi hi #0]
+  (return #0)))
+
+;;; replace arm_shift
+ (fn arm_shift (params (kind u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; A = A shifted by the count in r2, 0 to 63: kind 0 left, 1 right, 2 right keeping the sign. What
+  ; moves from one word to the other is shifted in r12 (count below 32) or r14 (from 32 on)
+  [arm_dpi #3 #0 #12 #2 #32]
+  [arm_dpi #2 #1 #14 #2 #32]
+  (if (eq kind #0) (block
+   [arm_sh #13 #0 #1 #0 #1 #0 #2]
+   [arm_sh #13 #0 #12 #0 #0 #1 #12]
+   [arm_dp #12 #0 #1 #1 #12]
+   [arm_sh #13 #0 #14 #0 #0 #0 #14]
+   [arm_if #5]
+   [arm_dp #12 #0 #1 #1 #14]
+   [arm_sh #13 #0 #0 #0 #0 #0 #2]) (block
+   [arm_sh #13 #0 #0 #0 #0 #1 #2]
+   [arm_sh #13 #0 #12 #0 #1 #0 #12]
+   [arm_dp #12 #0 #0 #0 #12]
+   [arm_sh #13 #0 #14 #0 #1 kind #14]
+   [arm_if #5]
+   [arm_dp #12 #0 #0 #0 #14]
+   [arm_sh #13 #0 #1 #0 #1 kind #2]))
+  (return #0)))
+
+;;; add
+ (fn t_movwt (params (at u64) (top bool) (d u64) (v u64)) (locals (h u64)) (returns u64)
+  (block
+  ; movw, or movt, of the 16 bits v, over the instruction at `at`
+  (assign h $F240)
+  (if top (block (assign h $F2C0)) (block))
+  (assign h (bor h (bor (shl (band (lshr v #11) #1) #10) (lshr v #12))))
+  (return (call patch at (bor h (shl (bor (shl (band (lshr v #8) #7) #12) (bor (shl d #8) (band v #255))) #16)) #4))))
+
+;;; replace arm_framesize
+ (fn arm_framesize (params (at u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the movw r12 of frame: the bytes of the function's locals
+  (require (lt size #65536) 18)
+  [t_movwt at false #12 size]
+  (return #0)))
+
+;;; patch resolve_relocs
+;;; old
+    (assign discard (call patch at (bor (bor (u64 3808428032) (shl (band (lshr v (u64 12)) (u64 15)) (u64 16))) (bor (shl lo (u64 12)) (band v (u64 4095)))) (u64 4)))
+    (assign discard (call patch (add at (u64 4)) (bor (bor (u64 3812622336) (shl (lshr v (u64 28)) (u64 16))) (bor (shl lo (u64 12)) (band (lshr v (u64 16)) (u64 4095)))) (u64 4)))) (block
+;;; new
+    [t_movwt at false lo (band v #65535)]
+    [t_movwt (add at #4) true lo (lshr v #16)]) (block
+;;; end
+
+;;; replace tick
+ (fn tick (params ) (locals (discard u64)) (returns u64)
+  (block
+  (if (eq (get sfa on #0) #1) (block
+   (return #0)) (block))
+  [arm_dpi #10 #1 #0 #9 #0]
+  [arm_halt #0 #8]
+  [arm_dpi #2 #0 #9 #9 #1]
+  (return #0)))
+
+;;; patch dcall
+;;; old
+  (if (eq (get wp depthn (u64 0)) (u64 0)) (block
+;;; new
+  (if (or (eq (get wp depthn #0) #0) (eq (get sfa on #0) #1)) (block
+;;; end
+
+;;; replace hslot
+ (fn hslot (params (f u64) (i u64)) (locals ) (returns u64)
+  (block
+  ; not in this target
+  (require false 22)
+  (return #0)))
+
+;;; replace hcall
+ (fn hcall (params (f u64)) (locals ) (returns u64)
+  (block
+  ; not in this target
+  (require false 22)
+  (return #0)))
+
+;;; replace sysfns
+ (fn sysfns (params ) (locals ) (returns u64)
+  (block
+  ; not in this target
+  (require false 22)
+  (return #0)))
+
+;;; patch elf_header
+;;; old
+  (assign discard (call patch (u64 24) (u64 69632) (u64 4)))
+;;; new
+  [patch #24 #69633 #4]
+;;; end

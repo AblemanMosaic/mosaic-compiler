@@ -1,6 +1,6 @@
 # Mosaic Compiler
 
-**r035** writes signed programs for [macOS on Apple silicon](ARM64-TARGET.md), with no Xcode; they are tested with a stand-in for the system library, not yet on a Mac. r034 writes `f64` programs for processors without a floating-point unit: 32-bit RISC-V, Xtensa and ESP32 firmware, with the same bits as on x64. r033 writes the whole language for [ARM64](ARM64-TARGET.md): static Linux programs and Android libraries, and the compiler itself runs on ARM64 Linux, tested on an ARM64 computer. r032 writes [ESP32 firmware](ESP32-TARGET.md): complete images with no SDK that can be loaded into RAM without changing the flash. The RISC-V, Xtensa, ESP32 and Android targets are tested under emulation, not yet on a board or phone. [CHANGELOG.md](CHANGELOG.md) has the earlier releases, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
+**r036** writes firmware for the [Raspberry Pi Pico 2](PICO2-TARGET.md), loaded into RAM without changing the flash. r035 writes signed programs for [macOS on Apple silicon](ARM64-TARGET.md), with no Xcode; they are tested with a stand-in for the system library, not yet on a Mac. r034 writes `f64` programs for processors without a floating-point unit: 32-bit RISC-V, Xtensa and ESP32 firmware, with the same bits as on x64. r033 writes the whole language for [ARM64](ARM64-TARGET.md): static Linux programs and Android libraries, and the compiler itself runs on ARM64 Linux, tested on an ARM64 computer. r032 writes [ESP32 firmware](ESP32-TARGET.md): complete images with no SDK that can be loaded into RAM without changing the flash. The RISC-V, Xtensa, ESP32, Pico 2 and Android targets are tested under emulation, not yet on a board or phone. [CHANGELOG.md](CHANGELOG.md) has the earlier releases, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
 
 ![CI](https://github.com/AblemanMosaic/mosaic-compiler/actions/workflows/ci.yml/badge.svg)
 
@@ -19,7 +19,7 @@ Every Tessera program is a bounded computation: bytes in, bytes out, a fuel limi
 stated limits, tables of declared size, and no other effect unless the module declares it. One
 source compiles to a Windows x64 program, a Linux x64 program, an [ARM64 Linux, macOS](ARM64-TARGET.md) or ARMv7 Linux program,
 a [32-bit RISC-V](RISCV32-TARGET.md) or [Xtensa](XTENSA-TARGET.md) Linux program,
-[ESP32 firmware](ESP32-TARGET.md), an
+[ESP32](ESP32-TARGET.md) or [Pico 2](PICO2-TARGET.md) firmware, an
 [ARM64 Android library](ARM64-TARGET.md) or a WebAssembly module, and the
 targets are held to the same observable behaviour: output, halt code, fuel used and every call
 to the platform.

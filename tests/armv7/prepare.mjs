@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {makeTarget} from "../../tools/make-target.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "../..");
 const out = process.argv[2];
 if (!out) { console.error("usage: node tests/armv7/prepare.mjs OUT [--full]"); process.exit(2); }
@@ -42,6 +43,8 @@ for (const f of ["console", "clock", "file", "args", "save", "sparse"]) fs.copyF
 fs.copyFileSync(path.join(root, "tests/system-file-data.txt"), path.join(system, "system-file-data.txt"));
 for (const f of ["difftest.sh", "arith.sh", "float.sh", "system.sh", "hostcall.mjs", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
 for (const t of ["armv7", "riscv32", "xtensa", "arm64-linux", "arm64-android", "arm64-macos"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
+// the Thumb-2 code of the pico2 target without the chip, for tests/pico2/thumb.sh
+makeTarget("thumb", ["armv7", "softfloat"], path.resolve(out, "thumb-growable-compiler-v1.hlir"));
 fs.copyFileSync(path.join(here, "../riscv32/run.sh"), path.join(out, "run-riscv32.sh"));
 fs.copyFileSync(path.join(here, "../riscv32/strict.mjs"), path.join(out, "strict.mjs"));
 for (const [f, to] of [["run.sh", "run-xtensa.sh"], ["strict.sh", "strict-xtensa.sh"], ["strict.hlir", "strict.hlir"]])

@@ -1,5 +1,15 @@
 # Mosaic Compiler changelog
 
+## r036
+
+- Add the `pico2` target: complete firmware for the Raspberry Pi Pico 2 (RP2350, Arm Cortex-M33) from
+  Tessera stream modules, `f64` included, as a UF2 file that the board's loader puts into RAM. It is
+  tested in a model of the chip and, as Linux programs, under emulation, not yet on a board. See
+  [PICO2-TARGET.md](PICO2-TARGET.md).
+- `source/thumb-backend.hlir` writes the ARMv7 target's instructions as Thumb-2, for this and later
+  Cortex-M targets.
+- `tests/firmware.mjs`: the firmware tests of the ESP32, now for both chips.
+
 ## r035
 
 - New target `arm64-macos`: Mach-O programs for Apple silicon, system programs included. The compiler
