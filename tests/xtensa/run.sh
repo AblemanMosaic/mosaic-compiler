@@ -7,7 +7,7 @@
 #    run again in strict.hlir, an interpreter in Tessera that stops on a misaligned access, an
 #    address outside the program's memory or an instruction the target does not use;
 # 3. the arithmetic records (tests/armv7/arith.sh), and a sample of them in the interpreter, which
-#    must also stop on nine wrong programs.
+#    must also stop on nine wrong programs; the floating-point records (tests/armv7/float.sh).
 # The emulated processor is a de212: qemu has no LX6, and the target writes only instructions that
 # both have. Exit status 0: everything equal.
 set -u
@@ -50,4 +50,6 @@ for f in "$OUT"/arith/rec/r*; do
   "$OUT/arith/arith.x86" < "$f" > "$W/o"; echo "$OUT/arith/arith.arm $f $? $(od -An -v -tx1 "$W/o" | tr -d ' \n')" >> "$OUT/results-arith"
 done
 bash "$OUT/strict-xtensa.sh" "$OUT/strict-xtensa" "$OUT/results-arith" || bad=1
+# the floating-point records of tests/armv7: the library gives the bits of an x86-64 processor
+cp -r "$OUT/float" "$OUT/work-xtensa/"; bash "$OUT/float.sh" "$X86" "$CC" "$OUT/work-xtensa/float" || bad=1
 exit $bad

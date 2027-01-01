@@ -3,6 +3,6 @@
 //   node tools/make-esp32.mjs [--check]
 //
 // From source/growable-compiler-v1.hlir, source/xtensa-backend.hlir and, on top of it,
-// source/esp32-backend.hlir, by tools/make-target.mjs.
+// source/esp32-backend.hlir; for f64 source/softfloat-backend.hlir with source/f64-library.hlir; by tools/make-target.mjs.
 import { makeTarget } from "./make-target.mjs";
-makeTarget("esp32", ["xtensa"]);
+makeTarget("esp32", ["softfloat", "xtensa"]);

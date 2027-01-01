@@ -14,8 +14,9 @@ Both targets build on Windows and Linux x64 and on Linux ARM64, with the native 
 (`--engine native`) or the hosted one (the default), and give the same bytes. `--refusal-exit N`
 works for `arm64-linux` as for `armv7-linux` ([ARMV7-TARGET.md](ARMV7-TARGET.md)).
 
-**What has been tested:** everything below, under `qemu-aarch64`. These tests have not run a program
-on an ARM64 processor, and no Android system has loaded a library.
+**What has been tested:** everything below, under `qemu-aarch64`; and on an ARM64 Linux computer, in CI
+(`tests/arm64/examples.mjs`): the compiler rebuilds itself, and the examples and the floating-point
+records give the recorded results. No Android system has loaded a library.
 
 ## What is compiled
 

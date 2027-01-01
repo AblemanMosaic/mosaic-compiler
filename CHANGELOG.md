@@ -1,5 +1,15 @@
 # Mosaic Compiler changelog
 
+## r034
+
+- `f64` on `riscv32-linux`, `xtensa-linux` and `esp32`, with the bits of the other targets. The
+  operations are a library in Tessera, `source/f64-library.hlir`; the compiler puts the functions a
+  program uses after the program's own (`source/softfloat-backend.hlir`). They take no fuel and no
+  call depth. Programs without `f64` are unchanged on these targets.
+- The ARM64 Linux compiler and its programs have now run on an ARM64 computer, in CI.
+- The tests of these targets now include the floating-point records, and all targets get
+  `tests/armv7/cases/float_rules.hlir`: fuel to the unit, call depth and domain halts around `f64`.
+
 ## r033
 
 - Add the `arm64-linux` target: static ARM64 Linux programs from the whole language, `f64`, system

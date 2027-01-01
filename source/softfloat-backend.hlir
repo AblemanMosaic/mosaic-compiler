@@ -1,0 +1,239 @@
+; f64 for the targets without a floating-point unit: a layer under their own backends.
+;
+; This file is not a module; see tools/make-target.mjs. The operations are functions of
+; source/f64-library.hlir. tools/make-target.mjs puts the text of that library into the compiler (in
+; sf_text, without comments and tests), with the place of each operation's function in it (sf_index).
+; A program that uses an operation gets the functions it needs: after the program's own functions
+; the text is read and declared as source is, and what is called is compiled by the same code.
+;
+; The library is no part of the program's account: its functions take no fuel and no call depth (tick
+; and dcall look at sfa on), and its names are apart from the program's (same). Its stack is counted.
+;
+; The backend above gives sf_drop: remove bytes from the stack. Arguments are 8 bytes each, pushed in
+; order, as for the program's functions; the result is in A.
+
+;;; arena
+ ; on: 1 while the library is compiled. size: bytes of its text. first: its first function
+ (arena sfa 1 (record (on u64) (size u64) (words u64) (first u64) (stack u64)))
+ (arena sfw 2048 (record (w u64)))
+ (arena sfm 64 (record (node u64) (used u64)))
+
+;;; add
+ (fn sf_put (params (a u64) (c u64) (d u64) (e u64) (f u64) (g u64) (h u64) (i u64)) (locals (n u64)) (returns u64)
+  (block
+  (assign n (get sfa words #0))
+  (put sfw w n a)
+  (put sfw w (add n #1) c)
+  (put sfw w (add n #2) d)
+  (put sfw w (add n #3) e)
+  (put sfw w (add n #4) f)
+  (put sfw w (add n #5) g)
+  (put sfw w (add n #6) h)
+  (put sfw w (add n #7) i)
+  (put sfa words #0 (add n #8))
+  (return #0)))
+ (fn sf_call (params (op u64) (words u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; call the function of operation op, whose arguments are on the stack; they are removed
+  (if (eq (get wm mode #0) #1) (block
+   (return #0)) (block))
+  (put st libuse #0 #1)
+  [reloc_call (add #65536 (call sf_index op))]
+  [sf_drop (mul words #8)]
+  (return #0)))
+ (fn sf_scan (params ) (locals (i u64) (z u64) (depth u64) (n u64) (c u64) (more bool) (start u64) (discard u64)) (returns u64)
+  (block
+  ; read the text, which follows the program's source (byte), as scan reads that: one space between
+  ; words, no comments. Each form at the outside is a function; its node goes to sfm
+  (assign i (len input))
+  (assign z (add i (get sfa size #0)))
+  (assign n (get st nodes #0))
+  (while 150000000 (lt i z) (block
+   (assign c (call byte i))
+   (if (eq c #32) (block
+    (assign i (add i #1))) (block
+    (if (eq c #41) (block
+     (put tr end (get ps node depth) (add n #1))
+     (assign depth (sub depth #1))
+     (assign i (add i #1))) (block
+     (assign n (add n #1))
+     (put src at n #0)
+     (if (eq depth #0) (block
+      (put sfm node start n)
+      (assign start (add start #1))) (block
+      [attach depth n]))
+     (if (eq c #40) (block
+      (put tr kind n #1)
+      (assign depth (add depth #1))
+      (put ps node depth n)
+      (put ps last depth #0)
+      (assign i (add i #1))) (block
+      (put tr kind n #2)
+      (put tr start n i)
+      (assign more true)
+      (while 150000000 more (block
+       (assign i (add i #1))
+       (assign more (not (call delim (call byte i))))))
+      (put tr extent n (sub i (get tr start n)))
+      (put tr end n (add n #1))))))))))
+  (put st nodes #0 n)
+  (return start)))
+ (fn sf_mark (params (from u64)) (locals (i u64) (t u64) (discard u64)) (returns u64)
+  (block
+  ; the calls of the library among the relocations after `from`: their functions are needed
+  (assign i (add from #1))
+  (while 150000000 (not (lt (get st relocs #0) i)) (block
+   (assign t (get rl target i))
+   (if (and (not (lt t #65536)) (lt t #131072)) (block
+    (assign t (add (get sfa first #0) (sub t #65536)))
+    (put rl target i t)) (block))
+   (if (and (not (lt t (get sfa first #0))) (lt t #65536)) (block
+    (put sfm used (sub t (get sfa first #0)) #1)) (block))
+   (assign i (add i #1))))
+  (return #0)))
+ (fn sf_stack (params (k u64)) (locals (f u64) (n u64) (end u64) (d u64)) (returns u64)
+  (block
+  ; the stack of library function k with what it calls, all of them before it, on top of the program's
+  (assign f (add (get sfa first #0) k))
+  (assign n (get sfm node k))
+  (assign end (get tr end n))
+  (assign d (get sfa stack #0))
+  (while 150000000 (lt n end) (block
+   (if (andthen (eq (get anno binding n) #4) (lt d (get funs distance (get anno ref n)))) (block
+    (assign d (get funs distance (get anno ref n)))) (block))
+   (assign n (add n #1))))
+  (assign d (add d (get funs weight f)))
+  (put funs distance f d)
+  (return d)))
+
+;;; replace byte
+ (fn byte (params (i u64)) (locals ) (returns u64)
+  (block
+  (if (lt i (len input)) (block
+   (return (cast u64 (get input byte i)))) (block))
+  ; after the source, the text of the library
+  (assign i (sub i (len input)))
+  (require (lt i (get sfa size #0)))
+  (return (band (lshr (get sfw w (lshr i #3)) (mul (band i #7) #8)) #255))))
+
+;;; patch same
+;;; old
+  (assign i (u64 0))
+;;; new
+  ; a name of the library and one of the program are two names
+  (if (not (eq (lt (get tr start a) (len input)) (lt (get tr start b) (len input)))) (block
+   (return false)) (block))
+  (assign i #0)
+;;; end
+
+;;; patch main
+;;; old
+  (assign discard (call resource_check))
+;;; new
+  (put sfa stack #0 (call resource_check))
+;;; end
+
+;;; replace emitlib
+ (fn emitlib (params ) (locals (n u64) (k u64) (r u64) (discard u64)) (returns u64)
+  (block
+  ; The part of the library the program uses, after its own functions
+  (put st extended #0 #1)
+  [sf_text]
+  (assign n (call sf_scan))
+  (put sfa first #0 (add (get st funcs #0) #1))
+  (while 64 (lt k n) (block
+   [declarefn (get sfm node k)]
+   (assign k (add k #1))))
+  [sf_mark #0]
+  (put sfa on #0 #1)
+  ; a function calls only functions before it
+  (while 64 (lt #0 k) (block
+   (assign k (sub k #1))
+   (if (eq (get sfm used k) #1) (block
+    (assign r (get st relocs #0))
+    [lowerfn (get sfm node k)]
+    [sf_mark r]) (block))))
+  (put sfa on #0 #0)
+  (while 64 (lt k n) (block
+   (if (eq (get sfm used k) #1) (block
+    (require (not (lt #524288 (call sf_stack k))) 18)) (block))
+   (assign k (add k #1))))
+  (return #0)))
+
+;;; replace float_binary
+ (fn float_binary (params (op u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; the left operand in A, the right one in C, as bits
+  (assign k #99)
+  (if (eq op #6579297) (block (assign k #0)) (block))
+  (if (eq op #6452595) (block (assign k #1)) (block))
+  (if (eq op #7107949) (block (assign k #2)) (block))
+  (if (eq op #1986618470) (block (assign k #3)) (block))
+  (if (eq op #29029) (block (assign k #17)) (block))
+  (if (eq op #29804) (block (assign k #18)) (block))
+  (require (lt k #99) 15)
+  [push #0]
+  [push #1]
+  [sf_call k #2]
+  (if (lt #16 k) (block
+   (return #4)) (block))
+  (return #5)))
+
+;;; replace unary_math
+ (fn unary_math (params (op u64) (t u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; The operand is in A (f64 bits, or an integer for itof and utof); the result goes back in A.
+  (if (or (eq op #1718580329) (eq op #1718580341)) (block
+   (require (or (eq t #3) (and (eq op #1718580329) (not (lt t #6)))) 15)) (block
+   (require (eq t #5) 15)))
+  (if (eq op #1935827302) (block
+   ; fabs: the sign bit off
+   [const #1 #9223372036854775807]
+   [rr #33 #0 #1 #1]
+   (return #5)) (block))
+  (if (eq op #28556934343126630) (block
+   ; fnegate: the sign bit turned, by an addition that loses its carry
+   [const #1 #9223372036854775808]
+   [rr #1 #0 #1 #1]
+   (return #5)) (block))
+  (assign k #99)
+  (if (eq op #500136244070) (block (assign k #5)) (block))
+  (if (eq op #125822936311398) (block (assign k #6)) (block))
+  (if (eq op #465624720230) (block (assign k #7)) (block))
+  (if (eq op #110425579418214) (block (assign k #8)) (block))
+  (if (eq op #109326067987558) (block (assign k #9)) (block))
+  (if (eq op #1718580329) (block (assign k #12)) (block))
+  (if (eq op #1718580341) (block (assign k #13)) (block))
+  (if (eq op #1852404582) (block (assign k #14)) (block))
+  (if (eq op #1936679782) (block (assign k #15)) (block))
+  (if (eq op #1768911974) (block (assign k #16)) (block))
+  (require (lt k #99) 20)
+  [push #0]
+  (if (and (lt #5 k) (lt k #10)) (block
+   [const #0 k]
+   [push #0]
+   [sf_call k #2]
+   (return #5)) (block))
+  (if (or (eq k #14) (eq k #15)) (block
+   [const #0 (sub k #14)]
+   [push #0]
+   [sf_call k #2]
+   (return #5)) (block))
+  [sf_call k #1]
+  (if (eq k #16) (block
+   (return #3)) (block))
+  (return #5)))
+
+;;; patch expression
+;;; old
+         (assign discard (call pop (u64 1)))
+         (assign discard (call pop (u64 2)))
+         (assign discard (call le (u64 1101243094148270182) (u64 8)))
+   (assign discard (call le (u64 14181956238507952494) (u64 8)))
+   (assign discard (call le (u64 9083558579872070114) (u64 8)))
+   (assign discard (call b (u64 208)))
+;;; new
+         ; a and b are on the stack, c in A
+         [push #0]
+         [sf_call #4 #3]
+;;; end

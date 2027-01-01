@@ -167,7 +167,7 @@
       "message": "The compiler for armv7-linux, riscv32-linux, xtensa-linux, esp32, arm64-linux or arm64-android does not write this. The source may be valid Tessera for the other targets.",
       "causes": [
         "(bind window_io ...): only win64 and linux have a window",
-        "f64 arithmetic, (effects system) or (effects platform): riscv32-linux, xtensa-linux and esp32 have integer programs over standard input and output only",
+        "(effects system) or (effects platform): riscv32-linux, xtensa-linux and esp32 have programs over standard input and output only",
         "(effects system): an arm64-android library has no console, files or arguments; (effects platform) with a host table is in the target",
         "(bind native_exec ...): the machine code it runs is x64",
         "a module named native_compiler: the compiler itself does not run on 32-bit ARM, RISC-V or Xtensa"

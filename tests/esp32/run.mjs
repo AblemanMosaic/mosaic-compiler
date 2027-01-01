@@ -4,7 +4,7 @@
 // Every case program is compiled for this host and for the ESP32. All its inputs go to the ESP32
 // program as requests of one serial session, in chip.hlir, a model of the chip written in Tessera;
 // each answer must have the host program's exit status and output. Then the largest module that
-// fits, and every 16th arithmetic record. Each session also has a damaged
+// fits, every 16th arithmetic record and every 50th floating-point one. Each session also has a damaged
 // request, one with a wrong length and one that is too long. PART/PARTS runs every PARTS-th program.
 import fs from "node:fs";
 import os from "node:os";
@@ -123,6 +123,19 @@ if (mine === 1 % parts) { // the largest module that fits: it writes over all it
     steps += r.steps;
     some.forEach((x, k) => { const w = run(a, x); runs++; if (got[k].status !== w.status || (w.status === 0 && !got[k].out.equals(w.out))) fail(`arithmetic record ${x.toString("hex")}: ${got[k].status}, not ${w.status}`); });
   }
+}
+{ // the floating-point records, every 50th, 20 to a request: the results of the host's processor
+  const source = Buffer.from(fs.readFileSync(path.join(cases, "../float/float.hlir"), "latin1").replace("(input 2000000) (output 1000000)", "(input 500) (output 200)"));
+  const records = fs.readFileSync(path.join(cases, "../float/float.records")), a = build(host, source, "float" + exe).file, b = build(esp, source, "float.bin").bytes, list = [];
+  for (let i = 50 * mine; (i + 1) * 25 <= records.length; i += 50 * parts) list.push(records.subarray(i * 25, i * 25 + 25));
+  const requests = []; for (let i = 0; i < list.length; i += 20) requests.push(Buffer.concat(list.slice(i, i + 20)));
+  for (let i = 0; i < requests.length; i += 10) {
+    const some = requests.slice(i, i + 10), r = session(b, Buffer.concat(some.map(request))), got = r.stopped ? [] : answers(r.sent);
+    if (got.length !== some.length) { fail(`floating point: ${r.stopped ?? got.length}`); continue; }
+    steps += r.steps;
+    some.forEach((x, k) => { const w = run(a, x); runs++; if (w.status !== 0 || got[k].status !== 0 || !got[k].out.equals(w.out)) fail(`floating-point request ${i + k}: ${got[k].status}`); });
+  }
+  console.log(`floating point: ${list.length} records on the chip`);
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`ESP32: ${programs} programs, ${runs} requests, ${steps} instructions, refused by both ${refusedBoth}, not in the target ${outside.length} (${outside.join(" ")}), too large for the chip ${small.length} (${small.join(" ")}), failures ${bad}`);

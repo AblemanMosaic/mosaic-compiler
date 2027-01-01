@@ -2,10 +2,10 @@
 # The RISC-V RV32IM cross-target tests (Linux x86-64, needs qemu-riscv32).
 #   bash run.sh X86_64_LINUX_COMPILER OUT      OUT made by: node tests/armv7/prepare.mjs OUT
 # 1. the x86-64 compiler builds the RISC-V compiler from its source (twice: the same bytes);
-# 2. a jump too long for the target is refused; every case program is compiled for both targets and run on the same inputs: the same
-#    output bytes and exit code (tests/armv7/difftest.sh), then run again in strict.mjs, which
-#    stops on a misaligned access or an instruction outside RV32IM;
-# 3. the arithmetic records (tests/armv7/arith.sh).
+# 2. a jump too long for the target is refused; every case program is compiled for both targets
+#    and run on the same inputs: the same output bytes and exit code (tests/armv7/difftest.sh), then
+#    run again in strict.mjs, which stops on a misaligned access or an instruction outside RV32IM;
+# 3. the arithmetic records and the floating-point records (tests/armv7/arith.sh, float.sh).
 # The emulated processor has the integer and multiply instructions alone: no compressed, atomic or
 # floating-point ones, so a program that used any other would stop.
 # Exit status 0: everything equal.
@@ -23,4 +23,6 @@ export TARGET_RESULTS="$OUT/results-riscv32"; : > "$TARGET_RESULTS"
 bash "$OUT/difftest.sh" "$X86" "$CC" "$OUT/work-riscv32" "$OUT"/cases/* || bad=1
 node "$OUT/strict.mjs" / "$TARGET_RESULTS" || bad=1
 bash "$OUT/arith.sh" "$X86" "$CC" "$OUT/arith" || bad=1
+# the floating-point records of tests/armv7: the library gives the bits of an x86-64 processor
+cp -r "$OUT/float" "$OUT/work-riscv32/"; bash "$OUT/float.sh" "$X86" "$CC" "$OUT/work-riscv32/float" || bad=1
 exit $bad

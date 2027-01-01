@@ -1,0 +1,41 @@
+; f64 outside the arithmetic records: names, region parameters, calls and call depth next to the
+; operations, and the halts of their domains. Input: 0 and some bytes, the values; 1 to 9 a halt.
+; Functions have names that a software library might use, and the recursion goes to its limit with an
+; operation in the deepest call: an operation is no call of the program. The fuel is what the longest
+; input takes, and float_fuel one unit short of it, so an operation costs the same on every target.
+(module float_fuel (profile sh2) (entry main)
+ (fuel 495) (effects bounded_stream) (input 16) (output 128) (depth 5)
+ (define half (f64 0.5))
+ (arena body 4 (record (id u64) (pos f64 3)))
+ (fn f0 (params (a f64) (c f64)) (locals ) (returns f64)
+  (block (return (fdiv a (add c (f64 1.25))))))
+ (fn f64add (params (t (record (id u64) (pos f64 3))) (n u64) (x f64)) (locals (k u64)) (returns f64)
+  (block
+   (assign x (fnegate (fabs x)))
+   (if (lt n (u64 1)) (block (return (fsqrt (ffma x x (geta t pos (u64 1) (u64 2)))))) (block))
+   (assign k (add n (u64 2)))
+   (puta t pos (urem n (u64 4)) (urem k (u64 3)) (mul x (itof n)))
+   (return (sub (call f64add t (sub n (u64 1)) (mul x half)) (utof k)))))
+ (fn trig (params (x f64)) (locals ) (returns u64)
+  (block (return (ftoi x))))
+ (fn main (params) (locals (i u64) (k u64) (x f64) (y f64) (b bool)) (returns u64)
+  (block
+   (assign k (cast u64 (get input byte (u64 0))))
+   (if (eq k (u64 1)) (block (assign i (call trig (fdiv y y)))) (block))
+   (if (eq k (u64 2)) (block (assign i (call trig (f64 9223372036854775808)))) (block))
+   (if (eq k (u64 3)) (block (assign i (call trig (f64 -9223372036854777856)))) (block))
+   (if (eq k (u64 4)) (block (assign x (fsin (f64 1647100)))) (block))
+   (if (eq k (u64 5)) (block (assign x (fcos (fdiv (f64 -1) y)))) (block))
+   (if (eq k (u64 6)) (block (assign x (fsin (fsqrt (f64 -2))))) (block))
+   (if (eq k (u64 7)) (block (assign x (call f64add body (u64 5) half))) (block))
+   (if (eq k (u64 8)) (block (assign i (call trig (f64 -9223372036854775808))) (putword output byte (u64 0) i) (return (u64 8))) (block))
+   (if (eq k (u64 9)) (block (require (lt (f64 2) (fround (f64 2.5))) 19)) (block))
+   (put body id (u64 1) (len input))
+   (puta body pos (u64 1) (u64 2) (f64 0.1))
+   (for 16 i (u64 1) (len input) (block
+    (assign y (fdiv (itof (cast u64 (get input byte i))) (f64 7)))
+    (assign x (add (mul x (f64 1.0625)) (sub (fsin y) (fcos (call f0 y x)))))
+    (assign b (orelse (lt x y) (eq (ffloor x) (fceil x))))
+    (if b (block (assign x (call f64add body (u64 4) x))) (block (assign x (ftrunc (mul x y)))))
+    (putword output byte (mul (sub i (u64 1)) (u64 8)) (cast u64 x))))
+   (return (mul (sub i (u64 1)) (u64 8))))))

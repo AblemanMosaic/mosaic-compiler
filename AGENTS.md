@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r033 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r034 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -16,14 +16,16 @@ For production changes follow [the recovery checks](production/README.md). Prese
 - `--target armv7-linux` writes ARMv7 Linux programs (`ARMV7-TARGET.md`). Its compiler source is
   generated: edit `source/armv7-backend.hlir`, then run `node tools/make-armv7.mjs`, also after any
   change to `source/growable-compiler-v1.hlir`.
-- `--target riscv32-linux` writes RV32IM Linux programs (`RISCV32-TARGET.md`), integer stream modules
+- `--target riscv32-linux` writes RV32IM Linux programs (`RISCV32-TARGET.md`), stream modules
   only. In the same way: `source/riscv32-backend.hlir`, `node tools/make-riscv32.mjs`.
-- `--target xtensa-linux` writes Xtensa LX6 Linux programs (`XTENSA-TARGET.md`), integer stream modules
+- `--target xtensa-linux` writes Xtensa LX6 Linux programs (`XTENSA-TARGET.md`), stream modules
   only. In the same way: `source/xtensa-backend.hlir`, `node tools/make-xtensa.mjs`.
-- `--target esp32` writes ESP32 firmware images (`ESP32-TARGET.md`), integer stream modules only:
+- `--target esp32` writes ESP32 firmware images (`ESP32-TARGET.md`), stream modules only:
   `source/esp32-backend.hlir` on top of the Xtensa one, `node tools/make-esp32.mjs`, also after any
   change to `source/xtensa-backend.hlir`. Never write an image to the flash of a board without its
   owner's word: load it into RAM.
+- `f64` on those three targets is `source/f64-library.hlir`, compiled into each program that needs it
+  (`source/softfloat-backend.hlir`). After a change to either, run the three tools again.
 - `--target arm64-linux` and `--target arm64-android` write ARM64 programs and shared libraries
   (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layer `source/arm64-android-backend.hlir`,
   `node tools/make-arm64.mjs` for both.

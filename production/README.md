@@ -49,4 +49,6 @@ In r032 it was captured again for the `esp32` target in `tools/mosaic.mjs`. The 
 
 In r033 it was captured again for the `arm64-linux` target in `tools/mosaic.mjs`.
 
+In r034 it was captured again because `production/capture.py` leaves out two new files, `source/softfloat-backend.hlir` and `source/f64-library.hlir`; the sources in the model are those of r033.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

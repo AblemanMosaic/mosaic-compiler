@@ -2,6 +2,7 @@
 //
 //   node tools/make-riscv32.mjs [--check]
 //
-// From source/growable-compiler-v1.hlir and source/riscv32-backend.hlir, by tools/make-target.mjs.
+// From source/growable-compiler-v1.hlir, source/riscv32-backend.hlir and, for f64,
+// source/softfloat-backend.hlir with source/f64-library.hlir, by tools/make-target.mjs.
 import { makeTarget } from "./make-target.mjs";
-makeTarget("riscv32");
+makeTarget("riscv32", ["softfloat"]);

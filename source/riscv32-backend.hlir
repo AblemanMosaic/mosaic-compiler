@@ -34,6 +34,11 @@
  (arena af 1 (record (kind u64) (d u64) (s u64) (imm u64) (eak u64) (udm u64) (sdm u64) (umo u64) (smo u64)))
 
 ;;; add
+ (fn sf_drop (params (bytes u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; remove the arguments of a call from the stack
+  [rv_i $13 #2 #2 bytes]
+  (return #0)))
  ; instructions: op holds the fixed bits. rv_r: rd, rs1, rs2. rv_i: rd, rs1 and a 12-bit constant
  ; (32-bit two's complement). rv_s: a store of rs2 at rs1 + the constant
  (fn rv_r (params (op u64) (rd u64) (r1 u64) (r2 u64)) (locals (discard u64)) (returns u64)
@@ -645,7 +650,7 @@
   (block
   ; a call of one of the module's functions. With (depth N) the count of active calls is a cell
   ; after the arenas: halt 32 when it is N already; one more during the call.
-  (if (eq (get wp depthn #0) #0) (block
+  (if (or (eq (get wp depthn #0) #0) (eq (get sfa on #0) #1)) (block
    (return (call reloc_call f))) (block))
   (assign off (mul (get wp depthcell #0) #8))
   (assign rb (call rv_ea #20 off))
@@ -686,29 +691,10 @@
 ;;; replace tick
  (fn tick (params ) (locals (discard u64)) (returns u64)
   (block
+  (if (eq (get sfa on #0) #1) (block
+   (return #0)) (block))
   [rv_halt #0 #9 #8]
   [rv_i $13 #9 #9 $FFFFFFFF]
-  (return #0)))
-
-;;; replace float_binary
- (fn float_binary (params (op u64)) (locals ) (returns u64)
-  (block
-  ; not in this target
-  (require false 22)
-  (return #0)))
-
-;;; replace unary_math
- (fn unary_math (params (op u64) (t u64)) (locals ) (returns u64)
-  (block
-  ; not in this target
-  (require false 22)
-  (return #0)))
-
-;;; replace emitlib
- (fn emitlib (params ) (locals ) (returns u64)
-  (block
-  ; not in this target
-  (require false 22)
   (return #0)))
 
 ;;; replace hslot
@@ -1360,12 +1346,3 @@
    [rv_li #13 #0]
 ;;; end
 
-;;; patch expression
-;;; old
-         (assign discard (call le (u64 1101243094148270182) (u64 8)))
-   (assign discard (call le (u64 14181956238507952494) (u64 8)))
-   (assign discard (call le (u64 9083558579872070114) (u64 8)))
-   (assign discard (call b (u64 208)))
-;;; new
-         (require false 22)
-;;; end

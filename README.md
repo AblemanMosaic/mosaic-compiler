@@ -1,6 +1,6 @@
 # Mosaic Compiler
 
-**r033** writes the whole language for [ARM64](ARM64-TARGET.md): static Linux programs and Android libraries, and the compiler itself runs on ARM64 Linux. Tested under emulation, not yet on a board or phone. r032 writes [ESP32 firmware](ESP32-TARGET.md): complete images for the original ESP32 from integer modules, with no SDK, that can be loaded into RAM without changing the flash. They are tested in a model of the chip, not yet on a board. r031 added an [Xtensa Linux target](XTENSA-TARGET.md): static programs from integer modules, in instructions the original ESP32 processor (LX6) has. It is tested under emulation and does not write firmware. r030 added an [ARM64 Android target](ARM64-TARGET.md): shared libraries with a C and a JNI entry, for a part of the language that includes the compiler itself. It is tested under emulation, not yet on a phone. r029 added a [RISC-V Linux target](RISCV32-TARGET.md): static RV32IM programs from integer modules that read standard input and write standard output, tested under emulation. r028 completed the [ARMv7 Linux target](ARMV7-TARGET.md): static programs for 32-bit ARM with no assembler, linker or C library, now with `f64` (the same bits as on x64), files, arguments and a clock. The language and the Windows, Linux x64 and WebAssembly outputs are unchanged. r026 added [reproducible native recovery with Mosaic Meta Compiler (MoMeCom)](production/README.md), which is optional for ordinary builds.
+**r034** writes `f64` programs for processors without a floating-point unit: 32-bit RISC-V, Xtensa and ESP32 firmware, with the same bits as on x64. r033 writes the whole language for [ARM64](ARM64-TARGET.md): static Linux programs and Android libraries, and the compiler itself runs on ARM64 Linux, tested on an ARM64 computer. r032 writes [ESP32 firmware](ESP32-TARGET.md): complete images with no SDK that can be loaded into RAM without changing the flash. The RISC-V, Xtensa, ESP32 and Android targets are tested under emulation, not yet on a board or phone. [CHANGELOG.md](CHANGELOG.md) has the earlier releases, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
 
 ![CI](https://github.com/AblemanMosaic/mosaic-compiler/actions/workflows/ci.yml/badge.svg)
 
@@ -18,8 +18,8 @@ for limits.
 Every Tessera program is a bounded computation: bytes in, bytes out, a fuel limit, loops with
 stated limits, tables of declared size, and no other effect unless the module declares it. One
 source compiles to a Windows x64 program, a Linux x64 program, an [ARM64 Linux](ARM64-TARGET.md) or ARMv7 Linux program,
-a [32-bit RISC-V](RISCV32-TARGET.md) or [Xtensa](XTENSA-TARGET.md) Linux program (integer modules),
-[ESP32 firmware](ESP32-TARGET.md) (integer modules), an
+a [32-bit RISC-V](RISCV32-TARGET.md) or [Xtensa](XTENSA-TARGET.md) Linux program,
+[ESP32 firmware](ESP32-TARGET.md), an
 [ARM64 Android library](ARM64-TARGET.md) or a WebAssembly module, and the
 targets are held to the same observable behaviour: output, halt code, fuel used and every call
 to the platform.

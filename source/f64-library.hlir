@@ -1,0 +1,363 @@
+; Software floating point for the targets without an f64 unit, in integer Tessera.
+;
+; A value is the 64 bits of an IEEE 754 binary64 number. Every operation gives the bits the other
+; targets give: rounded to nearest, ties to even, subnormals included; a NaN result is the first NaN
+; operand, made quiet, or FFF8000000000000; fsin and fcos are Mosaic's own (the operations of
+; wasm/sh2-wasm-f64-strict.js in the same order); fsin, fcos and ftoi halt with code 5 outside their
+; domain, by a product that does not fit. No division, no table, and a function calls only functions
+; before it. tools/make-target.mjs puts the functions up to f64op into the compilers of the targets
+; that need them (source/softfloat-backend.hlir).
+;
+; f64op is the one entry. op: 0 add, 1 sub, 2 mul, 3 fdiv, 4 ffma, 5 fsqrt, 6 ffloor, 7 fceil,
+; 8 fround, 9 ftrunc, 10 fabs, 11 fnegate, 12 itof, 13 utof, 14 fsin, 15 fcos, 16 ftoi, 17 eq, 18 lt.
+;
+; As a module by itself it is that entry with a main for tests: input records of 25 bytes (op, a, b,
+; c; 19 and 20 are itof of an i64 and an i32), output 9 bytes each (the result and 0, or 0 and the
+; halt code of an operand outside the domain).
+(module f64_library (profile sh2) (entry main)
+ (fuel 150000000) (effects bounded_stream) (input 2000000) (output 1000000)
+ (define sign (u64 9223372036854775808))
+ (define magnitude (u64 9223372036854775807))
+ (define infinity (u64 9218868437227405312))
+ (define quiet (u64 2251799813685248))
+ (define no_number (u64 18444492273895866368))
+ (define hidden (u64 4503599627370496))
+ (define fraction (u64 4503599627370495))
+ (define one (u64 4607182418800017408))
+
+ (fn is_nan (params (x u64)) (locals ) (returns bool)
+  (block (return (lt infinity (band x magnitude)))))
+
+ ; the result of an operation with a NaN: the first NaN operand, made quiet
+ (fn nan_of (params (a u64) (c u64)) (locals ) (returns u64)
+  (block
+   (if (call is_nan a) (block (return (bor a quiet))) (block))
+   (return (bor c quiet))))
+
+ ; how far m, not zero, goes to the left until its top bit is set
+ (fn lead (params (m u64)) (locals (n u64)) (returns u64)
+  (block
+   (if (lt m (u64 4294967296)) (block (assign n (u64 32)) (assign m (shl m (u64 32)))) (block))
+   (if (lt m (u64 281474976710656)) (block (assign n (add n (u64 16))) (assign m (shl m (u64 16)))) (block))
+   (if (lt m (u64 72057594037927936)) (block (assign n (add n (u64 8))) (assign m (shl m (u64 8)))) (block))
+   (if (lt m (u64 1152921504606846976)) (block (assign n (add n (u64 4))) (assign m (shl m (u64 4)))) (block))
+   (if (lt m (u64 4611686018427387904)) (block (assign n (add n (u64 2))) (assign m (shl m (u64 2)))) (block))
+   (if (lt m sign) (block (assign n (add n (u64 1)))) (block))
+   (return n)))
+
+ ; m to the right by n; a bit that leaves sets the lowest bit
+ (fn jam (params (m u64) (n u64)) (locals (r u64)) (returns u64)
+  (block
+   (if (eq n (u64 0)) (block (return m)) (block))
+   (if (lt (u64 63) n) (block (if (eq m (u64 0)) (block (return (u64 0))) (block)) (return (u64 1))) (block))
+   (assign r (lshr m n))
+   (if (eq (shl r n) m) (block (return r)) (block))
+   (return (bor r (u64 1)))))
+
+ ; the significand with its top bit at bit 63, and the exponent that belongs to it: the value is
+ ; significand / 2^63 * 2^(exponent - 1023), for a finite x that is not zero
+ (fn significand (params (x u64)) (locals (m u64)) (returns u64)
+  (block
+   (assign m (band x fraction))
+   (if (eq (band x infinity) (u64 0)) (block (return (shl m (call lead m)))) (block))
+   (return (shl (bor m hidden) (u64 11)))))
+ (fn exponent (params (x u64)) (locals (e u64)) (returns u64)
+  (block
+   (assign e (lshr (band x infinity) (u64 52)))
+   (if (eq e (u64 0)) (block (return (sub (u64 12) (call lead (band x fraction))))) (block))
+   (return e)))
+
+ ; the nearest f64 with sign s to m / 2^63 * 2^(e - 1023); m has its top bit set, and its lowest bit
+ ; stands for all that was lost below it. e is two's complement
+ (fn nearest (params (s u64) (e u64) (m u64)) (locals (r u64) (low u64)) (returns u64)
+  (block
+   (if (orelse (eq e (u64 0)) (lt magnitude e)) (block
+    (assign m (call jam m (sub (u64 1) e))) (assign e (u64 1))) (block))
+   (if (lt (u64 2046) e) (block (return (bor s infinity))) (block))
+   (assign r (lshr m (u64 11)))
+   (assign low (band m (u64 2047)))
+   (if (orelse (lt (u64 1024) low) (andthen (eq low (u64 1024)) (eq (band r (u64 1)) (u64 1))))
+    (block (assign r (add r (u64 1)))) (block))
+   ; the hidden bit adds one to the exponent field; a subnormal has none
+   (return (bor s (add (shl (sub e (u64 1)) (u64 52)) r)))))
+
+ (fn f64add (params (a u64) (c u64)) (locals (x u64) (y u64) (e u64) (d u64) (m u64) (n u64) (s u64)) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (call nan_of a c))) (block))
+   (assign x (band a magnitude)) (assign y (band c magnitude))
+   (if (lt x y) (block (assign m x) (assign x y) (assign y m) (assign m a) (assign a c) (assign c m)) (block))
+   (if (eq x infinity) (block
+    (if (andthen (eq y infinity) (not (eq a c))) (block (return no_number)) (block))
+    (return a)) (block))
+   (if (eq y (u64 0)) (block
+    (if (eq x (u64 0)) (block (return (band a c))) (block))
+    (return a)) (block))
+   (assign e (lshr x (u64 52))) (assign d (lshr y (u64 52)))
+   (assign x (band x fraction)) (assign y (band y fraction))
+   (if (eq e (u64 0)) (block (assign e (u64 1))) (block (assign x (bor x hidden))))
+   (if (eq d (u64 0)) (block (assign d (u64 1))) (block (assign y (bor y hidden))))
+   ; the top bit of the larger at bit 62
+   (assign x (shl x (u64 10)))
+   (assign y (call jam (shl y (u64 10)) (sub e d)))
+   (if (lt (bxor a c) sign) (block (assign m (add x y))) (block (assign m (sub x y))))
+   (if (eq m (u64 0)) (block (return (u64 0))) (block))
+   (assign n (call lead m))
+   (return (call nearest (band a sign) (sub (add e (u64 1)) n) (shl m n)))))
+
+ (fn high_word (params (a u64) (c u64)) (locals (al u64) (ah u64) (cl u64) (ch u64) (t u64) (u u64)) (returns u64)
+  (block
+   (assign al (band a (u64 4294967295))) (assign ah (lshr a (u64 32)))
+   (assign cl (band c (u64 4294967295))) (assign ch (lshr c (u64 32)))
+   (assign t (add (mul ah cl) (lshr (mul al cl) (u64 32))))
+   (assign u (add (mul al ch) (band t (u64 4294967295))))
+   (return (add (mul ah ch) (add (lshr t (u64 32)) (lshr u (u64 32)))))))
+
+ (fn f64mul (params (a u64) (c u64)) (locals (x u64) (y u64) (s u64) (e u64) (h u64) (l u64)) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (call nan_of a c))) (block))
+   (assign s (band (bxor a c) sign))
+   (assign x (band a magnitude)) (assign y (band c magnitude))
+   (if (orelse (eq x infinity) (eq y infinity)) (block
+    (if (orelse (eq x (u64 0)) (eq y (u64 0))) (block (return no_number)) (block))
+    (return (bor s infinity))) (block))
+   (if (orelse (eq x (u64 0)) (eq y (u64 0))) (block (return s)) (block))
+   (assign e (sub (add (call exponent x) (call exponent y)) (u64 1022)))
+   (assign x (call significand x)) (assign y (call significand y))
+   (assign h (call high_word x y)) (assign l (mul x y))
+   (if (lt h sign) (block
+    (assign h (bor (shl h (u64 1)) (lshr l (u64 63)))) (assign l (shl l (u64 1))) (assign e (sub e (u64 1)))) (block))
+   (if (not (eq l (u64 0))) (block (assign h (bor h (u64 1)))) (block))
+   (return (call nearest s e h))))
+
+ (fn f64div (params (a u64) (c u64)) (locals (x u64) (y u64) (s u64) (e u64) (q u64) (i u64) (top bool)) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (call nan_of a c))) (block))
+   (assign s (band (bxor a c) sign))
+   (assign x (band a magnitude)) (assign y (band c magnitude))
+   (if (eq x infinity) (block (if (eq y infinity) (block (return no_number)) (block)) (return (bor s infinity))) (block))
+   (if (eq y infinity) (block (return s)) (block))
+   (if (eq y (u64 0)) (block (if (eq x (u64 0)) (block (return no_number)) (block)) (return (bor s infinity))) (block))
+   (if (eq x (u64 0)) (block (return s)) (block))
+   (assign e (add (sub (call exponent x) (call exponent y)) (u64 1023)))
+   (assign x (call significand x)) (assign y (call significand y))
+   ; the first bit of the quotient is 1: a smaller dividend is doubled for it
+   (if (lt x y) (block (assign e (sub e (u64 1))) (assign x (shl x (u64 1)))) (block))
+   (assign x (sub x y)) (assign q (u64 1))
+   (while 55 (lt i (u64 55)) (block
+    (assign top (not (lt x sign)))
+    (assign x (shl x (u64 1))) (assign q (shl q (u64 1)))
+    (if (orelse top (not (lt x y))) (block (assign x (sub x y)) (assign q (bor q (u64 1)))) (block))
+    (assign i (add i (u64 1)))))
+   (assign q (shl q (u64 8)))
+   (if (not (eq x (u64 0))) (block (assign q (bor q (u64 1)))) (block))
+   (return (call nearest s e q))))
+
+ ; the square root, one bit a step: x what is left, q the root, r the next bit, t twice the root
+ (fn f64sqrt (params (a u64)) (locals (e u64) (x u64) (q u64) (r u64) (t u64) (v u64)) (returns u64)
+  (block
+   (if (call is_nan a) (block (return (bor a quiet))) (block))
+   (if (eq (band a magnitude) (u64 0)) (block (return a)) (block))
+   (if (not (lt a sign)) (block (return no_number)) (block))
+   (if (eq a infinity) (block (return a)) (block))
+   (assign e (add (call exponent a) (u64 1023)))
+   (assign x (lshr (call significand a) (sub (u64 10) (band e (u64 1)))))
+   (assign r (u64 9007199254740992))
+   (while 54 (not (eq r (u64 0))) (block
+    (assign v (add t r))
+    (if (not (lt x v)) (block (assign t (add v r)) (assign x (sub x v)) (assign q (add q r))) (block))
+    (assign x (shl x (u64 1))) (assign r (lshr r (u64 1)))))
+   (assign q (shl q (u64 10)))
+   (if (not (eq x (u64 0))) (block (assign q (bor q (u64 1)))) (block))
+   (return (call nearest (u64 0) (lshr e (u64 1)) q))))
+
+ ; a * b + c with one rounding: both as 128 bits, h and l, with the top bit set
+ (fn f64fma (params (a u64) (v u64) (c u64)) (locals (x u64) (y u64) (z u64) (s u64) (t u64) (e u64) (d u64) (h u64) (l u64) (p u64) (q u64) (n u64)) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan v)) (block (return (call nan_of a v))) (block))
+   (if (call is_nan c) (block (return (bor c quiet))) (block))
+   (assign s (band (bxor a v) sign)) (assign t (band c sign))
+   (assign x (band a magnitude)) (assign y (band v magnitude)) (assign z (band c magnitude))
+   (if (orelse (orelse (eq x infinity) (eq y infinity)) (orelse (eq x (u64 0)) (eq y (u64 0))))
+    (block (return (call f64add (call f64mul a v) c))) (block))
+   (if (eq z infinity) (block (return c)) (block))
+   (if (eq z (u64 0)) (block (return (call f64mul a v))) (block))
+   (assign e (sub (add (call exponent x) (call exponent y)) (u64 1022)))
+   (assign x (call significand x)) (assign y (call significand y))
+   (assign h (call high_word x y)) (assign l (mul x y))
+   (if (lt h sign) (block
+    (assign h (bor (shl h (u64 1)) (lshr l (u64 63)))) (assign l (shl l (u64 1))) (assign e (sub e (u64 1)))) (block))
+   (assign d (call exponent z)) (assign p (call significand z))
+   ; the larger in h and l, with its exponent e and sign s
+   (if (orelse (lt (add e (u64 8192)) (add d (u64 8192))) (andthen (eq e d) (lt h p))) (block
+    (assign n e) (assign e d) (assign d n) (assign n h) (assign h p) (assign p n)
+    (assign n l) (assign l q) (assign q n) (assign n s) (assign s t) (assign t n)) (block))
+   (assign n (sub e d))
+   (if (lt (u64 63) n) (block
+    (assign q (bor (call jam p (sub n (u64 64))) (call jam q (u64 64)))) (assign p (u64 0)))
+   (block (if (lt (u64 0) n) (block
+    (assign q (bor (shl p (sub (u64 64) n)) (call jam q n))) (assign p (lshr p n))) (block))))
+   (if (eq s t) (block
+    (assign l (add l q)) (assign d (u64 0)) (if (lt l q) (block (assign d (u64 1))) (block))
+    (assign x (add h p)) (assign y (add x d))
+    ; a carry out of the 128 bits
+    (if (orelse (lt x h) (lt y x)) (block
+     (assign l (bor (call jam l (u64 1)) (shl y (u64 63)))) (assign y (bor (lshr y (u64 1)) sign)) (assign e (add e (u64 1)))) (block))
+    (assign h y))
+   (block
+    (assign h (sub h p)) (if (lt l q) (block (assign h (sub h (u64 1)))) (block)) (assign l (sub l q))
+    (if (eq h (u64 0)) (block
+     (if (eq l (u64 0)) (block (return (u64 0))) (block))
+     (assign h l) (assign l (u64 0)) (assign e (sub e (u64 64)))) (block))
+    (assign n (call lead h))
+    (if (lt (u64 0) n) (block
+     (assign h (bor (shl h n) (lshr l (sub (u64 64) n)))) (assign l (shl l n)) (assign e (sub e n))) (block))))
+   (if (not (eq l (u64 0))) (block (assign h (bor h (u64 1)))) (block))
+   (return (call nearest s e h))))
+
+ ; to an integer: kind 6 down, 7 up, 8 nearest with ties to even, 9 toward zero
+ (fn f64round (params (a u64) (kind u64)) (locals (e u64) (s u64) (m u64) (r u64)) (returns u64)
+  (block
+   (if (call is_nan a) (block (return (bor a quiet))) (block))
+   (assign s (band a sign)) (assign e (lshr (band a infinity) (u64 52)))
+   (if (lt (u64 1074) e) (block (return a)) (block))
+   (if (eq (band a magnitude) (u64 0)) (block (return a)) (block))
+   (if (lt e (u64 1023)) (block
+    (if (eq kind (u64 8)) (block
+     (if (lt (u64 4602678819172646912) (band a magnitude)) (block (return (bor s one))) (block))
+     (return s)) (block))
+    (if (orelse (andthen (eq kind (u64 6)) (eq s sign)) (andthen (eq kind (u64 7)) (eq s (u64 0)))) (block (return (bor s one))) (block))
+    (return s)) (block))
+   ; m: the bits below the point
+   (assign m (lshr fraction (sub e (u64 1023))))
+   (if (eq (band a m) (u64 0)) (block (return a)) (block))
+   (if (eq kind (u64 8)) (block
+    (assign r (band (add a (add (lshr m (u64 1)) (u64 1))) (bnot m)))
+    (if (eq (band a m) (add (lshr m (u64 1)) (u64 1))) (block (assign r (band r (bnot (add m (u64 1)))))) (block))
+    (return r)) (block))
+   (assign r (band a (bnot m)))
+   (if (orelse (andthen (eq kind (u64 6)) (eq s sign)) (andthen (eq kind (u64 7)) (eq s (u64 0)))) (block (assign r (add r (add m (u64 1))))) (block))
+   (return r)))
+
+ (fn from_integer (params (s u64) (m u64)) (locals (n u64)) (returns u64)
+  (block
+   (if (eq m (u64 0)) (block (return (u64 0))) (block))
+   (assign n (call lead m))
+   (return (call nearest s (sub (u64 1086) n) (shl m n)))))
+
+ (fn from_unsigned (params (a u64)) (locals ) (returns u64)
+  (block
+   (return (call from_integer (u64 0) a))))
+ (fn from_signed (params (a u64)) (locals ) (returns u64)
+  (block
+   (if (lt a sign) (block (return (call from_integer (u64 0) a))) (block))
+   (return (call from_integer sign (sub (u64 0) a)))))
+
+ ; toward zero, for -2^63 <= a < 2^63; halt 5 for the others
+ (fn to_integer (params (a u64)) (locals (e u64) (m u64)) (returns u64)
+  (block
+   (assign e (lshr (band a infinity) (u64 52)))
+   (if (lt e (u64 1023)) (block (return (u64 0))) (block))
+   (if (andthen (lt (u64 1085) e) (not (eq a (u64 14114281232179134464)))) (block (assign e (cmul sign sign))) (block))
+   (assign m (lshr (shl (bor (band a fraction) hidden) (u64 11)) (sub (u64 1086) e)))
+   (if (lt a sign) (block (return m)) (block))
+   (return (sub (u64 0) m))))
+
+ (fn f64eq (params (a u64) (c u64)) (locals ) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (u64 0))) (block))
+   (if (orelse (eq a c) (eq (band (bor a c) magnitude) (u64 0))) (block (return (u64 1))) (block))
+   (return (u64 0))))
+ (fn f64lt (params (a u64) (c u64)) (locals (r bool)) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (u64 0))) (block))
+   (if (eq (band (bor a c) magnitude) (u64 0)) (block (return (u64 0))) (block))
+   (if (lt a sign) (block (assign r (andthen (lt c sign) (lt a c)))) (block (assign r (orelse (lt c sign) (lt c a)))))
+   (if r (block (return (u64 1))) (block))
+   (return (u64 0))))
+
+ (fn f64sub (params (a u64) (c u64)) (locals ) (returns u64)
+  (block
+   (if (orelse (call is_nan a) (call is_nan c)) (block (return (call nan_of a c))) (block))
+   (return (call f64add a (bxor c sign)))))
+
+ ; k + z * r, a step of a polynomial
+ (fn step (params (k u64) (z u64) (r u64)) (locals ) (returns u64)
+  (block (return (call f64add k (call f64mul z r)))))
+
+ ; the sine (cosine 0) or cosine (cosine 1) of x; halt 5 from a magnitude of 1647100 on
+ (fn trig (params (x u64) (cosine u64)) (locals (f u64) (q u64) (r u64) (w u64) (y u64) (t u64) (tail u64) (j u64) (z u64) (v u64) (k u64) (res u64)) (returns u64)
+  (block
+   (if (not (lt (band x magnitude) (u64 4699825052353298432))) (block (assign f (cmul sign sign))) (block))
+   ; x = f * pi/2 + y + tail, with pi/2 in two to four parts
+   (assign f (call f64add (call f64round (call f64mul x (u64 4603909380684499075)) (u64 8)) (u64 0)))
+   (assign q (band (add (call to_integer f) cosine) (u64 3)))
+   (assign r (call f64sub x (call f64mul f (u64 4609753056924401664))))
+   (assign w (call f64mul f (u64 4454258360616903473)))
+   (assign y (call f64sub r w))
+   (assign j (band (lshr x (u64 52)) (u64 2047)))
+   (if (lt (add (band (lshr y (u64 52)) (u64 2047)) (u64 16)) j) (block
+    (assign t r) (assign w (call f64mul f (u64 4454258360616747008))) (assign r (call f64sub t w))
+    (assign w (call f64sub (call f64mul f (u64 4297306550709743731)) (call f64sub (call f64sub t r) w)))
+    (assign y (call f64sub r w))
+    (if (lt (add (band (lshr y (u64 52)) (u64 2047)) (u64 49)) j) (block
+     (assign t r) (assign w (call f64mul f (u64 4297306550709518336))) (assign r (call f64sub t w))
+     (assign w (call f64sub (call f64mul f (u64 4142048980368378305)) (call f64sub (call f64sub t r) w)))
+     (assign y (call f64sub r w))) (block))) (block))
+   (assign tail (call f64sub (call f64sub r y) w))
+   (assign z (call f64mul y y))
+   (if (eq (band q (u64 1)) (u64 0)) (block
+    (assign v (call f64mul z y))
+    (assign k (call step (u64 13716528393433619691) z (u64 4460209850635244924)))
+    (assign k (call step (u64 4523617212983017085) z k))
+    (assign k (call step (u64 13774824197404582357) z k))
+    (assign k (call step (u64 4575957461383575718) z k))
+    (assign res (call f64mul z (call f64sub (call f64mul (u64 4602678819172646912) tail) (call f64mul v k))))
+    (assign res (call f64sub y (call f64sub (call f64sub res tail) (call f64mul v (u64 13818544856648471881))))))
+   (block
+    (assign k (call step (u64 4477121870137962948) z (u64 13666448951086692564)))
+    (assign k (call step (u64 13732177093731308205) z k))
+    (assign k (call step (u64 4537941361668330896) z k))
+    (assign k (call step (u64 13787419979223748983) z k))
+    (assign k (call step (u64 4586165620538955084) z k))
+    (assign k (call f64mul z k))
+    (assign k (call f64sub (call f64mul z k) (call f64mul y tail)))
+    (assign res (call f64mul (u64 4602678819172646912) z))
+    (assign j (lshr (band y magnitude) (u64 32)))
+    (if (lt j (u64 1070805811)) (block (assign res (call f64sub one (call f64sub res k)))) (block
+     (assign w (shl (sub j (u64 2097152)) (u64 32)))
+     (if (lt (u64 1072234496) j) (block (assign w (u64 4598738169498697728))) (block))
+     (assign res (call f64sub (call f64sub one w) (call f64sub (call f64sub res w) k)))))))
+   (if (lt (u64 1) q) (block (assign res (bxor res sign))) (block))
+   (return res)))
+
+ (fn f64op (params (op u64) (a u64) (v u64) (c u64)) (locals ) (returns u64)
+  (block
+   (if (lt op (u64 4)) (block
+    (if (eq op (u64 0)) (block (return (call f64add a v))) (block))
+    (if (eq op (u64 1)) (block (return (call f64sub a v))) (block))
+    (if (eq op (u64 2)) (block (return (call f64mul a v))) (block))
+    (return (call f64div a v))) (block))
+   (if (eq op (u64 17)) (block (return (call f64eq a v))) (block))
+   (if (eq op (u64 18)) (block (return (call f64lt a v))) (block))
+   (if (eq op (u64 4)) (block (return (call f64fma a v c))) (block))
+   (if (eq op (u64 5)) (block (return (call f64sqrt a))) (block))
+   (if (lt op (u64 10)) (block (return (call f64round a op))) (block))
+   (if (eq op (u64 10)) (block (return (band a magnitude))) (block))
+   (if (eq op (u64 11)) (block (return (bxor a sign))) (block))
+   (if (eq op (u64 12)) (block (return (call from_signed a))) (block))
+   (if (eq op (u64 13)) (block (return (call from_unsigned a))) (block))
+   (if (eq op (u64 16)) (block (return (call to_integer a))) (block))
+   (return (call trig a (sub op (u64 14))))))
+
+ (fn main (params) (locals (at u64) (i u64) (op u64) (a u64) (h u8)) (returns u64)
+  (block
+   (while 80000 (lt at (len input)) (block
+    (assign op (cast u64 (get input byte at))) (assign a (getword input byte (add at (u64 1)))) (assign h (u8 0))
+    (if (eq op (u64 19)) (block (assign op (u64 12))) (block))
+    (if (eq op (u64 20)) (block (assign op (u64 12)) (assign a (cast u64 (cast i32 a)))) (block))
+    (if (andthen (orelse (eq op (u64 14)) (eq op (u64 15))) (not (lt (band a magnitude) (u64 4699825052353298432)))) (block (assign h (u8 5))) (block))
+    (if (andthen (eq op (u64 16)) (andthen (not (eq a (u64 14114281232179134464))) (not (lt (band a magnitude) (u64 4890909195324358656))))) (block (assign h (u8 5))) (block))
+    (if (eq h (u8 0)) (block (putword output byte i (call f64op op a (getword input byte (add at (u64 9))) (getword input byte (add at (u64 17)))))) (block))
+    (put output byte (add i (u64 8)) h)
+    (assign at (add at (u64 25))) (assign i (add i (u64 9)))))
+   (return i))))
