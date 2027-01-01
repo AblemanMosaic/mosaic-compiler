@@ -1,0 +1,362 @@
+; AArch64 (Android and Linux, AAPCS64) code generation for the Mosaic Compiler.
+;
+; This file is not a module. tools/make-arm64.mjs puts it in front of main in
+; source/growable-compiler-v1.hlir (the Linux x86-64 compiler) and writes
+; source/arm64-growable-compiler-v1.hlir. A source that starts with the line ;arm64 is written by
+; aimage below as an ELF64 shared library; any other source takes the base compiler's paths.
+; The library's fixed head (ELF tables, start-up, the C and JNI entries) is tools/arm64-image.mjs.
+;
+; Registers: x0 the value of an expression, x1 to x4 scratch, sp the evaluation stack (16 bytes a
+; value), x29 the frame; x19 the cells (raw input first), x20 bytes of input, x21 fuel, x22 calls
+; that may still be made, x25 the lowest stack address.
+;
+; Shorthand: !HEX one instruction; @name the word of that name; #N (u64 N), also #0xHEX.
+; HEADER, SIZES, #ABORT and #INVOKE are filled from the image.
+(fn ai (params (v u64)) (locals) (returns u64)
+  (block (return (call le v #4))))
+ (fn apos (params) (locals) (returns u64)
+  (block (return (get st pos #0))))
+ (fn ajump (params (place u64) (dest u64) (base u64)) (locals) (returns u64)
+  (block (return (call patch place (add base (band (lshr (sub dest place) #2) #67108863)) #4))))
+ (fn abr (params (dest u64)) (locals) (returns u64)
+  (block (return (call ai (add #0x14000000 (band (lshr (sub dest (call apos)) #2) #67108863))))))
+ (fn askip (params (place u64)) (locals) (returns u64)
+  (block (return (call ajump place (call apos) #0x14000000))))
+ (fn aimm (params (reg u64) (v u64)) (locals (i u64) (z u64)) (returns u64)
+  (block
+   (assign z (call ai (add (add #0xd2800000 reg) (shl (band v #65535) #5))))
+   (assign v (lshr v #16))
+   (assign i #1)
+   (while 3 (not (eq v #0)) (block
+    (assign z (call ai (add (add (add #0xf2800000 reg) (shl i #21)) (shl (band v #65535) #5))))
+    (assign v (lshr v #16))
+    (assign i (add i #1))))
+   (return #0)))
+ (fn aerror (params (status u64)) (locals (z u64)) (returns u64)
+  (block
+   (require (lt status #65536))
+   (assign z (call ai (add #0xd2800000 (shl status #5))))
+   (return (call abr #ABORT))))
+ (fn atick (params) (locals (z u64)) (returns u64)
+  (block !f10006b5 !54000062 (return (call aerror #8))))
+ (fn aaddr (params (n u64)) (locals (z u64) (r u64) (f u64)) (returns u64)
+  (block
+   (assign f (get anno ref n))
+   (assign r (call find_region (call nth n #1)))
+   (require (eq (get anno binding n) #3) 22)
+   (require (eq (get fd count f) #0) 22)
+   (if (eq r #1) (block !aa1403e1) (block
+    (assign z (call aimm #1 (get rg capacityv r)))))
+   (assign z (call awidth (call tag (get tr child n))))
+   (if (lt #1 z) (block
+    (assign z (call ai (add #0xf1000021 (shl (sub z #1) #10))))
+    !54000062 (assign z (call aerror #4))) (block))
+   !eb01001f
+   !54000063 (assign z (call aerror #4))
+   (if (not (eq (get wrd node r) #0)) (block
+    (assign f (get wda at r))
+    (assign z (band (sub (lshr f #12) (lshr (call apos) #12)) #2097151))
+    (assign z (call ai (add #0x90000001 (add (shl (band z #3) #29) (shl (lshr z #2) #5)))))
+    (assign z (call ai (add #0x91000021 (shl (band f #4095) #10))))
+    !8b010000 (return #0)) (block))
+   (assign z (call aimm #1 (get rg stride r)))
+   !9b014c00
+   (assign z (call aimm #1 (add (get rg base r) (get fd offset f))))
+   !8b010000 (return #0)))
+ (fn awidth (params (op u64)) (locals) (returns u64)
+  (block
+   (if (or (eq op @get32) (eq op @put32)) (block (return #4)) (block))
+   (if (or (eq op @getword) (eq op @putword)) (block (return #8)) (block))
+   (return #1)))
+ (fn amemory (params (n u64) (op u64) (writev bool)) (locals (z u64) (r u64) (stridev u64) (i u64) (bytesv u64) (off u64) (far bool)) (returns u64)
+  (block
+   (assign r (call find_region (call nth n #1)))
+   (assign stridev (get rg stride r))
+   (assign bytesv (call awidth op))
+   (if writev (block !f84107e1) (block (assign z (call aaddr n)) !aa0003e1))
+   (if (eq bytesv #1) (block
+    (if (eq stridev #1) (block
+     (if writev (block !39000020) (block !39400020))) (block
+     (if writev (block !f9000020) (block !f9400020))))
+    (return #0)) (block))
+   (if (not writev) (block !d2800000) (block))
+   ; the bytes of a word are a record apart: a load or store reaches 4095 bytes, so the
+   ; address steps when the last of them is further
+   (assign far (lt #4095 (mul (sub bytesv #1) stridev)))
+   (if far (block (assign z (call aimm #4 stridev))) (block))
+   (while 8 (lt i bytesv) (block
+    (if far (block (assign off #0)) (block (assign off (mul i stridev))))
+    (if writev (block
+     (assign z (call ai (add #0xd340fc02 (shl i #19))))
+     (assign z (call ai (add #0x39000022 (shl off #10))))) (block
+     (assign z (call ai (add #0x39400022 (shl off #10))))
+     (assign z (call ai (add #0xaa020000 (shl i #13))))))
+    (if far (block !8b040021) (block))
+    (assign i (add i #1))))
+   (return #0)))
+ (fn afr (params (id u64)) (locals) (returns u64)
+  (block (require (and (lt #0 id) (lt id #256)) 18)
+   (return (mul #1024 (sub id #1)))))
+ (fn aopen (params (n u64) (d u64)) (locals (op u64) (z u64) (k u64) (v u64)) (returns u64)
+  (block
+   (put st diag #0 (get src at n))
+   (assign v (get anno binding n))
+   (if (eq v #5) (block (assign n (get dfs value (get anno ref n)))) (block))
+   (if (eq v #6) (block (assign n (get anno ref n))) (block))
+   (put ae node d n)
+   (put ae step d #0)
+   (put ae op d #0)
+   (if (eq (get tr kind n) #2) (block
+    (assign k (call tag n))
+    (if (eq k @true) (block (assign z (call aimm #0 #1)) (return #0)) (block))
+    (if (eq k @false) (block (assign z (call aimm #0 #0)) (return #0)) (block))
+    (require (eq (get anno binding n) #1) 22)
+    (assign z (call ai (add #0xf94003a0 (call afr (get anno ref n)))))
+    (return #0)) (block))
+   (assign op (call tag (get tr child n)))
+   (require (not (eq op #0)) 22)
+   (require (not (eq (get anno typ n) #5)) 22)
+   (assign k (get tr next (get tr child n)))
+   (if (or (or (eq op @u64) (eq op @u8)) (eq op @u32)) (block
+    (assign z (call aimm #0 (call number k #18446744073709551615)))
+    (return #0)) (block))
+   (if (or (eq op @i64) (eq op @i32)) (block
+    (assign z (call aimm #0 (call snumber k (call typ (get tr child n)))))
+    (return #0)) (block))
+   (if (or (eq op @len) (eq op @cap)) (block
+    (assign v (get anno ref n))
+    (if (and (eq op @len) (eq v #1)) (block !aa1403e0) (block
+     (assign z (call aimm #0 (get rg capacityv v)))))
+    (return #0)) (block))
+   (put ae op d op)
+   (if (or (or (eq op @put32) (eq op @putword)) (or (or (eq op @if) (eq op @while)) (or (or (eq op @return) (eq op @require)) (or (eq op @assign) (eq op @put))))) (block
+    (assign z (call atick))) (block))
+   (if (eq op @copy) (block
+    (require (eq (call count n) #6) 22)
+    (require (and (eq (call tag k) @output) (eq (call tag (call nth n #3)) @input)) 22)
+    (assign z (call atick)) (return (call nth n #2))) (block))
+   (if (eq op @for) (block (assign z (call atick)) (return (call nth n #3))) (block))
+   (if (eq op @while) (block
+    (assign z (call aimm #0 (call number k #150000000)))
+    !f81f0fe0
+    (put ae start d (call apos))
+    (assign z (call atick))
+    (return (get tr next k))) (block))
+   (if (or (lt #1 (call awidth op)) (or (eq op @put) (eq op @get))) (block (return (call nth n #3))) (block))
+   (if (or (or (eq op @call) (eq op @assign)) (eq op @cast)) (block (return (get tr next k))) (block))
+   (return k)))
+ (fn amid (params (n u64) (op u64) (d u64) (step u64)) (locals (z u64) (v u64)) (returns u64)
+  (block
+   (if (eq op @block) (block (return #0)) (block))
+   (if (eq op @if) (block
+    (if (eq step #1) (block
+     !b5000040 (put ae fix d (call apos)) !14000000) (block
+     (assign v (get ae fix d))
+     (put ae fix d (call apos)) !14000000
+     (assign z (call askip v))))
+    (return #0)) (block))
+   (if (eq op @for) (block
+    (assign v (call afr (get anno ref n)))
+    (if (eq step #1) (block
+     (assign z (call ai (add #0xf90003a0 v)))
+     (assign z (call atick))
+     (assign z (call aimm #0 (call number (call nth n #1) #150000000)))
+     !f81f0fe0 (put ae start d (call apos))
+     (assign z (call atick))
+     (assign z (call ai (add #0xf94003a0 v))) !f81f0fe0
+     (return #0)) (block))
+    (assign z (call abinary @lt (get anno typ (call nth n #3))))) (block))
+   (if (or (eq op @while) (eq op @for)) (block
+    !b5000040 (put ae fix d (call apos)) !14000000
+    !f94003e0 !f1000400 !54000062 (assign z (call aerror #9)) !f90003e0
+    (return #0)) (block))
+   (if (or (eq op @andthen) (eq op @orelse)) (block
+    (if (eq op @andthen) (block !b5000040) (block !b4000040))
+    (put ae fix d (call apos)) !14000000
+    (return #0)) (block))
+   (if (or (eq op @put) (or (eq op @putword) (eq op @put32))) (block (assign z (call aaddr n))) (block))
+   !f81f0fe0 (return #0)))
+ (fn anorm (params (t u64)) (locals (z u64)) (returns u64)
+  (block
+   (if (eq t #1) (block !92401c00) (block))
+   (if (eq t #2) (block !2a0003e0) (block))
+   (if (eq t #6) (block !93407c00) (block))
+   (require (not (eq t #5)) 22)
+   (return #0)))
+ (fn abinary (params (op u64) (t u64)) (locals (z u64)) (returns u64)
+  (block
+   !f84107e1
+   (if (eq op @eq) (block !eb00003f !9a9f17e0 (return #0)) (block))
+   (if (eq op @lt) (block !eb00003f
+    (if (lt t #6) (block !9a9f27e0) (block !9a9fa7e0)) (return #0)) (block))
+   (if (eq op @add) (block !8b000020 (return (call anorm t))) (block))
+   (if (eq op @sub) (block !cb000020 (return (call anorm t))) (block))
+   (if (eq op @mul) (block !9b007c20 (return (call anorm t))) (block))
+   (if (or (eq op @and) (eq op @band)) (block !8a000020 (return #0)) (block))
+   (if (or (eq op @or) (eq op @bor)) (block !aa000020 (return #0)) (block))
+   (if (eq op @bxor) (block !ca000020 (return #0)) (block))
+   (if (or (eq op @ashr) (or (eq op @shl) (eq op @lshr))) (block
+    (assign z (call aimm #2 (call width t))) !eb02001f !54000063 (assign z (call aerror #7))
+    (if (eq op @ashr) (block !9ac02820 (return #0)) (block))
+    (if (eq op @shl) (block !9ac02020) (block !9ac02420))
+    (return (call anorm t))) (block))
+   (if (or (eq op @udiv) (eq op @urem)) (block
+    !b5000060 (assign z (call aerror #6))
+    !9ac00822
+    (if (eq op @udiv) (block !aa0203e0) (block !9b008440))
+    (return #0)) (block))
+   (if (or (eq op @sdiv) (eq op @srem)) (block
+    !b5000060 (assign z (call aerror #6))
+    !9ac00c22
+    (if (eq op @srem) (block !9b008440 (return #0)) (block))
+    !b100041f !540000c1 !eb02003f !54000081
+    !b4000061 (assign z (call aerror #5))
+    !aa0203e0
+    (if (eq t #6) (block !93407c00 !eb02001f !54000060 (assign z (call aerror #5))) (block))
+    (return #0)) (block))
+   (if (or (eq op @cadd) (eq op @csub)) (block
+    (if (eq op @cadd) (block !ab000020) (block !eb000020))
+    (if (lt t #6) (block
+     (if (eq op @cadd) (block !54000063) (block !54000062))) (block !54000067))
+    (assign z (call aerror #5))) (block
+    (require (eq op @cmul) 22)
+    (if (lt t #6) (block !9bc07c22 !9b007c20 !b4000062) (block
+     !9b407c22 !9b007c20 !eb80fc5f !54000060))
+    (assign z (call aerror #5))))
+   !aa0003e2 (assign z (call anorm t)) !eb02001f !54000060 (assign z (call aerror #5))
+   (return #0)))
+ (fn aclose (params (n u64) (op u64) (d u64) (size u64)) (locals (z u64) (v u64) (f u64)) (returns u64)
+  (block
+   (if (or (eq op #0) (eq op @block)) (block (return #0)) (block))
+   (if (eq op @copy) (block
+    !aa0003e3 !f84107e2 !f84107e1
+    !eb030284 !54000062 (assign z (call aerror #4))
+    !eb04005f !54000069 (assign z (call aerror #4))
+    (assign z (call aimm #4 (get st no #0)))
+    !eb030084 !54000062 (assign z (call aerror #4))
+    !eb04003f !54000069 (assign z (call aerror #4))
+    !eb431ab5 !54000062 (assign z (call aerror #8))
+    (assign z (call aimm #4 (get st ni #0))) !8b040021
+    !b40000e3 !f8627a64 !f8217a64 !91000442 !91000421 !f1000463 !54ffff61
+    (return #0)) (block))
+   (if (eq op @for) (block
+    (assign z (call atick))
+    (assign v (call afr (get anno ref n)))
+    (assign z (call ai (add #0xf94003a0 v))) !91000400
+    (assign z (call anorm (get anno typ (call nth n #3))))
+    (assign z (call ai (add #0xf90003a0 v)))) (block))
+   (if (or (eq op @while) (eq op @for)) (block
+    (assign z (call abr (get ae start d)))
+    (assign z (call askip (get ae fix d))) !910043ff (return #0)) (block))
+   (if (or (eq op @if) (or (eq op @andthen) (eq op @orelse))) (block (return (call askip (get ae fix d)))) (block))
+   (if (or (eq op @get) (or (eq op @getword) (eq op @get32))) (block (return (call amemory n op false))) (block))
+   (if (or (eq op @put) (or (eq op @putword) (eq op @put32))) (block (return (call amemory n op true))) (block))
+   (if (eq op @assign) (block (return (call ai (add #0xf90003a0 (call afr (get anno ref n)))))) (block))
+   (if (eq op @cast) (block (return (call anorm (call typ (call nth n #1))))) (block))
+   (if (eq op @not) (block !d2400000 (return #0)) (block))
+   (if (eq op @bnot) (block !aa2003e0 (return (call anorm (get anno typ n)))) (block))
+   (if (eq op @call) (block
+    (assign f (get anno ref n))
+    (assign v (get funs argc f))
+    (if (lt #0 v) (block !f81f0fe0) (block))
+    (assign z (add (get st relocs #0) #1))
+    (put st relocs #0 z)
+    (put rl target z f) (put rl at z (call apos))
+    !94000000
+    (if (lt #0 v) (block (assign z (call ai (add #0x910003ff (shl v #14))))) (block))
+    (return #0)) (block))
+   (if (eq op @require) (block
+    (assign v #10)
+    (if (eq (call count n) #3) (block (assign v (call rcode (call nth n #2)))) (block))
+    !b5000060 (return (call aerror v))) (block))
+   (if (eq op @return) (block
+    (assign z (call ai (add #0x910003bf (shl size #10))))
+    !a8c17bfd !910006d6 !d65f03c0 (return #0)) (block))
+   (return (call abinary op (get anno typ (call nth n #1)))) ))
+ (fn awalk (params (root u64) (size u64)) (locals (d u64) (n u64) (op u64) (k u64) (step u64) (z u64)) (returns u64)
+  (block
+   (assign d #1) (put ae cursor d (call aopen root d))
+   (while 150000000 (lt #0 d) (block
+    (assign n (get ae node d)) (assign op (get ae op d))
+    (assign k (get ae cursor d)) (assign step (get ae step d))
+    (if (eq k #0) (block
+     (assign z (call aclose n op d size))
+     (assign d (sub d #1))) (block
+     (if (lt #0 step) (block (assign z (call amid n op d step))) (block))
+     (put ae step d (add step #1))
+     (if (eq op @require) (block (put ae cursor d #0)) (block (put ae cursor d (get tr next k))))
+     (if (and (eq op @copy) (eq step #0)) (block (put ae cursor d (call nth n #4))) (block))
+     (assign d (add d #1))
+     (require (lt d #512) 18)
+     (put ae cursor d (call aopen k d))))))
+   (return #0)))
+(fn afunction (params (p u64) (f u64)) (locals (size u64) (argc u64) (i u64) (countv u64) (q u64) (z u64)) (returns u64)
+  (block
+   (put funs offset f (call apos))
+   (assign argc (get funs argc f))
+   (assign i #1)
+   (while 256 (not (lt argc i)) (block
+    (assign q (call nth (call nth p #2) i))
+    (put st diag #0 (get src at q))
+    (require (eq (get tr kind (call nth q #1)) #2) 22)
+    (assign i (add i #1))))
+   (assign i #0)
+   (assign countv (sub (add argc (call count (call nth p #3))) #1))
+   (require (lt countv #256) 18)
+   (assign size (mul #16 (udiv (add countv #1) #2)))
+   !f10006d6 !54000062 (assign z (call aerror #32))
+   !eb3963ff !54000062 (assign z (call aerror #32))
+   !a9bf7bfd
+   (assign z (call ai (add #0xd10003ff (shl size #10))))
+   !910003fd
+   (while 256 (lt i countv) (block
+    (if (lt i argc) (block
+     (assign z (call ai (add #0xf94003a0 (shl (add size (mul #16 (sub argc i))) #7))))
+     (assign z (call ai (add #0xf90003a0 (shl i #10))))) (block
+     (assign z (call ai (add #0xf90003bf (shl i #10))))))
+    (assign i (add i #1))))
+   (assign z (call awalk (call nth p #5) size))
+   (return (call aerror #11))))
+ (fn aheader (params) (locals (z u64) (i u64)) (returns u64)
+  (block
+   (while 20480 (lt i #20480) (block
+    (put output byte i (u8 0))
+    (assign i (add i #1))))
+   (put st pos #0 #20480)
+   HEADER
+   (assign z (call patch #16000 (get st ni #0) #8))
+   (assign z (call patch #16008 (get st no #0) #8))
+   (assign z (call patch #16016 (mul #8 (get st cells #0)) #8))
+   (assign z (call patch #16024 (get st budget #0) #8))
+   (assign z (get wp depthn #0))
+   ; x22 counts the entry function too; without (depth N) no call is recursive
+   (if (eq z #0) (block (assign z #4294967295)) (block (assign z (add z #1))))
+   (return (call patch #16032 z #8))))
+ (fn aimage (params (first u64) (eid u64)) (locals (p u64) (i u64) (f u64) (z u64) (size u64)) (returns u64)
+  (block
+   (require (eq (get wp binds #0) #0) 22)
+   (require (eq (get wp platform #0) #0) 22)
+   (require (eq (get wm mode #0) #0) 22)
+   (assign z (call aheader))
+   (assign i #3)
+   (while 256 (not (lt (get st regs #0) i)) (block
+    (if (not (eq (get wrd node i) #0)) (block
+     (put wda at i (call apos))
+     (put rg stride i #1)
+     (assign z (call wdcontent (get wrd node i) true))) (block))
+    (assign i (add i #1))))
+   (while 4 (not (eq (band (call apos) #3) #0)) (block (assign z (call b #0))))
+   (put st relocs #0 #0)
+   (assign p first)
+   (while 65536 (not (eq p #0)) (block
+    (assign f (call find_fn (call nth p #1)))
+    (assign z (call afunction p f))
+    (assign p (get tr next p))))
+   (assign i #1)
+   (while 150000000 (not (lt (get st relocs #0) i)) (block
+    (assign z (call ajump (get rl at i) (get funs offset (get rl target i)) #0x94000000))
+    (assign i (add i #1))))
+   (assign z (call ajump #INVOKE (get funs offset eid) #0x94000000))
+   (assign size (sub (call apos) #16384))
+   SIZES
+   (return (call apos))))

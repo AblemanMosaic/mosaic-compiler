@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -83,6 +83,7 @@ async function main() {
     return invoke(node, [path.join(root, "tools/explain.mjs"), "--compiler", "node", file]);
   if (command === "inspect") {
     if (output || inputFile || profile || trustedNativeExec || values.length) return usage();
+    if (target === "arm64-android") return fail("inspect has no source map for arm64-android", 2);
     if (language === "Tessera") return invoke(node, [path.join(root, "tools/sourcemap.mjs"), "--target", target,
       ...(engineMode === "hosted" ? [] : ["--engine", engineMode]),
       ...(compilerPath ? ["--compiler", compilerPath] : []),
@@ -145,12 +146,12 @@ async function main() {
   if (result.halt) {
     const code = result.halt + 256 * (result.offset ?? 0);
     if (language === "Tessera") {
-      console.error(`mosaic: refused with code ${result.halt}${result.offset === null ? " (source offset unavailable from Linux native process status)" : ` at byte ${result.offset}`}`);
+      console.error(`mosaic: refused with code ${result.halt}${result.offset === null ? " (source offset unavailable from the native process status)" : ` at byte ${result.offset}`}`);
       if (result.offset !== null) invoke(node, [path.join(root, "tools/explain.mjs"), "--code", String(code), file]);
     } else {
       const detail = explain(input, code);
       if (result.offset === null) {
-        console.error(`mosaic: ${file}: ${detail.message}; source offset unavailable from Linux native process status`);
+        console.error(`mosaic: ${file}: ${detail.message}; source offset unavailable from the native process status`);
         return 1;
       }
       const origin = result.offset >= input.length - source.length ?
@@ -169,7 +170,7 @@ async function main() {
     console.log(`ok: ${file} -> ${target}, ${result.output.length} bytes`);
     return 0;
   }
-  const extension = target === "wasm" ? ".wasm" : target === "win64" ? ".exe" : ".elf";
+  const extension = target === "wasm" ? ".wasm" : target === "win64" ? ".exe" : target === "arm64-android" ? ".so" : ".elf";
   const sourceExtension = path.extname(sourcePath);
   const stem = sourceExtension ? sourcePath.slice(0, -sourceExtension.length) : sourcePath;
   const destination = path.resolve(output || (command === "run" ?
@@ -205,7 +206,8 @@ async function main() {
     return fail(`cannot run ${target} on ${process.platform}`, 2);
   if (process.platform !== "win32") fs.chmodSync(destination, 0o755);
   // the programs of another processor run under its emulator (user mode)
-  const emulator = {"armv7-linux": ["qemu-arm", "-cpu", "cortex-a15"], "riscv32-linux": ["qemu-riscv32"]}[target];
+  const emulator = {"armv7-linux": ["qemu-arm", "-cpu", "cortex-a15"], "riscv32-linux": ["qemu-riscv32"],
+    "arm64-android": process.arch === "arm64" ? null : ["qemu-aarch64"]}[target];
   const ran = spawnSync(emulator ? emulator[0] : destination, emulator ? [...emulator.slice(1), destination] : [],
     {input: runInput, maxBuffer: 64 * 1024 * 1024});
   if (ran.error && emulator) return fail(`running ${target} programs needs ${emulator[0]} on the PATH`, 2);

@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r030
+
+- Add the `arm64-android` target: ARM64 shared libraries without imports, with a C entry and a JNI
+  entry. It covers a part of the language, which includes the compiler itself: the compiler can be
+  built as a library that rebuilds itself on ARM64. Tested under `qemu-aarch64`, not on a phone. See
+  [ARM64-TARGET.md](ARM64-TARGET.md).
+- `tests/arm64/`: self-rebuild, the JNI entry, and the same programs and records as x86-64.
+- The other targets' outputs are unchanged.
+
 ## r029
 
 - Add the `riscv32-linux` target: static RV32IM Linux programs from integer Tessera modules that

@@ -96,6 +96,7 @@ const LISTS = {
     [["tools/make_playground.mjs", "--check"], "exit"],
     [["tools/make-armv7.mjs", "--check"], "exit"],
     [["tools/make-riscv32.mjs", "--check"], "exit"],
+    [["tools/make-arm64.mjs", "--check"], "exit"],
   ],
   windows: [
     [["tests/profile.mjs"], "result"],
@@ -162,6 +163,7 @@ const LISTS = {
     [["tools/make_playground.mjs", "--check"], "exit"],
     [["tools/make-armv7.mjs", "--check"], "exit"],
     [["tools/make-riscv32.mjs", "--check"], "exit"],
+    [["tools/make-arm64.mjs", "--check"], "exit"],
   ],
 };
 

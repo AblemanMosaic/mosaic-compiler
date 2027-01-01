@@ -41,4 +41,6 @@ In r027 the model was captured again because `tools/mosaic.mjs` gained the `armv
 
 In r029 it was captured again in the same way, when `tools/mosaic.mjs` gained `riscv32-linux`. The RISC-V files (`source/riscv32-*`) are outside this model too.
 
+In r030 it was captured again for the `arm64-android` target in `tools/mosaic.mjs`. The ARM64 files (`source/arm64-*`) are outside this model.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.
