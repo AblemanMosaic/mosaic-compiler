@@ -172,7 +172,7 @@ for (const language of ["C", "Go", "Rust", "Python", "Haskell"]) {
       const cal = Buffer.from(first.output);
       assert.equal(pilot.run(cal).halt, 13, label);
       const record = JSON.parse(Buffer.from(locator.run(cal).output));
-      const code = ["true","false","not","_","or","and"].includes(word.toLowerCase()) ? 5 : 6;
+      const code = ["true","false","not","_","or","and","i32"].includes(word.toLowerCase()) ? 5 : 6;
       assert.equal(record.code, code, label);
       const line = base.slice(0, at).split("\n").length, column = at - base.lastIndexOf("\n", at);
       diagnostic(language, input, cal.toString(), code, record.line, record.column, line, column, label);

@@ -1,12 +1,12 @@
 {
   "forms": {
     "module":[1,65535],"profile":1,"entry":1,"fuel":1,"effects":1,"input":1,"output":1,"depth":1,
-    "arena":3,"data":2,"record":[0,65535],"bytes":[0,1],"fn":5,"params":[0,65535],
+    "arena":3,"data":2,"record":[0,65535],"bytes":[0,65535],"fn":5,"params":[0,65535],
     "locals":[0,65535],"returns":1,"return":1,"block":[0,65535],"if":3,"while":3,
     "assign":2,"call":[1,65535],"require":[1,2],"get":3,"get32":3,"getword":3,
     "put":4,"put32":4,"putword":4,"copy":5,"len":1,"cap":1,"cast":2,"u8":1,"u64":1,"i64":1,
     "eq":2,"lt":2,"not":1,"or":2,"and":2,"andthen":2,"orelse":2,"add":2,"sub":2,
-    "mul":2,"udiv":2,"urem":2,"shl":2,"lshr":2,"band":2,"bor":2,"bxor":2
+    "mul":2,"udiv":2,"urem":2,"shl":2,"lshr":2,"band":2,"bor":2,"bxor":2,"define":2,"for":5
   },
   "types": {"u8":1,"u32":2,"u64":3,"bool":4,"f64":5,"i32":6,"i64":7},
   "integer_order":["u8","u32","i32","u64","i64"],

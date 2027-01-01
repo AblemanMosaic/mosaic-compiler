@@ -20,7 +20,7 @@ subsets in the two projects. None of the rows below claims unrestricted language
 | Forth | `polyglot/forth/` stack subset to Tessera | Yes | Yes | Yes | COMP20D fixture and thirteen defined programs compared with a separate Python interpreter | [Modular-u64 stack subset](polyglot/forth/README.md) |
 | COBOL | `polyglot/cobol/` storage/add/display slice to Tessera | Yes | Yes | Yes | COMP20C fixture and ten defined programs compared with a separate Python interpreter | [Modular-u64 value slice](polyglot/cobol/README.md) |
 
-The [Native Calima pilot](native/CALIMA-PILOT.md) handles bounded,
+The [Native Calima front end](native/CALIMA-PILOT.md) reads the whole Calima language:
 zero- to twelve-parameter expression forms with one integer width (`u64`, `u32`, `u8`, `i32` or `i64`) and optional `f64` values, with up to sixteen Boolean requirements,
 including `true`, `false`, equality of grouped Boolean expressions and up to 200 Boolean groups,
 up to 32 typed scalar or array initializers, assignments and nested `if`/`else` and bounded
@@ -31,7 +31,7 @@ and writes, and `length(NAME)`.
 It produces exact Tessera text for its admitted cases on Windows, Linux and WebAssembly,
 plus a bounded line sidecar, direct expression-origin anchors and optional half-open
 source spans for direct expressions. Generated-wrapper origins and full grammar spans
-remain open. Comments, blank lines, CRLF and
+remain open. Comments, blank lines, CRLF, CR and
 a final line without a line ending retain original source locations.
 The zero-parameter `effects input N` path admits raw byte reads and `length(input)`.
 `effects output N` admits bounded byte writes; both effects may be combined.
@@ -40,9 +40,8 @@ A bounded `f64` path, including all nine maths forms and integer conversions, al
 lowering and native/WebAssembly execution comparison. Mixed-type arrays and loops have
 defined execution cases. A Node-free composer admits two or more functions
 with checked calls to earlier functions and declared input/output effects,
-preserving exact lowering and source maps. Other `f64` literal spellings and
-general multi-function programs remain on the Hosted route.
-The full Calima row remains a Node frontend; the pilot is not counted as another language.
+preserving exact lowering and source maps. The Calima row is the Hosted front end in Node;
+the Native one is not counted as another language.
 The [Native Go expression pilot](native/GO-EXPR-PILOT.md) parses a bounded canonical
 part of the checked-integer Go view without Node. It matches the retained Polyglot-to-Calima
 and Calima-to-Tessera bytes and has native execution comparisons on both hosts. The

@@ -59,10 +59,8 @@ x64 gives on the whole test set, its CI passes, and its programs have run on a r
 The [Native qualification guide](NATIVE-CLOSURE.md) separates the working
 compiler from the remaining parity and execution questions.
 
-1. Complete Native Calima comparisons against the published grammar.
-   Compare the generated Tessera bytes, refusal category and original
-   position for each construct and its boundaries. Include multi-function
-   calls and stream effects.
+1. Move the joining of several Calima functions from the host scripts into
+   Tessera. The Native front end itself reads the whole language since r044.
 2. Close source-location gaps in the Native CLI. Preserve the distinction
    between a direct source expression and a generated wrapper. Check all
    three output formats from both hosts.
@@ -98,7 +96,8 @@ execution-safety boundary below.
 - **Calima: more of the language.** Fixed arrays, ordered initializer lists, bytes in and out,
   and `f64` now have runnable examples. A bounded Base64 stream adds a larger program checked
   against an independent encoder on both native hosts and WebAssembly. Richer records remain
-  open. The Tessera-authored Native Calima pilot proves exact lowering for its bounded
+  open. The Tessera-authored Native Calima front end matches the reference in lowering and
+  refusal positions since r044. It covers the
   one-integer-width `u64`, `u32`, `u8`, `i32` and `i64` subset with optional `f64` values,
   conversions, fixed arrays, comments, blank lines, CRLF and bounded raw input and output,
   plus `f64` arithmetic, maths forms and control flow across the normal decimal exponent

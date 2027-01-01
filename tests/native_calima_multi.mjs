@@ -271,7 +271,7 @@ const badExplain = spawnSync(cliCommand, cliArgs("explain", badExplainSource),
   {cwd: root, windowsHide: true, maxBuffer: 1 << 20});
 assert.notEqual(badExplain.status, 0);
 assert.match(badExplain.stderr.toString(),
-  /\{"schema":"mosaic\.calima-native-diagnostic\.v1","code":4,"line":5,"column":10\}/);
+  /\{"schema":"mosaic\.calima-native-diagnostic\.v1","code":4,"line":5,"column":1\}/);
 checks += 2;
 const spacedDuplicateSource = path.join(work, "spaced-duplicate.calima");
 fs.writeFileSync(spacedDuplicateSource, fs.readFileSync(cliSource, "utf8")
@@ -280,7 +280,7 @@ const spacedDuplicate = spawnSync(cliCommand, cliArgs("explain", spacedDuplicate
   {cwd: root, windowsHide: true, maxBuffer: 1 << 20});
 assert.notEqual(spacedDuplicate.status, 0);
 assert.match(spacedDuplicate.stderr.toString(),
-  /\{"schema":"mosaic\.calima-native-diagnostic\.v1","code":4,"line":5,"column":12\}/);
+  /\{"schema":"mosaic\.calima-native-diagnostic\.v1","code":4,"line":5,"column":1\}/);
 checks += 2;
 const locatedExplainSource = path.join(work, "located-explain.calima");
 fs.writeFileSync(locatedExplainSource, [

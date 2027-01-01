@@ -1,4 +1,11 @@
-# Native Calima frontend pilot
+# Native Calima front end
+
+It reads the whole [Calima language](../calima/README.md): in every comparison made it accepts the
+same files as the reference front end, writes the same Tessera and places every refusal at the same
+line and column. Two limits are its own: a source has at most 65,536 bytes, and the Tessera
+of a file with several functions at most 262,144. [Where a source is refused](#where-a-source-is-refused)
+has the comparison. The files still carry the name `pilot` from the time when the front end read
+only part of the language, and parts of this page describe the forms in the order they were added.
 
 ## Checked-integer profile mode
 
@@ -31,7 +38,7 @@ with empty `PATH` and `ComSpec` in the child process and compares raw bytes.
 
 `calima_pilot.hlir` is a standalone frontend written in Tessera. A Native Mosaic compiler
 builds it as a Windows or Linux executable; the same source builds to WebAssembly. It accepts
-LF or CRLF lines and a final line without a line ending, subject to the shared node and byte bounds:
+LF, CRLF or CR line ends and a final line without a line ending, subject to the shared node and byte bounds:
 
 ```text
 function NAME(first: u64, second: u64) -> u64:
@@ -283,167 +290,59 @@ little-endian 16-bit count. It
 renumbers array arenas, joins the functions and entry wrapper in Hosted order,
 and joins line and direct expression maps. `tests/native_calima_multi.mjs`
 compares the resulting three-target products, source maps, execution and
-refusals on Windows and Ubuntu. This lane does not yet admit the full Calima
-layout and grammar, or source beyond 65,536 bytes. The composer bounds its
+refusals on Windows and Ubuntu. The composer bounds its
 generated Tessera to 262,144 bytes. `tests/calima_multi_capacity.mjs` is a
 focused 81-function build, native run and WebAssembly comparison (eight checks
 per host). Its optional `--ceiling` mode checks a 257-function file whose entry
 calls all 256 earlier functions across the extended metadata boundary: exact retained
 lowering, compiler-core acceptance, source span and native execution against WebAssembly
 (twelve checks per host).
-Both modes passed on Windows and Ubuntu. Multi-function Explain
-confirms accepted sources and reports a structured refusal. Its source
-location is mapped into the full file when a call-free function reaches the
-Tessera-authored refusal locator. A separate Tessera stage removes CR only
-before LF for that diagnostic input, preserving CRLF source lines and columns.
-For a call-containing function failure, the locator reads the bounded callee
-metadata and can report a structural, lexical or binding fault before or after
-a known call. It also locates bounded wrong call arity at the call name. A
-duplicate function name points to the second header. A forward call points to
-its call name, including in CRLF source. Other composer preflight failures can
-still report an unknown location. Conflicting input or
-output bounds point to the later `effects` line; a missing caller effect points
-to the call, and a missing entry effect points to the declaring function's
-`effects` line. `tests/calima_multi_effect_diagnostic.mjs` checks these
-locations against the retained Calima frontend on Windows and Ubuntu.
-Missing or malformed effects declarations in the file parser also retain
-positions. On a malformed declaration the parser checks for a lexical fault
-before choosing the syntax location. The file-index test compares 50
-declaration locations and exercises the same 2,584 edits on single-function
-and multi-function sources. For each shape, 54 lowerings and 2,530 refusal
-positions matched. These checks cover the edited forms only.
+Both modes passed on Windows and Ubuntu.
 
 `tools/calima-multi-admission-differential.mjs SEED CANDIDATES FUNCTIONS`
 compares retained-accepted loose programs with the Node-free composer; the
 four-function seed `20270106 120 4` matched all 120 Tessera outputs on Windows
-and Ubuntu. This is sampled admission evidence, not full grammar parity.
+and Ubuntu. This is sampled evidence, as every comparison of this kind is.
 `tools/check-calima-generator-default.mjs` pins 300 default generated sources
 so the optional function-count argument cannot silently change earlier seeds.
 
-`native/calima_diagnostic.hlir` is a separate Tessera-authored refusal locator. After the pilot
-refuses a source, the Node-free build scripts use it for `explain` mode. They
-first run the Tessera-authored `calima_diagnostic_lines.hlir` stage, which removes
-CR only when immediately followed by LF. The locator then reports the same
-original line and column for LF and CRLF source. It returns
-`mosaic.calima-native-diagnostic.v1` JSON with one-based line and column. Codes are: 1 source
-larger than 65,536 bytes for one function or a composed file
-(host preflight), 2 nonprintable, non-ASCII or unknown ASCII symbol, 3 layout, 4 header
-name or parameter list, 5 expression syntax or token, 6 variable binding, 7 a resource or stream-effect bound
-(expression nesting, more than sixteen requirements, more than 32 locals or more than
-2,000 assignments, including assignments in branches; long Boolean chains may be reported as
-syntax hints rather than resource hints).
-The multi-function composer uses the locator's codes for a failed call-free
-function and adjusts its line into the complete source. Code 8 marks a refusal
-whose original-source location is not yet known; line and column are zero.
-Its source-size refusal uses code 1 at line and column one.
-For type refusals, Explain now retries the same Tessera frontend with byte
-12, or 16 with earlier-function signatures. The validator returns the source
-position of the failing expression, including operators, arguments, indexed
-reads and writes, assignments, conversions, initializers and comparisons.
-It checks enclosing call widths before reporting an argument error. Float
-range errors use the token before sign folding. The retry emits code 5 only
-for a known type or literal fault. Ordinary lowering still halts with 13 and
-no output. Binary signature lengths and arities never count as source lines.
-`tests/calima_type_locations.mjs` compares both Mosaic-built host and
-WebAssembly frontends with the retained checker and exercises the file CLI.
+## Where a source is refused
 
-### Fallback diagnostics
+`native/calima_diagnostic.hlir` is a second Tessera program that answers one question: where does the
+reference refuse this file? It takes the same steps in the same order: lines and tokens, then the
+grammar, then names, types and limits of each function in turn. It reads the whole file at once, so a call is
+judged with the functions above it. Expressions are read with a stack of its own, so a deep one
+does not use the stack of the host.
 
-If parsing fails before type validation, the separate fallback locator
-checks arithmetic and Boolean operands in the same pass. Its stack holds
-up to 2,000 pending operators, with a separate base for each group, call
-or index. Filling the stack reports code 7. The locator respects operator
-precedence and identifies a second comparison without intervening grouping
-or logic. A final `if` and `else` whose arms both return need no trailing
-return or newline.
+`explain` in the Node-free scripts runs it first. It writes nothing for a file that the
+reference accepts, and otherwise one line of `mosaic.calima-native-diagnostic.v1` JSON with a line, a
+column, both counted from one, and a code:
 
-For a Boolean and a number in `(p + 2) == false`, code 5 points to `==`.
-An unknown name inside an operand takes priority over its enclosing type
-error. In `(p == true) or (missing < 3)`, an integer `p` makes the left
-comparison fail before the right operand is checked. A Boolean argument
-to an earlier function points to the root of the argument expression.
-The focused suite checks both nesting directions under 47 enclosing
-`and`, `or`, `==` or `!=` operators. Its WebAssembly edit set compares
-348 exact lowerings and 5,081 refusal locations with the retained checker.
+| Code | Meaning |
+|---:|---|
+| 1 | The source has more than 65,536 bytes. The scripts report this at line 1, column 1. |
+| 2 | A character or sign that Calima does not have |
+| 3 | Layout: a line, its indentation, or a word or sign that the line needs |
+| 4 | The name of a function or a parameter |
+| 5 | An expression, or the type of one |
+| 6 | The name of a variable, or a name that cannot be used there |
+| 7 | A limit, or the bounds of input and output |
+| 8 | Refused only by the Native route, for example when the joined Tessera is too large. Line and column are zero. |
 
-For a known integer width, code 5 can locate an out-of-range integer at its
-outermost folded sign or first digit. Code 7 locates the first node beyond
-depth 48 in standalone chains of negations on a name or `not` on a Boolean
-literal. Mixed operators and general type failures still have limited coverage.
-The locator identifies the earliest structural, lexical or binding fault it can recognize.
-When all tokens are known but the pilot still refuses, the fallback for a
-final return is code 5 at the expression end. For two returning branches
-without a specific hint, it emits code 8 with both coordinates zero.
-For metadata-bearing callers it emits no hint in that
-case, leaving the host route's unknown-location code 8; the locator can
-identify provable `f64` versus integer mismatches of named or simple integer,
-decimal and exponent literal call arguments, including outer parentheses,
-and bounded arithmetic chains with same-type scalar operands and optional spacing. Arithmetic reports
-the original root operator column. It also locates incompatible caller/callee integer
-widths at the call name through earlier-function signature metadata. Other
-argument types and arithmetic with non-scalar operands can still
-retain unknown locations. These are bounded hints, not exact parity with every CalimaError
-from the retained Node frontend. `tests/calima_native_diagnostic.mjs` compares the records
-between native execution on both hosts and WebAssembly.
+The line and column are those of the reference. The codes are of this front end alone.
 
-For earlier-function arguments that are one simple builtin call, the locator
-also infers `quotient`, `remainder`, the eight unary `f64` maths forms and
-valid `f64`/integer conversions from named scalars and one-digit integer
-literals. One nested `quotient` or `remainder` with validated scalar integer
-operands is also inferred. It leaves malformed operands and larger literals without a type hint
-so an inner refusal is not mislabeled as the outer call's type mismatch.
-For a simple array element argument, it infers the declared element type only
-when the index is a known integer scalar or one digit. For a parsed index of
-the wrong type, the frontend reports the index before this fallback runs.
+`node tools/calima-diagnostic-differential.mjs [SEED] [CASES]` is the comparison. It tries
+each limit one below, at and one above, then 12,000 random files: programs and the published examples,
+most with one or two edits, with LF, CRLF and CR line ends. Each must be accepted by both or refused by
+both at the same place; a file with one function also goes through the front end and must
+give the same Tessera. The CI runs it on Windows and Ubuntu. Random files are evidence, not a
+proof: another seed tries other files.
 
-The locator now skips blank and comment lines between the header, requirements,
-effects, local declarations and branch statements, and trims inline expression
-comments. Division between float literals can precede a later located fault;
-integer division remains a refusal at the slash. The locator follows nested
-`if`, `else`, `while` and `for` bodies through the 64-space indentation bound,
-with scalar `f64` and array name tracking for bounded expression hints.
-Complex typed float calls or groups used as division operands can still make
-it stop before a later fault.
+`tests/calima_native_diagnostic.mjs` holds the chosen cases, with their codes, and compares the
+Windows or Linux program with the WebAssembly one. `tests/calima_multi_effect_diagnostic.mjs` and
+`tests/calima_multi_call_type_diagnostic.mjs` check files of several functions through the scripts.
+`node tools/calima-admission-differential.mjs [SEED]` checks edits of single functions.
+All of them need the compiler of the host.
 
-The admission and diagnostic comparisons use the Mosaic-built WebAssembly
-stages, with independent byte comparisons and reusable instances.
-`node tools/calima-admission-differential.mjs [SEED]` checks accepted edits
-for exact lowering and rejected edits for halt 13 with no output.
-`node tools/calima-diagnostic-differential.mjs [SEED]` checks original
-positions on LF and CRLF input, including parsed type failures and the
-normalized fallback. Both commands require the local host compiler.
-
-The locator checks the expression in a comparison-free control condition
-before suggesting a syntax correction. It can point to unknown names
-inside `if` and `while` conditions and a final branch `return` without LF.
-For calls it checks grouped names and literals, along with the bounded
-compound forms described above. More complex expressions can still have
-unknown positions.
-
-The locator reports the first source token for malformed function,
-name, type and effects words, reports an unknown ASCII symbol at its byte,
-and skips inline comments while checking symbols. Missing header punctuation
-and extra header text retain the reference token or trimmed end-of-line
-column. It also locates a missing comparison operand, leading-zero literal,
-malformed declaration word, extra or missing declaration punctuation, and
-empty nested branch at the retained position in the tested forms. Twenty-one
-new reference-checked cases cover these fixes. Assignment syntax and outer
-return indentation now have six further reference-checked cases. Three cases
-from the published `gcd` example locate a missing comparison operand before
-`or` or `limit`, and a misspelled `limit`. Six further `gcd` cases locate
-split loop bounds, missing or extra text after a loop colon, and split or
-extended builtin names. A misspelled `limit` still receives an expression
-syntax hint code rather than a structural hint code. The focused diagnostic
-passed 871 checks per host on Windows and Ubuntu; seed `20270104`
-matched all 5,333 comparable refusal locations. One seven-line seed's 409
-retained-refused single-character edits were refused and located identically
-by the Native pilot and locator. A subsequent local continuation locates ten
-reference-checked malformed `quotient` and `remainder` argument forms at their
-original comma, closing parenthesis or missing-comma token. A bounded expression scan now checks
-operand and delimiter syntax before binding. The focused locator suite passed
-957 checks on each host. For 236 distinct single edits to the two binary
-builtins in the gcd fixture, 220 refusals matched retained positions on Native
-and WebAssembly and 16 accepted edits matched retained lowering in WebAssembly.
-The Node-free CLI passed 708 checks per host, including Explain for a missing
-name within 200 groups and the first excess opening parenthesis at 201.
-Full grammar and source-location parity remain open.
+The front end itself can also give the place of a type fault (request byte 12, or 16 with the
+signatures of earlier functions). `tests/calima_type_locations.mjs` checks that. The scripts no longer need it.

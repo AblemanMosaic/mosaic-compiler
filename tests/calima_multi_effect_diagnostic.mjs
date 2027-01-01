@@ -97,4 +97,29 @@ for (const [name, source, line, column, code] of cases) {
     checks += 2;
   }
 }
+// LF, CRLF and CR sources lower to the same text and have the same map, alone and with a second function.
+const files = (source, mode) => {
+  const out = path.join(work, "line-ends.out");
+  const win = process.platform === "win32";
+  const result = spawnSync(win ? "powershell.exe" : "bash", win ?
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "native/build-calima.ps1"),
+      "-Source", source, "-Output", out, "-Mode", mode] :
+    [path.join(root, "native/build-calima.sh"), source, out, "--" + mode], {cwd: root, windowsHide: true});
+  assert.equal(result.status, 0, result.stderr.toString());
+  return fs.readFileSync(mode === "check" ? out + ".map.json" : out, "utf8");
+};
+const one = "function first(a: u64) -> u64:\n    # a comment\n    effects none\n\n" +
+  "    var x: u64 = a\n    if x < 9:\n        x = x + 1\n    return x * 2\n";
+const two = one + "\n# second\nfunction main(a: u64) -> u64:\n    effects none\n    return first(a) + 1\n";
+for (const text of [one, two]) {
+  let map;
+  for (const end of ["\n", "\r\n", "\r"]) {
+    const source = path.join(work, "line-ends.calima");
+    fs.writeFileSync(source, text.replaceAll("\n", end));
+    assert.equal(files(source, "lower"), Calima.toTessera(Calima.parse(text)), JSON.stringify(end));
+    map ??= files(source, "check");
+    assert.equal(files(source, "check"), map, JSON.stringify(end));
+    checks += 2;
+  }
+}
 console.log(`RESULT PASS ${checks} Calima declaration and file diagnostics on ${process.platform}`);

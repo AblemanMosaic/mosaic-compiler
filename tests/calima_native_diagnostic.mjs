@@ -65,7 +65,7 @@ const cases = [
       [start + "        return n" + tail.replace("return n", "return false"), 5, "false", false, 0, true],
       [start + "        if n < 0:\n            return false\n        else:\n            return n" + tail,
         5, "false", false, 0, true],
-      [start + "        return true" + tail.replace("return n", "return missing"), 6, "missing"],
+      [start + "        return true" + tail.replace("return n", "return missing"), 5, "true"],
     ];
   }),
   ...["<  =", ">  =", "=  =", "!  ="].map(op => [
@@ -99,7 +99,7 @@ const cases = [
     "false" + ")".repeat(49) + "\n    effects none") + "a\n", 7, "false", false, 0, true],
   [header.replace("    effects none", "    require " + "not ".repeat(48) +
     "true\n    effects none") + "missing\n", 6, "missing", false, 0, true],
-  [gcdSource.replace("limit 100:", "limit 1 0:"), 5, "0:", false, 0, true],
+  [gcdSource.replace("limit 100:", "limit 1 0:"), 3, "0:", false, 0, true],
   [gcdSource.replace("limit 100:", "limit 100 "), 3, " \n", false, 0, true],
   [gcdSource.replace("limit 100:\n        t", "limit 100:        t"),
     3, "t = remainder", false, 0, true],
@@ -131,9 +131,9 @@ const cases = [
     5, "x y)", false, 2, true],
   [gcdSource.replace("a > 0 or", "a >  or"), 5, "or b > 0", false, 0, true],
   [gcdSource.replace("while y != 0 limit", "while y !=  limit"),
-    5, "limit 100", false, 0, true],
+    6, "limit 100", false, 0, true],
   [gcdSource.replace("while y != 0 limit", "while y != 0 imit"),
-    5, "imit 100", false, 0, true],
+    3, "imit 100", false, 0, true],
   [mutationBase.replace("x = x + 1", "x == x + 1"), 3, "x == x", false, 0, true],
   [mutationBase.replace("x = x + 1", "x =  + 1"), 5, "+ 1", false, 0, true],
   [mutationBase.replace("x = x + 1", "x = x  1"), 5, "1\n", false, 0, true],
@@ -175,7 +175,7 @@ const cases = [
     3, "effectss", false, 0, true],
   ["function f(n: u64) -> u64:\n    effects nonee\n    return n\n",
     3, "nonee", false, 0, true],
-  ["function partial(", 3, "(", false, 1],
+  ["function partial(", 4, "(", false, 1],
   [header + "a / b\n", 5, "/"],
   ["function return(a: u64) -> u64:\n    effects none\n    return a\n", 4, "return("],
   ["function mosaic_bad(a: u64) -> u64:\n    effects none\n    return a\n", 4, "mosaic_bad"],
@@ -235,8 +235,8 @@ const cases = [
   ["function calc() -> u64:\n    effects  input   8\n    return unknown\n", 6, "unknown"],
   ["function calc() -> u64:\n    effects  output   4 # declaration\n    return unknown\n", 6, "unknown"],
   ["function calc() -> u64:\n    effects  input   0\n    return 1\n", 7, "0\n"],
-  ["function calc() -> u64:\n    effects input8\n    return 1\n", 3, "8\n"],
-  ["function calc() -> u64:\n    effects output4\n    return 1\n", 3, "4\n"],
+  ["function calc() -> u64:\n    effects input8\n    return 1\n", 3, "input8"],
+  ["function calc() -> u64:\n    effects output4\n    return 1\n", 3, "output4"],
   ["function calc() -> u64:\n    effects input 8output 4\n    return unknown\n", 6, "unknown"],
   [header + "a +\n", 5, "\n", true],
   [header + "(".repeat(201) + "a" + ")".repeat(201) + "\n", 7, "(", true, 0, true],
@@ -260,7 +260,7 @@ const cases = [
   ["function pilot_bad(a: u64) -> u64:\n    require not x > 0\n    effects none\n    return a\n", 6, "x >"],
   ["function pilot_bad(a: u64) -> u64:\n    require a > 0\n    require x < a\n    effects none\n    return a\n", 6, "x <"],
   ["function pilot_bad() -> u64:\n" + "    require 1 < 2\n".repeat(17) +
-    "    effects none\n    return 42\n", 7, "require", true],
+    "    effects none\n    return 42\n", 7, "<", true],
   ["function calc(first: u64, second: u64) -> u64:\n    effects none\n    return unknown\n", 6, "unknown"],
   ["function calc(first: u64, second: u64) -> u64:\n    require first < unknown\n    effects none\n    return first\n", 6, "unknown"],
   ["function calc(first: u64, first: u64) -> u64:\n    effects none\n    return first\n", 6, "first:", true],
@@ -330,7 +330,7 @@ const cases = [
   ["function calc(a: u64) -> u64:\n    effects none\n    var result: u64 = a\n" +
     "    while result < 3 limit 10001:\n        result = result + 1\n    return result\n", 7, "10001:"],
   ["function calc(a: u64) -> u64:\n    effects none\n    var result: u64 = a\n" +
-    "    while result < 3 limit x:\n        result = result + 1\n    return result\n", 5, "x:\n"],
+    "    while result < 3 limit x:\n        result = result + 1\n    return result\n", 3, "x:\n"],
   ["function calc(a: u64) -> u64:\n    effects none\n    var result: u64 = a\n" +
     "    while result < 3 limit 4:\n    return result\n", 3,
     "while result < 3", false, 0, true],
@@ -338,7 +338,7 @@ const cases = [
     "        return a / 2\n    return a\n", 5, "/"],
   ["function calc(a: u64) -> u64:\n    effects none\n    var result: u64 = a\n" +
     "    if a > 0:\n        return result\n        result = result + 1\n" +
-    "    return result\n", 3, "        result ="],
+    "    return result\n", 3, "result = result"],
   ["function calc(a: u64) -> u64:\n    require true\n    effects none\n" +
     "    return unknown\n", 6, "unknown"],
   ["function calc(false_value: u64) -> u64:\n" +
@@ -362,7 +362,7 @@ const cases = [
   ["function calc(a: u64, b: u64) -> u64:\n    require (a < b and b > 0)\n" +
     "    effects none\n    return unknown\n", 6, "unknown"],
   ["function calc(n: u64) -> u64:\n    effects none\n" +
-    "    for i from 0 to n limit 5:\n        return n\n    return n\n", 6, "i from"],
+    "    for i from 0 to n limit 5:\n        return n\n    return n\n", 6, "for i"],
   ["function calc(n: u64) -> u64:\n    effects none\n    var i: u64 = 0\n" +
     "    for i from unknown to n limit 5:\n        return n\n    return n\n", 6, "unknown to"],
   ["function calc(n: u64) -> u64:\n    effects none\n    var i: u64 = 0\n" +
@@ -407,7 +407,7 @@ const cases = [
     5, "/"],
   ["function calc() -> f64:\n    effects none\n" +
     "    var factor: f64 = 1.0 / 2 + missing\n    return factor\n",
-    5, "/"],
+    5, "2 +"],
   ["function calc(a: i64) -> i64:\n    effects none\n" +
     "    var count: i64 = a\n    if count > 0:\n\n" +
     "        count = count + 1\n\n    return missing\n",
@@ -432,8 +432,8 @@ const cases = [
     Array.from({length: 14}, (_, depth) =>
       `${" ".repeat(4 + depth * 4)}for i${depth} from 0 to 1 limit 1:\n`).join("") +
     `${" ".repeat(60)}return a\n    return missing\n`, 6, "missing"],
-  ["function calc() -> f64:\n    effects none\n    return 1.\n", 5, ".\n", false, 1],
-  ["function calc() -> f64:\n    effects none\n    return 1e\n", 5, "e\n", true, 1],
+  ["function calc() -> f64:\n    effects none\n    return 1.\n", 2, ".\n"],
+  ["function calc() -> f64:\n    effects none\n    return 1e\n", 5, "e\n", true],
   ["function calc() -> f64:\n    effects none\n    return 01.5\n", 5, "01.5"],
   ["function calc() -> u64:\n    effects none\n    return missing", 6, "missing"],
   ["function calc() -> u64:\n\n# header comment\n    require true\n\n" +
@@ -445,12 +445,12 @@ const cases = [
     6, "missing"],
   ...["fsqrt(4.0)", "ffma(1.0, 2.0, 3.0)", "f64(4)"].map(expression => [
     `function calc() -> f64:\n    effects none\n    var factor: f64 = ${expression}\n    return missing\n`,
-    6, "missing"
+    ...(expression === "f64(4)" ? [5, "4)"] : [6, "missing"])
   ]),
   ["function calc(x: f64) -> f64:\n    effects none\n" +
     "    var y: f64 = x / (x + 1.0)\n    return missing\n", 6, "missing"],
   ["function calc(x: f64) -> f64:\n    effects none\n" +
-    "    var y: f64 = x / f64(2)\n    return missing\n", 6, "missing"],
+    "    var y: f64 = x / f64(2)\n    return missing\n", 5, "2)"],
   ["function calc(x: f64) -> f64:\n    effects none\n" +
     "    var y: f64 = x / -2.0\n    return missing\n", 6, "missing"],
   ["function calc(a: f64) -> f64:\n    effects none\n" +
@@ -468,7 +468,7 @@ const cases = [
     "    return i32(1.0) / 2.0\n", 5, "/", false, 0, true],
 ];
 let checks = 1;
-for (const [text, code, marker, last = false, shift = 0, checkReference = false] of cases) {
+for (const [text, code, marker, last = false, shift = 0] of cases) {
   const input = Buffer.from(text);
   const position = (last ? text.lastIndexOf(marker) : text.indexOf(marker)) + shift;
   assert.ok(position >= 0);
@@ -476,17 +476,13 @@ for (const [text, code, marker, last = false, shift = 0, checkReference = false]
   const line = before.split("\n").length;
   const column = before.length - before.lastIndexOf("\n");
   const expected = {schema: "mosaic.calima-native-diagnostic.v1", code, line, column};
-  if (checkReference || text.includes("for count from 1 to length(input)") ||
-      text.includes("for index from 1 to length(count)") ||
-      text.includes(`${" ".repeat(60)}return a`)) {
-    let reference;
-    try { Calima.toTessera(Calima.parse(text)); }
-    catch (error) { reference = error; }
-    assert.equal(reference?.name, "CalimaError", text);
-    assert.deepEqual({line: reference.line, column: reference.column},
-      {line, column}, text);
-    checks += 2;
-  }
+  let reference;
+  try { Calima.toTessera(Calima.parse(text)); }
+  catch (error) { reference = error; }
+  assert.equal(reference?.name, "CalimaError", text);
+  assert.deepEqual({line: reference.line, column: reference.column},
+    {line, column}, text);
+  checks += 2;
   const native = spawnSync(executable, [], {input, windowsHide: true});
   assert.equal(native.status, 0, native.stderr.toString());
   assert.deepEqual(JSON.parse(native.stdout.toString()), expected, text);
@@ -495,75 +491,37 @@ for (const [text, code, marker, last = false, shift = 0, checkReference = false]
   assert.deepEqual(JSON.parse(Buffer.from(web.output).toString()), expected, text);
   checks += 4;
 }
-// Numeric widths belong to the primary type checker. The fallback alone
-// must still provide a record if no Boolean or binding hint is available.
-const unlocated = Buffer.from("function f(p: i32) -> i32:\n    effects none\n" +
-  "    if p < 2:\n        return p\n    else:\n        return 0.5");
-const fallback = spawnSync(executable, [], {input: unlocated, windowsHide: true});
-assert.equal(fallback.status, 0);
-assert.deepEqual(JSON.parse(fallback.stdout), {
-  schema: "mosaic.calima-native-diagnostic.v1", code: 8, line: 0, column: 0
-});
-const webFallback = wasm.run(unlocated);
-assert.equal(webFallback.halt, 0);
-assert.deepEqual(Buffer.from(webFallback.output), fallback.stdout);
-checks += 4;
-const calleeMetadata = Buffer.concat([
-  Buffer.from([4, 1, 6]), Buffer.from("helper"), Buffer.from([1, 1, 1, 1])
-]);
-const postCall = "function main(y: u64) -> u64:\n    effects none\n" +
-  "    return helper(y) + missing\n";
-const postCallInput = Buffer.concat([calleeMetadata, Buffer.from(postCall)]);
-const postCallColumn = postCall.split("\n")[2].indexOf("missing") + 1;
-const postCallExpected = {schema: "mosaic.calima-native-diagnostic.v1",
-  code: 6, line: 3, column: postCallColumn};
-const postCallNative = spawnSync(executable, [], {input: postCallInput, windowsHide: true});
-assert.equal(postCallNative.status, 0);
-assert.deepEqual(JSON.parse(postCallNative.stdout.toString()), postCallExpected);
-const postCallWeb = wasm.run(postCallInput);
-assert.equal(postCallWeb.halt, 0);
-assert.deepEqual(JSON.parse(Buffer.from(postCallWeb.output).toString()), postCallExpected);
-checks += 4;
-const manyMetadata = Buffer.concat([
-  Buffer.from([4, 20]),
-  ...Array.from({length: 20}, (_, i) => {
-    const name = Buffer.from(`leaf${i}`);
-    return Buffer.concat([Buffer.from([name.length]), name, Buffer.from([1, 1, 0])]);
-  }),
-]);
-const manySource = "function main() -> u64:\n    effects none\n" +
-  "    return leaf19(1)\n";
-const manyExpected = {schema: "mosaic.calima-native-diagnostic.v1",
-  code: 5, line: 3, column: manySource.split("\n")[2].indexOf("leaf19") + 1};
-const manyInput = Buffer.concat([manyMetadata, Buffer.from(manySource)]);
-const manyNative = spawnSync(executable, [], {input: manyInput, windowsHide: true});
-assert.equal(manyNative.status, 0);
-assert.deepEqual(JSON.parse(manyNative.stdout.toString()), manyExpected);
-const manyWeb = wasm.run(manyInput);
-assert.equal(manyWeb.halt, 0);
-assert.deepEqual(JSON.parse(Buffer.from(manyWeb.output).toString()), manyExpected);
-checks += 4;
-const signatureOnly = "function main(y: u64) -> u64:\n    effects none\n" +
-  "    return helper(y, y)\n";
-const signatureInput = Buffer.concat([calleeMetadata, Buffer.from(signatureOnly)]);
-const signatureExpected = {schema: "mosaic.calima-native-diagnostic.v1",
-  code: 5, line: 3, column: 12};
-const signatureNative = spawnSync(executable, [], {input: signatureInput, windowsHide: true});
-assert.equal(signatureNative.status, 0);
-assert.deepEqual(JSON.parse(signatureNative.stdout.toString()), signatureExpected);
-const signatureWeb = wasm.run(signatureInput);
-assert.equal(signatureWeb.halt, 0);
-assert.deepEqual(JSON.parse(Buffer.from(signatureWeb.output).toString()), signatureExpected);
-checks += 4;
-const groupedInput = Buffer.concat([calleeMetadata, Buffer.from(
-  "function main(y: u64) -> u64:\n    effects none\n    return helper((y))\n")]);
-const groupedNative = spawnSync(executable, [], {input: groupedInput, windowsHide: true});
-assert.equal(groupedNative.status, 0);
-assert.equal(groupedNative.stdout.length, 0);
-const groupedWeb = wasm.run(groupedInput);
-assert.equal(groupedWeb.halt, 0);
-assert.equal(Buffer.from(groupedWeb.output).length, 0);
-checks += 4;
+// The locator reads the whole file: a caller is judged by the functions above it.
+const helper = "function helper(x: u64) -> u64:\n    effects none\n    return x\n";
+const many = Array.from({length: 20}, (_, i) =>
+  `function leaf${i}() -> u64:\n    effects none\n    return ${i}\n`).join("");
+const main = "function main(y: u64) -> u64:\n    effects none\n    return ";
+for (const [text, code] of [
+  [helper + main + "helper(y) + missing\n", 6],
+  [helper + main + "helper(y, y)\n", 5],
+  [many + main + "leaf19(1)\n", 5],
+  [main + "helper(y)\n" + helper, 6],
+  [helper + helper + main + "y\n", 4],
+  [helper + main + "helper((y))\n", 0],
+  [helper, 0],
+]) {
+  const input = Buffer.from(text);
+  let expected = "";
+  try { Calima.toTessera(Calima.parse(text)); }
+  catch (error) {
+    assert.equal(error.name, "CalimaError", text);
+    expected = JSON.stringify({schema: "mosaic.calima-native-diagnostic.v1", code,
+      line: error.line, column: error.column}) + "\n";
+  }
+  assert.equal(expected === "", code === 0, text);
+  const native = spawnSync(executable, [], {input, windowsHide: true});
+  assert.equal(native.status, 0, text);
+  assert.equal(native.stdout.toString(), expected, text);
+  const web = wasm.run(input);
+  assert.equal(web.halt, 0, text);
+  assert.equal(Buffer.from(web.output).toString(), expected, text);
+  checks += 5;
+}
 // Every single deletion and selected insertion, including cases that remain valid.
 const callEdits = new Set();
 for (const call of ["remainder(x, y)", "quotient(x, y)"]) {

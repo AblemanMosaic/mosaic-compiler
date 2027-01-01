@@ -1,6 +1,6 @@
 # Run a bounded compiler stage with binary pipes and no console window.
 # The caller handles diagnostics for stages with an expected refusal path.
-function Invoke-MosaicCompilerStage([string]$Executable, [byte[]]$InputBytes, [string]$Stage, [bool]$AllowRefusal = $false) {
+function Invoke-MosaicCompilerStage([string]$Executable, [byte[]]$InputBytes, [string]$Stage, [bool]$AllowRefusal = $false, [bool]$AllowEmpty = $false) {
     $info = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Executable).Path)
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
@@ -30,7 +30,7 @@ function Invoke-MosaicCompilerStage([string]$Executable, [byte[]]$InputBytes, [s
             return [pscustomobject]@{ Status = $status; Bytes = [byte[]]::new(0) }
         }
         if ($writeFailure) { throw $writeFailure }
-        if (!$outputStream.Length) { throw "$Stage produced empty output" }
+        if (!$outputStream.Length -and -not $AllowEmpty) { throw "$Stage produced empty output" }
         return [pscustomobject]@{ Status = 0; Bytes = $outputStream.ToArray() }
     } finally {
         $outputStream.Dispose()

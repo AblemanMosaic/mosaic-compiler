@@ -32,7 +32,7 @@ case "$(LC_ALL=C od -An -tu1 -N1 -- "$source_file" | tr -d ' ')" in
     fi
     exit 1 ;;
 esac
-headers=$(LC_ALL=C grep -c '^function ' "$source_file" || true)
+headers=$(LC_ALL=C tr '\r' '\n' < "$source_file" | LC_ALL=C grep -c '^function ' || true)
 if [ "$(wc -c < "$source_file")" -gt 65536 ]; then
   if [ "$mode" = --explain ]; then
     echo '{"schema":"mosaic.calima-native-diagnostic.v1","code":1,"line":1,"column":1}' >&2
@@ -42,6 +42,13 @@ if [ "$(wc -c < "$source_file")" -gt 65536 ]; then
     echo 'single-function Calima slice exceeds 65536 source bytes' >&2
   fi
   exit 1
+fi
+if [ "$mode" = --explain ]; then
+  # The locator reads the whole file as the reference does. It writes nothing for an admitted one.
+  "$compiler" < "$root/native/calima_diagnostic.hlir" > "$scratch/diagnostic"
+  chmod 700 "$scratch/diagnostic"
+  "$scratch/diagnostic" < "$source_file" > "$scratch/diagnostic.json"
+  if [ -s "$scratch/diagnostic.json" ]; then cat "$scratch/diagnostic.json" >&2; exit 1; fi
 fi
 if [ "$headers" -gt 1 ]; then
   if [ "$mode" = --check ]; then
@@ -72,15 +79,8 @@ else
     exit 1
   fi
   if [ "$mode" = --explain ]; then
-    if { printf '\014'; cat -- "$source_file"; } | "$scratch/frontend" > "$scratch/type.json"; then
-      cat "$scratch/type.json" >&2
-      exit 1
-    fi
-    "$compiler" < "$root/native/calima_diagnostic.hlir" > "$scratch/diagnostic"
-    "$compiler" < "$root/native/calima_diagnostic_lines.hlir" > "$scratch/lines"
-    chmod 700 "$scratch/diagnostic" "$scratch/lines"
-    "$scratch/lines" < "$source_file" > "$scratch/normalized.calima"
-    "$scratch/diagnostic" < "$scratch/normalized.calima" >&2
+    # Refused here and not by the locator: there is no location to give.
+    echo '{"schema":"mosaic.calima-native-diagnostic.v1","code":8,"line":0,"column":0}' >&2
   fi
   exit 1
 fi

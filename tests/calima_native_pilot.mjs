@@ -17,10 +17,14 @@ const reservedBody = /const RESERVED = new Set\(\(([\s\S]*?)\)\.split\(" "\)\);/
 assert.ok(reservedBody);
 const reserved = [...reservedBody.matchAll(/"([^"]*)"/g)].map(match => match[1]).join("").trim();
 const nativeReserved = /\(data reserved_words \(bytes "([^"]*)"\)\)/.exec(source)?.[1]?.trim();
-const diagnosticReserved = /\(data reserved_words \(bytes "([^"]*)"\)\)/.exec(
-  fs.readFileSync(path.join(root, "native/calima_diagnostic.hlir"), "ascii"))?.[1]?.trim();
+// The locator keeps one list of words: signs, then the reserved words from or to selftype, then others.
+const diagnosticWords = [.../\(data words \(bytes ((?:"[^"]*"\s*)+)\)\)/.exec(
+  fs.readFileSync(path.join(root, "native/calima_diagnostic.hlir"), "ascii"))[1].matchAll(/"([^"]*)"/g)]
+  .map(match => match[1]).join("").trim().split(" ");
+const diagnosticReserved = diagnosticWords.slice(diagnosticWords.indexOf("or"),
+  diagnosticWords.indexOf("selftype") + 1);
 assert.equal(nativeReserved, reserved);
-assert.equal(diagnosticReserved, reserved);
+assert.deepEqual([...diagnosticReserved].sort(), reserved.split(" ").sort());
 const build = (target, input) => {
   const engine = compilerEngine(root, target, "compare");
   try { return engine.run(input); }

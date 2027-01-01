@@ -26,7 +26,7 @@ The checks refuse six malformed constructor inputs and a truncated VM reply in e
 
 ## Coverage and boundaries
 
-The 51 recipes include 43 function templates, four groups of SH2 operations and four parameter lists. We verified 73 matching definitions among 1,145 in the two compiler sources, 21 native modules and two new Tessera tools. This counts both host definitions when they share a rule.
+The 51 recipes include 43 function templates, four groups of SH2 operations and four parameter lists. We verified 73 matching definitions among 1,164 in the two compiler sources, 20 native modules and two new Tessera tools. This counts both host definitions when they share a rule.
 
 - Compiler rules cover lexical predicates, type IDs, integer widths and limits, checked and signed operator membership, selected x64 encodings, argument registers and WebAssembly value types.
 - Frontend rules cover selected character classes, Calima type handling, conversion targets and operator precedence. Loader rules cover descriptor layout, bounded reads and byte consumption. CLI scripts and the loader header have selected parameter substitutions.
@@ -64,5 +64,7 @@ In r039 it was captured again for the checks of Windows results in `source/win64
 In r040 it was captured again for the `mxw2` command in `tools/mosaic.mjs`. The emitter (`source/esp32-mxw2.hlir`) is outside this model.
 
 In r041 it was captured again for the message number in `source/win64-growable-compiler-v1.hlir`; the Windows pins in `edge.py` and `check.py` changed with it.
+
+In r044 it was captured again for the Calima front end and its refusal locator in `native/`. It has 28 files, because `native/calima_diagnostic_lines.hlir` is gone, and the table of forms in `laws.json` has two more rows, `define` and `for`, and `bytes` with several strings, which the locator uses.
 
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

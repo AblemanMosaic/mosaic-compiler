@@ -32,12 +32,8 @@ frontend_input() {
   local part=$1 map_mode=$2
   local signed=${call_metadata[$part]}
   local tag=$((map_mode + 4 * signed))
-  # The diagnostic normalizer reads ordinary source and signature frames.
-  if [ "${3:-}" != raw ]; then
-    if [ "$part" -ne "$entry" ]; then
-      if [ "$map_mode" -eq 12 ]; then tag=$((25 + signed)); else tag=$((17 + tag)); fi
-    elif [ "$map_mode" -eq 0 ]; then tag=$((27 + signed)); fi
-  fi
+  if [ "$part" -ne "$entry" ]; then tag=$((17 + tag))
+  elif [ "$map_mode" -eq 0 ]; then tag=$((27 + signed)); fi
   if [ "$tag" -ne 0 ]; then emit_byte "$tag"; fi
   if [ "$signed" -eq 1 ]; then tail -c +2 "$scratch/call-metadata$part"; fi
   cat -- "$scratch/part$part.calima"
@@ -87,27 +83,7 @@ for ((i=0; i<function_count; i++)); do
     metadata_size[$i]=$(wc -c < "$scratch/call-metadata$i")
   fi
   if ! { emit_byte 30; frontend_input "$i" 0; } | "$scratch/frontend" > "$scratch/part.out"; then
-    if [ "$explain_mode" -eq 1 ]; then
-      if ! frontend_input "$i" 12 | "$scratch/frontend" > "$scratch/diagnostic.json"; then
-        "$compiler" < "$root/native/calima_diagnostic.hlir" > "$scratch/diagnostic"
-        "$compiler" < "$root/native/calima_diagnostic_lines.hlir" > "$scratch/lines"
-        chmod 700 "$scratch/diagnostic" "$scratch/lines"
-        frontend_input "$i" 0 raw | "$scratch/lines" > "$scratch/normalized.calima"
-        "$scratch/diagnostic" < "$scratch/normalized.calima" > "$scratch/diagnostic.json"
-      fi
-      if [ -s "$scratch/diagnostic.json" ]; then
-        code=$(LC_ALL=C sed -n 's/.*"code":\([0-9][0-9]*\).*/\1/p' "$scratch/diagnostic.json")
-        line=$(LC_ALL=C sed -n 's/.*"line":\([0-9][0-9]*\).*/\1/p' "$scratch/diagnostic.json")
-        column=$(LC_ALL=C sed -n 's/.*"column":\([0-9][0-9]*\).*/\1/p' "$scratch/diagnostic.json")
-        if [ -n "$code" ] && [ -n "$line" ] && [ -n "$column" ] && [ "$line" -gt 0 ]; then
-          if [ "$i" -gt 0 ]; then line=$((line + header_lines[i] - 1)); fi
-          printf '{"schema":"mosaic.calima-native-diagnostic.v1","code":%d,"line":%d,"column":%d}\n' \
-            "$code" "$line" "$column" >&2
-          exit 1
-        fi
-      fi
-      unknown_location
-    fi
+    if [ "$explain_mode" -eq 1 ]; then unknown_location; fi
     exit 1
   fi
   # By way of files: tail may write in two parts, and a reader that has stopped ends the script (141).
@@ -125,8 +101,7 @@ for ((i=0; i<function_count; i++)); do
 done
 "$scratch/frontend" < "$scratch/cell-counts" > "$scratch/allowed"
 if ! printf '\001' | cmp -s - "$scratch/allowed"; then
-  if [ "$explain_mode" -eq 1 ]; then
-    printf '{"schema":"mosaic.calima-native-diagnostic.v1","code":7,"line":%d,"column":1}\n' "${header_lines[$entry]}" >&2
+  if [ "$explain_mode" -eq 1 ]; then unknown_location
   else
     echo 'Calima file exceeds 4000000 cells' >&2
   fi
@@ -174,12 +149,10 @@ for ((i=0; i<function_count; i++)); do
       echo 'Native function offsets missing' >&2; exit 1;
     }
 done
-line_count=0
 byte_count=0
 for ((i=0; i<function_count; i++)); do
-  source_lines[$i]=$line_count
+  source_lines[$i]=$((i > 0 ? header_lines[i] - 1 : 0))
   source_bytes[$i]=$((byte_count - (${metadata_size[$i]} > 0 ? ${metadata_size[$i]} - 1 : 0)))
-  line_count=$((line_count + $(wc -l < "$scratch/part$i.calima")))
   byte_count=$((byte_count + $(wc -c < "$scratch/part$i.calima")))
 done
 if [[ "$mode" = --expr* || "$mode" = --inspect* ]]; then

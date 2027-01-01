@@ -40,12 +40,11 @@ function Invoke-Binary([string]$Executable, [byte[]]$InputBytes, [string]$Stage)
     return ,$result.Bytes
 }
 function New-FrontendInput([string]$Part, [int]$MapMode, [byte[]]$Metadata, [int]$PartIndex = -1) {
-    # The diagnostic normalizer uses ordinary source and signature frames.
     $signed = [int]($Metadata.Length -gt 0)
     $tag = $MapMode + 4 * $signed
     if ($PartIndex -ge 0) {
         if ($PartIndex -ne $entry) {
-            $tag = if ($MapMode -eq 12) { 25 + $signed } else { 17 + $tag }
+            $tag = 17 + $tag
         } elseif ($MapMode -eq 0) { $tag = 27 + $signed }
     }
     [byte[]]$sourceBytes = [Text.Encoding]::UTF8.GetBytes($Part)
@@ -120,48 +119,13 @@ try {
             [Array]::Copy($partResult, ($partResult.Length - 8), $cellCounts, (1 + 8 * $i), 8)
             $lowered += [Text.Encoding]::UTF8.GetString($partResult, 0, $textSize)
         } catch {
-            if ($explainMode) {
-                try {
-                    try {
-                        $typed = New-FrontendInput $parts[$i] 12 $callMetadata[$i] $i
-                        $recordBytes = Invoke-Binary $frontend $typed 'Calima type location'
-                    } catch {
-                        $diagnosticSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_diagnostic.hlir'))
-                        $diagnosticBuild = Invoke-Binary $compiler $diagnosticSource 'Calima diagnostic build'
-                        $diagnostic = Join-Path $scratch 'diagnostic.exe'
-                        [IO.File]::WriteAllBytes($diagnostic, $diagnosticBuild)
-                        $linesSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_diagnostic_lines.hlir'))
-                        $linesBuild = Invoke-Binary $compiler $linesSource 'Calima diagnostic line normalizer build'
-                        $lines = Join-Path $scratch 'lines.exe'
-                        [IO.File]::WriteAllBytes($lines, $linesBuild)
-                        $diagnosticInput = New-FrontendInput $parts[$i] 0 $callMetadata[$i]
-                        $normalized = Invoke-Binary $lines $diagnosticInput 'Calima diagnostic line normalization'
-                        $recordBytes = Invoke-Binary $diagnostic $normalized 'Calima diagnostic'
-                    }
-                    $record = [Text.Encoding]::UTF8.GetString($recordBytes)
-                    $fields = [regex]::Match($record, '"code":([0-9]+),"line":([0-9]+),"column":([0-9]+)')
-                    if ($record.Contains('"schema":"mosaic.calima-native-diagnostic.v1"') -and
-                        $fields.Success -and [int]$fields.Groups[2].Value -gt 0) {
-                        $offset = if ($i -eq 0) { 0 } else { $headerLines[$i] - 1 }
-                        $globalLine = [int]$fields.Groups[2].Value + $offset
-                        [Console]::Error.WriteLine('{"schema":"mosaic.calima-native-diagnostic.v1","code":' +
-                            $fields.Groups[1].Value + ',"line":' + $globalLine +
-                            ',"column":' + $fields.Groups[3].Value + '}')
-                        exit 1
-                    }
-                } catch { }
-                Write-UnknownLocation
-            }
+            if ($explainMode) { Write-UnknownLocation }
             throw
         }
     }
     [byte[]]$allowed = Invoke-Binary $frontend $cellCounts 'Calima file cell limit'
     if ($allowed.Length -ne 1 -or $allowed[0] -ne 1) {
-        if ($explainMode) {
-            $line = $headerLines[$entry]
-            [Console]::Error.WriteLine('{"schema":"mosaic.calima-native-diagnostic.v1","code":7,"line":' + $line + ',"column":1}')
-            exit 1
-        }
+        if ($explainMode) { Write-UnknownLocation }
         throw 'Calima file exceeds 4000000 cells'
     }
     $shifted = @()
@@ -223,12 +187,10 @@ try {
     if ($functionStarts.Count -ne $parts.Count) { throw 'multi-function Calima generated section count differs' }
     $sourceLinesBefore = @()
     $sourceBytesBefore = @()
-    $lineCount = 0
     $byteCount = 0
     for ($i = 0; $i -lt $parts.Count; $i++) {
-        $sourceLinesBefore += $lineCount
+        $sourceLinesBefore += $(if ($i -eq 0) { 0 } else { $headerLines[$i] - 1 })
         $sourceBytesBefore += $byteCount
-        $lineCount += $parts[$i].Split([char]10).Length - 1
         $byteCount += [Text.Encoding]::UTF8.GetByteCount($parts[$i])
     }
     $generatedLines = @()

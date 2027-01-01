@@ -17,6 +17,7 @@
  (data rust_let (bytes "let mut "))
  (data c_signed (bytes "int32_t "))
  (data c_unsigned (bytes "uint64_t "))
+ (data call_words (bytes "i32 i64 u8 u32 u64 f64 length fsqrt ffloor fceil ftrunc fround fabs fsin fcos ffma "))
  (data quotient_name (bytes "quotient("))
  (data remainder_name (bytes "remainder("))
  (data plus_name (bytes "mosaic_add"))
@@ -186,11 +187,26 @@
    (return (or (or (call same start plus_name size) (call same start minus_name size))
     (or (or (call same start times_name size) (call same start divide_name size))
         (or (call same start modulo_name size) (call same start negate_name size)))))))
+ (fn same_word (params (at u64) (from u64) (size u64)) (locals (i u64)) (returns bool)
+  (block
+   (while 128 (lt i size) (block
+    (if (not (eq (get input byte (add at i)) (get call_words byte (add from i)))) (block (return false)) (block))
+    (assign i (add i (u64 1)))))
+   (return true)))
  ; The constants include the opening parenthesis. Compare just the name.
  (fn integer_builtin (params (start u64) (size u64)) (locals) (returns bool)
   (block
    (return (or (andthen (eq (add size (u64 1)) (len quotient_name)) (call same start quotient_name size))
                (andthen (eq (add size (u64 1)) (len remainder_name)) (call same start remainder_name size))))))
+ ; The other words of Calima that need an opening parenthesis after them.
+ (fn call_word (params (start u64) (size u64)) (locals (i u64) (from u64)) (returns bool)
+  (block
+   (while 128 (lt i (len call_words)) (block
+    (if (eq (get call_words byte i) (u8 32)) (block
+     (if (andthen (eq (sub i from) size) (call same_word start from size)) (block (return true)) (block))
+     (assign from (add i (u64 1)))) (block))
+    (assign i (add i (u64 1)))))
+   (return false)))
  ; Calima reports a missing opener at the following token or end of line.
  (fn bare_builtin (params (first u64) (end u64) (at u64)) (locals (stop u64)) (returns u64)
   (block
@@ -202,7 +218,7 @@
    (assign stop at)
    (while 65536 (andthen (lt first at) (call word (get input byte (sub at (u64 1)))))
     (block (assign at (sub at (u64 1)))))
-   (if (call integer_builtin at (sub stop at)) (block (return at)) (block))
+   (if (orelse (call integer_builtin at (sub stop at)) (call call_word at (sub stop at))) (block (return at)) (block))
    (return (u64 0))))
  ; Canonical bindings on both sides use a spaced equals sign.
  (fn value_start (params (first u64) (end u64)) (locals (i u64)) (returns u64)

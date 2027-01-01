@@ -1,6 +1,10 @@
 # Mosaic Compiler
 
-**r043** is for projects that build with this compiler: [UPGRADING.md](UPGRADING.md) says how to pin a revision and what a new one may change, and a tool shows what an upgrade does to your own programs. [TARGETS.md](TARGETS.md) has every target and where its programs have really run. The compiler writes programs for Windows, Linux and macOS, for x64, ARM64, ARMv7, RISC-V and Xtensa processors, Android libraries, firmware for two microcontrollers, and WebAssembly. Windows and Linux on x64 and ARM64, and macOS on Apple silicon, run on real machines in the CI; the other processors are tested under emulation, not yet on a device.
+**r044** completes Native Calima: the front end written in Tessera accepts the same files as the one in Node, up to 65,536 bytes, and places refusals at the same line and column. The compilers are those of r041.
+
+Most of the code here is Tessera (`.hlir`): the compilers and the native front ends. GitHub does not know the language, so its language bar leaves it out.
+
+[UPGRADING.md](UPGRADING.md) says how to pin a revision and what a new one may change, and a tool shows what an upgrade does to your own programs. [TARGETS.md](TARGETS.md) has every target and where its programs have really run. The compiler writes programs for Windows, Linux and macOS, for x64, ARM64, ARMv7, RISC-V and Xtensa processors, Android libraries, firmware for two microcontrollers, and WebAssembly. Windows and Linux on x64 and ARM64, and macOS on Apple silicon, run on real machines in the CI; the other processors are tested under emulation, not yet on a device.
 
 If you have x64 Windows programs made with r038 or earlier, compile them again: r039 and r041 corrected how they check what Windows returns. [CHANGELOG.md](CHANGELOG.md) has every release, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
 
@@ -62,7 +66,7 @@ already have a Mosaic compiler, this workflow uses no Node, Python, GCC
 or linker. Starting from the source archive alone requires Node.
 
 Use [Native qualification](NATIVE-CLOSURE.md) to check what is covered.
-Full Native Calima and diagnostic parity remain open. The compatibility
+Native Calima reads the whole language since r044. The compatibility
 suite continues to check the output bytes of r005 programs.
 
 A standalone program can use declared console, argument, clock and file
@@ -550,11 +554,10 @@ three targets, fuel and loop limits, halt codes, source maps, the explain tool.
 | Forth, modular-u64 stack subset | `polyglot/forth/` | decimal literals, `DUP`, `SWAP`, `OVER`, `ROT`, `+`, `-` and `*` lower to Tessera; thirteen defined programs compare with a separate Python interpreter |
 | COBOL, modular-u64 value slice | `polyglot/cobol/` | a narrow working-storage, `ADD TO`, `DISPLAY` and `STOP RUN` path lowers to Tessera; ten defined programs compare with a separate Python interpreter |
 
-The [Native Calima frontend](native/CALIMA-PILOT.md) supports bounded
-integer and floating-point programs, requirements, fixed arrays, streams,
-loops and calls to earlier functions. The host scripts admit up to 65,536
+The [Native Calima frontend](native/CALIMA-PILOT.md) reads the whole
+language and places refusals where the Hosted frontend does. The host scripts admit up to 65,536
 source bytes and up to 2,048 referenced earlier functions per caller,
-subject to per-function and generated-output limits. The full language
+subject to per-function and generated-output limits. The language
 reference and the Hosted frontend remain in `calima/`.
 
 The Native C profile uses checked integer helpers and canonical source

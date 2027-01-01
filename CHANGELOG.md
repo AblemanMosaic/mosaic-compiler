@@ -1,5 +1,21 @@
 # Mosaic Compiler changelog
 
+## r044
+
+- The compilers and everything they write for Tessera are those of r041.
+- **Native Calima, the front end without Node, reads the whole language.** In 12,000 random files and at every limit it
+  accepts the same files as the Node front end, and `explain` gives the same line and column for every
+  refusal. Before, about one place in ten was different or unknown in random edits.
+- The places come from a new Tessera program in `native/calima_diagnostic.hlir`, which reads the whole file. It replaces
+  the earlier locator, `native/calima_diagnostic_lines.hlir` and the retries in the scripts.
+- Fix: the Native front end accepted `for` with an array as its variable. It now refuses it, as the Node one does.
+- Fix: a CR without an LF is a line end for the Native front end too.
+- Some refusals have another code. [native/CALIMA-PILOT.md](native/CALIMA-PILOT.md#where-a-source-is-refused) lists the codes.
+- `tools/calima-diagnostic-differential.mjs` now compares whole files and is a strict test in the CI.
+- The places in Go, C, Rust, Python and Haskell files are also right when a word such as `i32` stands where a value
+  belongs.
+- The built playground page no longer counts in the language bar of GitHub.
+
 ## r043
 
 - The compilers and everything they write are those of r041.

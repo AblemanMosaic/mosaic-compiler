@@ -1,103 +1,173 @@
-// Deterministic discovery check for Native Calima refusal locations.
-// This is an open gate: a nonzero exit reports mismatches, not a passing suite.
+// Compare the Native Calima refusal locator with the reference front end, over whole files.
+//   node tools/calima-diagnostic-differential.mjs [SEED] [CASES]
+// Sources are random programs and the examples with random edits and line ends, and the limits
+// of the language, one below, at and one above. Both must accept the same files and give the
+// same line and column for every refusal. For a file of one function the front end must agree too.
+import fs from "node:fs";
+import path from "node:path";
+import {fileURLToPath} from "node:url";
 import {calimaStage} from "./calima-native-web.mjs";
 import * as Calima from "../calima/calima.mjs";
-import {prng, randomProgram9, write} from "../calima/generate.mjs";
+import {prng, randomProgram, randomProgram9, write} from "../calima/generate.mjs";
 
-const pilot = calimaStage("calima_pilot");
-const locator = calimaStage("calima_diagnostic");
-const lines = calimaStage("calima_diagnostic_lines");
-const seed = process.argv[2] === undefined ? 20261231 : Number(process.argv[2]);
-if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
-  throw new Error("seed must be a 32-bit unsigned integer");
-const rng = prng(seed);
-let eligible = 0;
-let referenceRefusals = 0;
-let nativeAccepted = 0;
-let locatorFailures = 0;
-let compared = 0;
-let parsed = 0;
-let mismatches = 0;
-const first = [];
-for (let candidate = 0; candidate < 1200; candidate++) {
-  const ast = randomProgram9(rng);
-  if (ast.functions.length !== 1) continue;
-  const base = write(ast, rng, "loose").replaceAll("\r\n", "\n");
-  if (Buffer.byteLength(base) > 4096) continue;
-  let expected;
-  try { expected = Calima.toTessera(Calima.parse(base)); }
-  catch { continue; }
-  const baseline = pilot.run(Buffer.from(base));
-  if (baseline.halt !== 0 || Buffer.from(baseline.output).toString() !== expected)
-    throw new Error("Calima baseline differs at candidate " + candidate);
-  eligible++;
-  const mutations = [
-    base.replace(/(\breturn\s+)[^\n]+/, "$1missing"),
-    base.replace(/\beffects\s+(none|input|output)/, "effects bogus"),
-    base.replace(/^(function[^\n]*):/m, "$1="),
-    base.replace(/(\breturn\s+)[^\n]+/, "$1("),
-    base.replace(/^(\s*require\s+)[^\n]+/m, "$1missing"),
-    base.replace(/^(\s*var\s+[a-z][a-z0-9_]*\s*:\s*(?:u8|u32|u64|i32|i64|f64)\s*=\s*)[^\n]+/m,
-      "$1missing"),
-    base.replace(/^(\s*if\s+)[^:\n]+(:[^\n]*)/m, "$1missing$2"),
-    base.replace(/^(\s*while\s+)[^\n]*?(\s+limit\s+[0-9]+\s*:[^\n]*)/m,
-      "$1missing$2"),
-    base.replace(/^(\s*for\s+[a-z][a-z0-9_]*\s+from\s+)[^\n]*?(\s+to\s+[^\n]*\s+limit\s+[0-9]+\s*:[^\n]*)/m,
-      "$1missing$2"),
-    base.replace(/^(\s*for\s+[a-z][a-z0-9_]*\s+from\s+[^\n]*?\s+to\s+)[^\n]*?(\s+limit\s+[0-9]+\s*:[^\n]*)/m,
-      "$1missing$2"),
-    base.replace(/^(\s*output\s*\[)[^\]\n]+(\]\s*=\s*[^\n]*)/m,
-      "$1missing$2"),
-    base.replace(/(\breturn\s+)[^\n]+/, "$1fsqrt(1e999)"),
-    base.replace(/(\breturn\s+)[^\n]+/, "$1(2.0 + 3.0)"),
-    base.replace(/(\breturn\s+)[^\n]+/, "$1fsqrt(1)"),
-  ];
-  for (let mutation = 0; mutation < mutations.length; mutation++) {
-    const source = mutations[mutation];
-    if (source === base) continue;
-    let reference;
-    try { Calima.toTessera(Calima.parse(source)); }
-    catch (error) { reference = error; }
-    if (reference?.name !== "CalimaError") continue;
-    referenceRefusals++;
-    const input = Buffer.from(candidate % 2 ? source.replaceAll("\n", "\r\n") : source);
-    const refusal = pilot.run(input);
-    if (refusal.halt !== 13 || refusal.output.length) {
-      nativeAccepted++;
-      if (first.length < 12) first.push({candidate, mutation, issue: "native-accepted"});
-      continue;
-    }
-    let result = pilot.run(Buffer.concat([Buffer.from([12]), input]));
-    if (result.halt === 0) parsed++;
-    else if (result.halt === 13) {
-      const normalized = lines.run(input);
-      if (normalized.halt) throw new Error("Calima line normalization failed");
-      result = locator.run(normalized.output);
-    }
-    if (result.halt !== 0) {
-      locatorFailures++;
-      if (first.length < 12) first.push({candidate, mutation, issue: "locator-halt",
-        halt: result.halt});
-      continue;
-    }
-    let actual;
-    try { actual = JSON.parse(Buffer.from(result.output).toString()); }
-    catch {
-      locatorFailures++;
-      if (first.length < 12) first.push({candidate, mutation, issue: "locator-json"});
-      continue;
-    }
-    compared++;
-    if (actual.line !== reference.line || actual.column !== reference.column) {
-      mismatches++;
-      if (first.length < 12) first.push({candidate, mutation,
-        source: first.length < 2 ? source : undefined,
-        expected: [reference.line, reference.column],
-        actual: [actual.line, actual.column], code: actual.code});
-    }
+const number = (text, fallback) => {
+  const value = text === undefined ? fallback : Number(text);
+  if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff)
+    throw new Error("usage: node tools/calima-diagnostic-differential.mjs [SEED] [CASES]");
+  return value;
+};
+const seed = number(process.argv[2], 20261231), cases = number(process.argv[3], 12000);
+const locator = calimaStage("calima_diagnostic"), pilot = calimaStage("calima_pilot");
+const rng = prng(seed), pick = list => list[rng.below(list.length)];
+let accepted = 0, refused = 0, front = 0;
+
+function one(source, label) {
+  const input = Buffer.from(source);
+  if (input.length > 65536) throw new Error(label + ": the case is too large");
+  let expected = null, text;
+  try { text = Calima.toTessera(Calima.parse(source)); }
+  catch (error) {
+    if (error.name !== "CalimaError") throw error;
+    expected = [error.line, error.column];
   }
+  const fail = what => {
+    console.error(JSON.stringify({seed, label, what, expected, source: source.slice(0, 4000)}, null, 1));
+    throw new Error("the Native locator differs from the reference");
+  };
+  const result = locator.run(input);
+  if (result.halt) fail("locator halt " + result.halt);
+  const output = Buffer.from(result.output).toString();
+  if (!expected) {
+    if (output) fail("refused: " + output);
+    accepted++;
+  } else {
+    if (!output) fail("accepted");
+    const {schema, code, line, column} = JSON.parse(output);
+    if (schema !== "mosaic.calima-native-diagnostic.v1" || code < 2 || code > 7 ||
+        line !== expected[0] || column !== expected[1]) fail(output);
+    refused++;
+  }
+  const functions = source.replaceAll("\r", "\n").match(/^function /gm)?.length ?? 0;
+  // A first byte below 31 selects a mode of the front end: the scripts refuse it themselves.
+  if (functions > 1 || input.length && input[0] < 31 && ![9, 10, 13].includes(input[0])) return;
+  const lowered = pilot.run(input);
+  if (expected ? lowered.halt !== 13 || lowered.output.length :
+      lowered.halt || Buffer.from(lowered.output).toString() !== text)
+    fail("front end halt " + lowered.halt);
+  front++;
 }
-console.log(JSON.stringify({seed, candidates: 1200, eligible,
-  referenceRefusals, nativeAccepted, locatorFailures, compared, parsed,
-  matched: compared - mismatches, mismatches, first}));
-if (nativeAccepted || locatorFailures || mismatches) process.exitCode = 1;
+
+// ---- the limits ----
+const H = (params = "a: u64", type = "u64") => `function f(${params}) -> ${type}:\n`;
+const N = "    effects none\n";
+const R = (count, item) => Array.from({length: count}, (_, i) => item(i)).join("");
+const block = (head, tail = "") => H() + N + head + "    return a\n" + tail;
+for (const d of [-1, 0, 1]) {
+  one(`function ${"a".repeat(48 + d)}(a: u64) -> u64:\n${N}    return a\n`, "name length");
+  one(H(R(12 + d, i => (i ? ", " : "") + `p${i}: u64`)) + N + "    return p0\n", "parameters");
+  one(block(R(32 + d, i => `    var v${i}: u64 = a\n`)), "variables");
+  one(H() + R(16 + d, () => "    require a < 9\n") + N + "    return a\n", "requires");
+  for (const limit of [10000 + d, 1 + d]) {
+    one(block(`    var i: u64 = 0\n    while a < 1 limit ${limit}:\n        i = 1\n`), "while limit");
+    one(block(`    var i: u64 = 0\n    for i from 0 to a limit ${limit}:\n` +
+      "        if a < 1:\n            return 1\n"), "for limit");
+  }
+  for (const depth of [14 + d, 15 + d, 16 + d])
+    one(block(R(depth, i => " ".repeat(4 * i + 4) + "if a < 1:\n") +
+      " ".repeat(4 * depth + 4) + "return 1\n"), "nesting of blocks");
+  for (const op of ["+", "-", "*"])
+    one(H() + N + "    return a" + R(48 + d, () => ` ${op} a`) + "\n", "depth on the left");
+  one(H() + N + "    return " + "a + (".repeat(47 + d) + "a + a" + ")".repeat(47 + d) + "\n", "depth on the right");
+  one(H() + N + "    return " + "(".repeat(200 + d) + "a" + ")".repeat(200 + d) + "\n", "parentheses");
+  one(H("a: i64", "i64") + N + "    return " + "-".repeat(48 + d) + "a\n", "minus signs");
+  one(H() + "    require " + "not ".repeat(47 + d) + "a < 1\n" + N + "    return a\n", "nots");
+  for (const count of [996, 997, 998, 999, 1000, 1001])
+    one(block("    var x: u64 = 0\n" + R(count, () => "    x = a\n") +
+      R(d + 1, () => "    x = a + 1\n")), "size of a function");
+  for (const size of [1 + d, 10000 + d]) one(block(`    var x: u64[${size}] = 0\n`), "array size");
+  for (const stream of ["input", "output"]) for (const bound of [1 + d, 2097168 + d])
+    one(H("") + `    effects ${stream} ${bound}\n    return 0\n`, stream + " bound");
+  one(H("", "u8") + `    effects input ${255 + d}\n    return 0\n`, "input bound and u8");
+  one(H("x: f64", "f64") + N + "    return 1." + "3".repeat(39 + d) + "\n", "digits of a literal");
+  const arrays = R(32, i => `    var v${i}: u64[10000] = 0\n`);
+  one(block(arrays) + R(11, k => `function g${k}(a: u64) -> u64:\n${N}${arrays}    return a\n`) +
+    `function main(a: u64) -> u64:\n${N}` + R(15, i => `    var v${i}: u64[10000] = 0\n`) +
+    `    var w: u64[${9984 + d}] = 0\n    return a\n`, "cells of a file");
+}
+for (const value of ["2.2250738585072014e-308", "2.2250738585072013e-308", "2.2250738585072011e-308",
+  "1.7976931348623157e308", "1.7976931348623158e308", "1.7976931348623159e308", "1e309", "5e-324",
+  "0e999", "0.0e-9999", "0e99999999999999999999", "1e0000000001", "1e-0000000000308", "1.0e+5",
+  "1e+", "1e", "1.e5", ".5", "00.5", "0.1e1e1"])
+  for (const text of [value, "-" + value, "-(-" + value + ")"])
+    one(H("x: f64", "f64") + N + `    return ${text}\n`, "f64 literal");
+for (const type of ["i32", "i64", "u8", "u32", "u64"])
+  for (const value of ["0", "-0", "--1", "2147483647", "2147483648", "-2147483648", "-2147483649",
+    "-(2147483648)", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "255", "256",
+    "4294967295", "4294967296", "18446744073709551615", "18446744073709551616", "007"])
+    one(H("a: " + type, type) + N + `    return ${value}\n`, "integer literal");
+for (const text of ["", "\n", "#x", "function", "\ufeff" + block(""), block("").slice(0, -1) + " # \u00e9\n",
+  block("\tx = a\n"), block("").slice(0, -1) + "\r", block("").replaceAll("\n", "\r"), " " + block(""),
+  "\t" + block(""), block("\f"), "#" + "x".repeat(65000) + "\n" + block("")])
+  one(text, "characters and line ends");
+const sign = H() + N + "    return " + "-".repeat(65000) + "a\n";
+if (JSON.parse(Buffer.from(locator.run(Buffer.from(sign)).output)).code !== 7)
+  throw new Error("a deep expression must be refused as a limit");
+const limits = accepted + refused;
+
+// ---- random edits ----
+const directory = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "calima/examples");
+const examples = fs.readdirSync(directory).filter(name => name.endsWith(".calima")).sort()
+  .map(name => fs.readFileSync(path.join(directory, name), "utf8").replaceAll("\r\n", "\n"))
+  .filter(text => text.length < 2500);
+const words = ("function return require effects none input output var while limit if else for from to true " +
+  "false and or not quotient remainder i32 i64 u8 u32 u64 f64 length fsqrt ffma fabs ( ) [ ] : , = == != " +
+  "< <= > >= + - * / -> 0 1 2 13 00 01 256 4294967296 18446744073709551616 1.0 1e3 1e400 0.0 x zz main A " +
+  ". % ! # @").split(" ");
+const tokens = text => text.match(
+  /\n *|[A-Za-z_][A-Za-z0-9_]*|[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|->|[=!<>]=|#[^\n]*| +|[^]/g) || [];
+const program = () => write(rng.chance(.5) ? randomProgram(rng) :
+  randomProgram9(rng, rng.chance(.5) ? undefined : 1 + rng.below(4)), rng, pick(["canonical", "loose", "plain"]));
+function editTokens(text) {
+  const list = tokens(text);
+  for (let count = rng.chance(.8) ? 1 : 2; count--;) {
+    const i = rng.below(list.length), j = rng.below(list.length);
+    switch (rng.below(6)) {
+      case 0: list.splice(i, 1); break;
+      case 1: list.splice(i, 0, list[i]); break;
+      case 2: [list[i], list[j]] = [list[j], list[i]]; break;
+      case 3: list[i] = pick(words); break;
+      case 4: list.splice(i, 0, pick(words) + (rng.chance(.5) ? " " : "")); break;
+      default: list[i] = list[j];
+    }
+    if (!list.length) list.push(" ");
+  }
+  return list.join("");
+}
+function editLines(text) {
+  const list = text.split("\n"), i = rng.below(list.length), j = rng.below(list.length);
+  switch (rng.below(5)) {
+    case 0: list.splice(i, 1); break;
+    case 1: list.splice(i, 0, list[j]); break;
+    case 2: [list[i], list[j]] = [list[j], list[i]]; break;
+    case 3: list[i] = " ".repeat(4 * rng.below(5)) + list[i].trim(); break;
+    default: list[i] = pick([" ", "    ", "\t"]) + list[i];
+  }
+  return list.join("\n");
+}
+// LF, CRLF and CR, also mixed in one file.
+function lineEnds(text) {
+  const kind = rng.below(8);
+  if (kind === 0) return text.replaceAll("\n", "\r");
+  if (kind === 1) return text.replaceAll("\n", "\r\n");
+  if (kind === 2) return text.replace(/\n/g, () => pick(["\n", "\r", "\r\n"]));
+  return text;
+}
+for (let i = 0; i < cases; i++) {
+  const source = (rng.chance(.4) ? pick(examples) : program()).replaceAll("\r\n", "\n");
+  if (source.length > 6000) continue;
+  const kind = rng.below(10);
+  one(lineEnds(kind === 0 ? source : kind < 8 ? editTokens(source) : editLines(source)), "edit " + i);
+}
+console.log(`Calima refusals, seed ${seed}: ${limits} cases at the limits, ` +
+  `${accepted + refused - limits} random files, ${front} also through the front end`);
+console.log(`RESULT PASS ${accepted} accepted files and ${refused} refusal locations equal the reference on ${process.platform}`);

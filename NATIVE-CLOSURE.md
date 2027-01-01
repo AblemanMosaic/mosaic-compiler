@@ -10,7 +10,7 @@ seed. See [compiler engines](README.md#compiler-engines) for both workflows.
 |---|---|---|
 | Bootstrap | Both host compilers rebuild themselves byte for byte. The Windows build is compared across hosts. | A fresh source-only bootstrap needs Node. |
 | Native CLI | PowerShell and Bash drive build, check, run, inspect and explain. Build and inspect use Windows, Linux and WebAssembly writers. | Run executes a host program. The Node CLI has a separate adapter path. |
-| Calima | The admitted grammar is compared with the reference frontend for Tessera bytes, execution, refusals and locations. | The [Native subset](native/CALIMA-PILOT.md) has narrower coverage than the [Calima language](calima/README.md). |
+| Calima | The admitted grammar is compared with the reference frontend for Tessera bytes, execution, refusals and locations. | The [Native front end](native/CALIMA-PILOT.md) reads the whole language, in files up to 65,536 bytes. The comparisons are limits and random files, not a proof. |
 | Nine additional source profiles | The [profile matrix](LANGUAGE-COVERAGE.md) lists exact dialects, mappings and comparison runtimes. | C, Go, Python, Rust and Haskell still have admission and diagnostic gaps. No profile implies support for an entire language. |
 | Portable effects | The [counter tests](WINDOW-ABI.md#portable-window-qualification) check input, drawing, close and failure handling on private Win32 and X11 displays and in WebAssembly replay. | Wayland-only displays and broader text composition are outside the tested surface. |
 | Execution trust | The [ordinary corpus](SECURITY.md#ordinary-module-checks) compares results, halts, fuel, calls and arena contents. The CLI also checks trusted binding requests. | The loader does not track arbitrary computed addresses. [Raw machine code requires trust](SECURITY.md#trusted-native-body-execution). |
@@ -52,7 +52,6 @@ also reparses scalar HLIR and compares the program before execution.
 The compiler emits direct expression locations for the admitted Calima
 forms and five checked-integer views. Some generated wrappers have no
 source range. A statement location can cover an ambiguous token.
-Some multi-function preflight errors have unknown coordinates.
 The remaining work is tracked in the [roadmap](ROADMAP.md#next).
 
 Treat a result as evidence for the source and test inputs it actually

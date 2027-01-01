@@ -31,7 +31,7 @@ try {
         }
         throw 'Calima source starts with a reserved control byte'
     }
-    $functionHeaders = [regex]::Matches([Text.Encoding]::UTF8.GetString($sourceBytes), '(?m)^function ')
+    $functionHeaders = [regex]::Matches([Text.Encoding]::UTF8.GetString($sourceBytes).Replace([char]13, [char]10), '(?m)^function ')
     if ($sourceBytes.Length -gt 65536) {
         if ($Mode -eq 'explain') {
             [Console]::Error.WriteLine('{"schema":"mosaic.calima-native-diagnostic.v1","code":1,"line":1,"column":1}')
@@ -39,6 +39,18 @@ try {
         }
         if ($functionHeaders.Count -gt 1) { throw 'multi-function Calima slice exceeds 65536 source bytes' }
         throw 'single-function Calima slice exceeds 65536 source bytes'
+    }
+    if ($Mode -eq 'explain') {
+        # The locator reads the whole file as the reference does. It writes nothing for an admitted one.
+        $diagnosticSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_diagnostic.hlir'))
+        $diagnosticBuild = Invoke-MosaicCompilerStage -Executable $compiler -InputBytes $diagnosticSource -Stage 'diagnostic build'
+        $diagnostic = Join-Path $scratch 'calima-diagnostic.exe'
+        [IO.File]::WriteAllBytes($diagnostic, $diagnosticBuild.Bytes)
+        $located = Invoke-MosaicCompilerStage -Executable $diagnostic -InputBytes $sourceBytes -Stage 'Calima diagnostic' -AllowEmpty $true
+        if ($located.Bytes.Length) {
+            [Console]::Error.Write([Text.Encoding]::ASCII.GetString($located.Bytes))
+            exit 1
+        }
     }
     if ($functionHeaders.Count -gt 1) {
         & (Join-Path $PSScriptRoot 'build-calima-multi.ps1') -Source $sourcePath -Output $Output -Mode $Mode -Snapshot $sourceBytes
@@ -63,22 +75,8 @@ try {
     if ($Mode -ne 'explain' -and $lowering.Status -ne 0) { throw "Calima lowering refused (exit $($lowering.Status))" }
     if ($Mode -eq 'explain') {
         if ($lowering.Status -eq 0) { Write-Output 'Native Calima accepted'; exit 0 }
-        $typed = Invoke-MosaicCompilerStage $frontend ([byte[]]@(12) + $sourceBytes) 'Calima type location' $true
-        if ($typed.Status -eq 0) {
-            [Console]::Error.Write([Text.Encoding]::ASCII.GetString($typed.Bytes))
-            exit 1
-        }
-        $diagnosticSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_diagnostic.hlir'))
-        $diagnosticBuild = Invoke-MosaicCompilerStage -Executable $compiler -InputBytes $diagnosticSource -Stage 'diagnostic build'
-        $diagnostic = Join-Path $scratch 'calima-diagnostic.exe'
-        [IO.File]::WriteAllBytes($diagnostic, $diagnosticBuild.Bytes)
-        $linesSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_diagnostic_lines.hlir'))
-        $linesBuild = Invoke-MosaicCompilerStage -Executable $compiler -InputBytes $linesSource -Stage 'diagnostic line normalizer build'
-        $lines = Join-Path $scratch 'calima-diagnostic-lines.exe'
-        [IO.File]::WriteAllBytes($lines, $linesBuild.Bytes)
-        $normalized = Invoke-MosaicCompilerStage -Executable $lines -InputBytes $sourceBytes -Stage 'diagnostic line normalization'
-        $result = Invoke-MosaicCompilerStage -Executable $diagnostic -InputBytes $normalized.Bytes -Stage 'Calima diagnostic'
-        [Console]::Error.Write([Text.Encoding]::UTF8.GetString($result.Bytes))
+        # Refused here and not by the locator: there is no location to give.
+        [Console]::Error.WriteLine('{"schema":"mosaic.calima-native-diagnostic.v1","code":8,"line":0,"column":0}')
         exit 1
     }
     [byte[]]$lowered = $lowering.Bytes

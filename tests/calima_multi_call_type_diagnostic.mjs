@@ -147,13 +147,11 @@ assert.deepEqual(JSON.parse(compoundRecords?.at(-1)),
 const W = createRequire(import.meta.url)("../wasm/sh2-wasm-f64-strict.js");
 const diagnosticWeb = W.instantiate(W.compile(fs.readFileSync(
   path.join(root, "native/calima_diagnostic.hlir"), "ascii")));
-const caller = compoundText.slice(compoundText.indexOf("function main"));
-const metadata = Buffer.from([4, 1, 6, ...Buffer.from("helper"), 6, 0, 1, 6]);
-const webRecord = diagnosticWeb.run(Buffer.concat([metadata, Buffer.from(caller)]));
+const webRecord = diagnosticWeb.run(Buffer.from(compoundText));
 assert.equal(webRecord.halt, 0);
 assert.deepEqual(JSON.parse(Buffer.from(webRecord.output).toString()),
   {schema: "mosaic.calima-native-diagnostic.v1", code: 5,
-    line: 3, column: compoundReference.column});
+    line: compoundReference.line, column: compoundReference.column});
 checks += 6;
 const ambiguousText = compoundText.replace("(y + 1)", "(y + 1 + 2)");
 const ambiguousPath = path.join(work, "multi-operator-argument.calima");
@@ -176,12 +174,11 @@ for (const argument of ["y + 1 + 2", "y * 2 + 3", "y + 1 * 2", "y * 2 * 3",
   try { Calima.toTessera(Calima.check(Calima.parse(text))); }
   catch (error) { reference = error; }
   assert.match(reference?.message ?? "", /Argument of helper/, argument);
-  const caller = text.slice(text.indexOf("function main"));
-  const record = diagnosticWeb.run(Buffer.concat([metadata, Buffer.from(caller)]));
+  const record = diagnosticWeb.run(Buffer.from(text));
   assert.equal(record.halt, 0, argument);
   assert.deepEqual(JSON.parse(Buffer.from(record.output).toString()),
     {schema: "mosaic.calima-native-diagnostic.v1", code: 5,
-      line: 3, column: reference.column}, argument);
+      line: reference.line, column: reference.column}, argument);
   checks += 3;
   if (argument === "y+1") {
     const source = path.join(work, "unspaced-argument.calima");
@@ -212,14 +209,11 @@ for (const [expectedType, parameters, argument] of builtinCases) {
   try { Calima.toTessera(Calima.check(Calima.parse(sourceText))); }
   catch (error) { reference = error; }
   assert.match(reference?.message ?? "", /Argument of helper/, argument);
-  const type = expectedType === "f64" ? [6, 0, 1, 6] : [1, 1, 1, 1];
-  const signature = Buffer.from([4, 1, 6, ...Buffer.from("helper"), ...type]);
-  const caller = sourceText.slice(sourceText.indexOf("function main"));
-  const record = diagnosticWeb.run(Buffer.concat([signature, Buffer.from(caller)]));
+  const record = diagnosticWeb.run(Buffer.from(sourceText));
   assert.equal(record.halt, 0, argument);
   assert.deepEqual(JSON.parse(Buffer.from(record.output).toString()),
     {schema: "mosaic.calima-native-diagnostic.v1", code: 5,
-      line: 3, column: reference.column}, argument);
+      line: reference.line, column: reference.column}, argument);
   checks += 3;
   if (argument === "quotient(y, 2)" || argument === "fsqrt(z)" ||
       argument === "quotient(quotient(y, 2), 3)") {
@@ -241,39 +235,23 @@ for (const [expectedType, parameters, argument] of builtinCases) {
     }
   }
 }
-// The fallback scanner can locate the missing comma and the out-of-range
-// byte before inferring any outer call type. Compare both with Calima.
-for (const [type, argument] of [["u64", "ffma(z)"], ["u8", "quotient(y, 999)"]]) {
-  const caller = `function main(y: ${type}, z: f64) -> f64:\n` +
+// A fault inside the argument comes before the type of the argument itself.
+for (const [type, argument] of [["u64", "ffma(z)"], ["u8", "quotient(y, 999)"],
+  ["u64", "quotient(y, z)"], ["u64", "f64(z)"], ["u64", "fsqrt(y)"], ["u64", "i32(z)"],
+  ["u64", "quotient(quotient(y, z), 3)"], ["u64", "quotient(y, remainder(y, z))"],
+  ["u64", "fsqrt(1e999)"]]) {
+  const text = "function helper(x: f64) -> f64:\n    effects none\n    return x\n\n" +
+    `function main(y: ${type}, z: f64) -> f64:\n` +
     `    effects none\n    return helper(${argument})\n`;
-  const full = "function helper(x: f64) -> f64:\n    effects none\n    return x\n\n" + caller;
   let reference;
-  try { Calima.check(Calima.parse(full)); } catch (error) { reference = error; }
-  assert.equal(reference?.name, "CalimaError");
-  const record = diagnosticWeb.run(Buffer.concat([metadata, Buffer.from(caller)]));
-  assert.equal(record.halt, 0);
+  try { Calima.toTessera(Calima.parse(text)); } catch (error) { reference = error; }
+  assert.equal(reference?.name, "CalimaError", argument);
+  const record = diagnosticWeb.run(Buffer.from(text));
+  assert.equal(record.halt, 0, argument);
   assert.deepEqual(JSON.parse(Buffer.from(record.output).toString()),
     {schema: "mosaic.calima-native-diagnostic.v1", code: 5,
-      line: reference.line - 4, column: reference.column});
+      line: reference.line, column: reference.column}, argument);
   checks += 3;
-}
-for (const argument of ["quotient(y, z)", "f64(z)", "fsqrt(y)",
-  "i32(z)", "quotient(quotient(y, z), 3)",
-  "quotient(y, remainder(y, z))"]) {
-  const caller = `function main(y: u64, z: f64) -> f64:\n` +
-    `    effects none\n    return helper(${argument})\n`;
-  const record = diagnosticWeb.run(Buffer.concat([metadata, Buffer.from(caller)]));
-  assert.equal(record.halt, 0, argument);
-  assert.equal(Buffer.from(record.output).length, 0, argument);
-  checks += 2;
-}
-for (const caller of [
-  "function main(y: u64) -> f64:\n    effects none\n    return helper(fsqrt(1e999))\n",
-]) {
-  const record = diagnosticWeb.run(Buffer.concat([metadata, Buffer.from(caller)]));
-  assert.equal(record.halt, 0);
-  assert.equal(Buffer.from(record.output).length, 0);
-  checks += 2;
 }
 for (const [type, argument] of [["f64", "y"], ["u64", "y"],
   ["f64", "1.0"], ["u64", "1"], ["f64", "y + 1.0"],
