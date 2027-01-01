@@ -43,6 +43,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hostCases, bindModule, DEEP, scriptedImports, scriptedProfile, ending, bodyMutants, refusalText, programLayout, LOAD_CHECK_C } from "../tools/native_host_cases.mjs";
 import { describe, decodePayload, sectionPayload, generate, signatureOf } from "../tools/make_bindings.mjs";
+import {win64Before} from "./win64_before.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require_ = createRequire(import.meta.url);
@@ -152,7 +153,7 @@ for (const [name, text, version] of modules) {
     if (!check(sha(bytes) === pin.source_sha256, `pin ${name}: the source is not the one pinned`)) continue;
     for (const [way, wasm] of [["wasm", true], ["native", false]]) {
       const done = compile(bytes.toString("latin1"), wasm);
-      const got = done.status === 0 ? sha(done.bytes) : "exit " + done.category;
+      const got = done.status === 0 ? sha(win64Before(Buffer.from(done.bytes))) : "exit " + done.category;
       check(got === pin[way], `pin ${name}: ${way} gives ${got}, pinned ${pin[way]}`);
     }
   }

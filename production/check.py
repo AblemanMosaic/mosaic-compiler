@@ -161,7 +161,7 @@ def check(tmp,port,seed,dest=None):
     test=dict(vals);test[k]=changed
     altered=next(form(former,{SOURCE:mod},test))[1]
     state['trial']=sha(run(cc,altered))
-    assert state['trial']==('4802e3d252170d7954780965e2d70eea8dbb62af095878e4cd0cec04f2501a52' if WIN else '1dae7a8bd1817bee0ae67e15ea4fa7d403f1611154b1b10437d420082e966a1d'),state['trial']
+    assert state['trial']==('e32e334a367d370ce1aa17867dec5eb96666c547088cb13f05c4a09ab5a53c44' if WIN else '1dae7a8bd1817bee0ae67e15ea4fa7d403f1611154b1b10437d420082e966a1d'),state['trial']
     assert run(cc,next(form(former,{SOURCE:model[SOURCE]},vals))[1])==raw
     state['gcd']=cli(tmp,cc,files)
     if dest is not None:

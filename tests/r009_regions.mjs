@@ -28,6 +28,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { mapOf, faults } from "../tools/sourcemap.mjs";
+import {win64Before} from "./win64_before.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const W = createRequire(import.meta.url)(path.join(ROOT, "wasm", "sh2-wasm-f64-strict.js"));
@@ -127,7 +128,7 @@ function build(name, text, pin) {
   if (pin) {
     const fn = compiler(flatText), fw = compiler("(target wasm)\n" + flatText);
     check(fw.status === 0 && same(fw.stdout, flat.bytes), `${name}: (target wasm) of the module of copies differs from the JavaScript target`);
-    check(PINS[pin] && fn.status === 0 && sha(fn.stdout) === PINS[pin].native, `${name}: the native program of the module of copies is not the one the compiler gave before region parameters`);
+    check(PINS[pin] && fn.status === 0 && sha(win64Before(fn.stdout)) === PINS[pin].native, `${name}: the native program of the module of copies is not the one the compiler gave before region parameters`);
     check(PINS[pin] && fw.status === 0 && sha(fw.stdout) === PINS[pin].wasm, `${name}: the module of copies is not the one the compiler gave before region parameters`);
   }
   const exe = path.join(work, "p" + (++built) + ".exe");

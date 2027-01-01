@@ -5,6 +5,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
+import {win64Before} from "./win64_before.mjs";
 
 const require = createRequire(import.meta.url);
 const W = require("../wasm/sh2-wasm-f64-strict.js");
@@ -24,7 +25,7 @@ const oldNative = compile(oldSource);
 const oldHash = process.platform === "win32"
   ? "ef2d90fff7b8fed637f7eddd00459a45ea81b63b4d12eaac25276f57901f6594"
   : "d47b21ddb87146ae392e10ea623a603e906a875877b5835d850a44413866a7cd";
-check(oldNative.status === 0 && digest(oldNative.stdout) === oldHash, "r011 console native bytes stay fixed");
+check(oldNative.status === 0 && digest(win64Before(oldNative.stdout)) === oldHash, "r011 console native bytes stay fixed");
 const oldWasm = compile("(target wasm)\n" + oldSource);
 check(oldWasm.status === 0 && digest(oldWasm.stdout) === "e72bbdc0846ed81d7f9403f3d9d7f2eeeabdffd7062f389a237386840fabec6f",
       "r011 console WebAssembly bytes stay fixed");

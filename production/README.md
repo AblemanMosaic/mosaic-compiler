@@ -26,7 +26,7 @@ The checks refuse six malformed constructor inputs and a truncated VM reply in e
 
 ## Coverage and boundaries
 
-The 51 recipes include 43 function templates, four groups of SH2 operations and four parameter lists. We verified 73 matching definitions among 1,142 in the two compiler sources, 21 native modules and two new Tessera tools. This counts both host definitions when they share a rule.
+The 51 recipes include 43 function templates, four groups of SH2 operations and four parameter lists. We verified 73 matching definitions among 1,145 in the two compiler sources, 21 native modules and two new Tessera tools. This counts both host definitions when they share a rule.
 
 - Compiler rules cover lexical predicates, type IDs, integer widths and limits, checked and signed operator membership, selected x64 encodings, argument registers and WebAssembly value types.
 - Frontend rules cover selected character classes, Calima type handling, conversion targets and operator precedence. Loader rules cover descriptor layout, bounded reads and byte consumption. CLI scripts and the loader header have selected parameter substitutions.
@@ -58,5 +58,7 @@ In r036 it was captured again for the `pico2` target in `tools/mosaic.mjs`.
 In r037 it was captured again for the `arm64-windows` target in `tools/mosaic.mjs`.
 
 In r038 it was captured again for the `riscv64-linux` target in `tools/mosaic.mjs`. The files of that target (`source/riscv64-*`) are outside this model.
+
+In r039 it was captured again for the checks of Windows results in `source/win64-growable-compiler-v1.hlir`, which has three new functions (1,145 definitions, the same 73 matches). The Windows pins in `edge.py`, `project.py`, `check.py` and `evidence.json` changed with it: each of those five binaries differs from the one before in the five bytes that `tests/win64_before.mjs` lists, apart from the compiler itself, whose source changed. On Linux only the `sources` and `products` digests changed, which cover that source.
 
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

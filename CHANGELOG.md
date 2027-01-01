@@ -1,5 +1,17 @@
 # Mosaic Compiler changelog
 
+## r039
+
+- Fix: x64 Windows programs now look only at the low 32 bits of a `BOOL`, `DWORD` or `int` that Windows
+  returns; the upper bits of `rax` are undefined. With such bits set, a failed read passed for the end
+  of the input, a failed save for a saved file, and the end of a pipe for an error. This covers console,
+  file, argument and window calls. No failure from this cause is known outside the tests.
+- Fix: a standard handle of -1 is refused like a missing one, with exit code 80 or 81.
+- Every x64 Windows program therefore has other bytes. In a console program exactly five bytes
+  change, and no address. Programs for the other targets and WebAssembly are unchanged.
+- New `tests/win64_returns.mjs`. The tests that pin older programs keep their pins and allow for the
+  five bytes and nothing else (`tests/win64_before.mjs`).
+
 ## r038
 
 - New target `riscv64-linux`: static 64-bit RISC-V Linux programs from the whole language, `f64`, system

@@ -7,11 +7,14 @@
 // leading (target wasm): the sha256 of the output, or the refusal's exit code.
 // A source that uses a word reserved since r006 as a name is the one allowed difference; the
 // table has none.
+//
+// The five bytes of x64 Windows programs that tests/win64_before.mjs lists have changed since.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {win64Before} from "./win64_before.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TABLE = path.join(ROOT, "tests", "r005-outputs.json");
@@ -21,7 +24,7 @@ if (!exe) { console.error("usage: node tests/r005_compat.mjs <compiler.exe> [--r
 function outcome(source, wasm) {
   const done = spawnSync(exe, [], {input: wasm ? Buffer.concat([Buffer.from("(target wasm)\n"), source]) : source, maxBuffer: 1 << 28});
   if (done.status !== 0) return "refused " + (done.status >>> 0);
-  return crypto.createHash("sha256").update(done.stdout).digest("hex");
+  return crypto.createHash("sha256").update(win64Before(done.stdout)).digest("hex");
 }
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir).sort()) {

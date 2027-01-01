@@ -28,10 +28,10 @@ def build(folder,seed,name,dec,vm,port):
         data=run(seed,src)
         if WIN:
             pins={
-                "original.decoder": "52dc7d722e41c38856936aa9d8003d7f49d81ab42928f579cc7713c2e3ab7802",
-                "original.vm": "e9a318559ed6f22982864905e5934e0d2feb33b538757b0a5052ac86e6cffc3c",
-                "alternate.decoder": "d2cb6b835182ed4dababe6ab0b8ae1c7eab097de64f095bd5d9b8831277ec701",
-                "alternate.vm": "f4c9ef35e7c49d319089b6fd5d0a084bd35d9596e13ef7461734b9c97bdb9ee1"
+                "original.decoder": "f1b2305b965014e745b2f224924a4234eeda5baedfb5fca795e01c03a941c09f",
+                "original.vm": "dd78c06abc62646cbb8f8a9e2f09e5fa9a3dc5bc9eca43100c82b1d6a0e99796",
+                "alternate.decoder": "6b80778fc5ee918f6bacb339fe625980d3a570ddbd83f03c88b102f1d2e8d40a",
+                "alternate.vm": "a6ea88e64e13aad875091676b4b021f2164dece12f4ebf234e97f7cf92b4db27"
             }
             assert sha(data)==pins[name+'.'+kind]
         else:

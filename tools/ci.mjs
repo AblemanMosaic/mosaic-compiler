@@ -107,6 +107,7 @@ const LISTS = {
     [["tests/cli.mjs"], "result"],
     [["tests/engine_modes.mjs"], "result"],
     [["tests/pe_stack.mjs"], "result"],
+    [["tests/win64_returns.mjs", "build/mosaic-compiler.exe"], "result"],
     [["tests/calima_native_pilot.mjs"], "result"],
     [["tests/calima_type_locations.mjs"], "result"],
     [["tests/calima_file_cells.mjs"], "result"],

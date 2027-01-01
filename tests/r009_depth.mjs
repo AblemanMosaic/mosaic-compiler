@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { mapOf, faults } from "../tools/sourcemap.mjs";
+import {win64Before} from "./win64_before.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const W = createRequire(import.meta.url)(path.join(ROOT, "wasm", "sh2-wasm-f64-strict.js"));
@@ -221,7 +222,7 @@ for (const [name, make] of Object.entries(programs)) {
   const b0 = name === "args" ? build(name + ", no depth form", bare) : null;
   if (name !== "args") resourceRefusal(name + ", no depth form", bare);
   if (b0) {
-    check(PINS[name] && sha(b0.native) === PINS[name].native, `${name}, no depth form: the native program is not the one the compiler gave before (depth N)`);
+    check(PINS[name] && sha(win64Before(b0.native)) === PINS[name].native, `${name}, no depth form: the native program is not the one the compiler gave before (depth N)`);
     check(PINS[name] && sha(b0.wasm) === PINS[name].wasm, `${name}, no depth form: the module is not the one the compiler gave before (depth N)`);
     check(b0.js.depth === 0, `${name}, no depth form: compiled.depth is ${b0.js.depth}`);
     for (const k of [0, 3, 40]) run(`${name}, no depth form, n ${k}`, b0, input(k, name === "args" ? 1 : 0));

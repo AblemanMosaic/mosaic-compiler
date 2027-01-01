@@ -102,6 +102,7 @@ present, is also the reference of `tests/r010_polyglot.mjs`.
 | Check the language tables | `node tools/check_language_json.mjs` |
 | Test the explain tool | `node tests/explain_test.mjs build/mosaic-compiler.exe` |
 | Check r005 compatibility | `node tests/r005_compat.mjs build/mosaic-compiler.exe` |
+| Test failed calls, short reads and writes, bad handles and undefined upper bits in x64 Windows programs | `node tests/win64_returns.mjs build/mosaic-compiler.exe`; window calls: `python -B tools/run_window_test_isolated.py node tests/win64_returns.mjs build/mosaic-compiler.exe --windows` |
 | Test the r008 forms (`for`, named require codes, f64 spellings) | Windows: `node tests/r008_kit.mjs build/mosaic-compiler.exe`; Linux: `node tests/r008_kit.mjs build/mosaic-compiler-linux` |
 | Test `for` over every integer type (r009) | `node tests/r009_for_types.mjs build/mosaic-compiler.exe` |
 | Test the nesting limit, the runner's halts 2 and 11, the base profile (r009) | `node tests/r009_differences.mjs build/mosaic-compiler.exe` |
