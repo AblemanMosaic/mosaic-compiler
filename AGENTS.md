@@ -38,6 +38,8 @@ For production changes follow [the recovery checks](production/README.md). Prese
   shared libraries (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layers
   `source/arm64-macos-backend.hlir`, `source/arm64-windows-backend.hlir` and
   `source/arm64-android-backend.hlir`, `node tools/make-arm64.mjs`.
+- `TARGETS.md` says for every target where its programs have really run. Change it, and the target's own
+  page, when a CI job or a device gives new evidence; never raise a level for a run under emulation.
 - A new refusal category goes in `tools/refusals.json`, `native/refusal-categories.tsv`,
   `LANGUAGE.json` and `LANGUAGE.md`; then run `node tools/make_playground.mjs`.
 - `polyglot/` holds a front end for a bounded subset of C, through Mosaic Polyglot's typed model

@@ -1,6 +1,8 @@
 # Mosaic Compiler
 
-**r041** reads the number of a window message in x64 Windows programs as the 32 bits it is. r040 also writes small native modules for a runtime on the ESP32 ([MXW2](ESP32-MXW2.md)): byte pipelines only, an experiment. r039 makes x64 Windows programs check what Windows returns correctly: only the 32 bits that Windows defines, and no standard handle of -1. Compile programs again to get this. r038 writes programs for [64-bit RISC-V Linux](RISCV64-TARGET.md), and the compiler itself runs there, tested under an emulator. r037 writes programs for [Windows on ARM](ARM64-TARGET.md); like the macOS ones, they are tested with a stand-in for the system's libraries, not yet on such a computer. r036 writes firmware for the [Raspberry Pi Pico 2](PICO2-TARGET.md), loaded into RAM without changing the flash. r035 writes signed programs for [macOS on Apple silicon](ARM64-TARGET.md), with no Xcode; they are tested with a stand-in for the system library, not yet on a Mac. r034 writes `f64` programs for processors without a floating-point unit: 32-bit RISC-V, Xtensa and ESP32 firmware, with the same bits as on x64. r033 writes the whole language for [ARM64](ARM64-TARGET.md): static Linux programs and Android libraries, and the compiler itself runs on ARM64 Linux, tested on an ARM64 computer. r032 writes [ESP32 firmware](ESP32-TARGET.md): complete images with no SDK that can be loaded into RAM without changing the flash. The RISC-V, Xtensa, ESP32, Pico 2 and Android targets are tested under emulation, not yet on a board or phone. [CHANGELOG.md](CHANGELOG.md) has the earlier releases, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
+**r042** brings the documents up to date: [TARGETS.md](TARGETS.md) has every target and where its programs have really run. The compiler writes programs for Windows, Linux and macOS, for x64, ARM64, ARMv7, RISC-V and Xtensa processors, Android libraries, firmware for two microcontrollers, and WebAssembly. Windows and Linux on x64 and ARM64, and macOS on Apple silicon, run on real machines in the CI; the other processors are tested under emulation, not yet on a device.
+
+If you have x64 Windows programs made with r038 or earlier, compile them again: r039 and r041 corrected how they check what Windows returns. [CHANGELOG.md](CHANGELOG.md) has every release, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
 
 ![CI](https://github.com/AblemanMosaic/mosaic-compiler/actions/workflows/ci.yml/badge.svg)
 
@@ -163,6 +165,7 @@ form at fault; `tools/explain.mjs` turns that into a line, a column and a senten
 |---|---|
 | `LANGUAGE.md` | the Tessera reference: every form, type rule, halt and limit, each checked by running it |
 | `LANGUAGE.json` | the same facts for tools |
+| [Targets](TARGETS.md) | every target, what it accepts, and where its programs have really run |
 | `examples/` | twenty-four small programs, from the smallest to declared file input, with expected results |
 | `calima/README.md` | Calima: grammar, typing, how each form lowers to Tessera |
 | [Native qualification](NATIVE-CLOSURE.md) | how to reproduce the Native checks and interpret their limits |
@@ -358,7 +361,7 @@ program, so their counts should be read separately.
 
 | Check | Coverage |
 |---|---|
-| Native fixed points | Windows x64, 577,024 bytes. Linux x64, 429,494 bytes. Both hosts produce the same Windows executable. |
+| Native fixed points | Windows x64, 578,048 bytes. Linux x64, 429,494 bytes. Both hosts produce the same Windows executable. |
 | Release suite lists | 62 Windows suites and 72 Ubuntu suites. See [Native qualification](NATIVE-CLOSURE.md) for commands. |
 | Native Calima | Single and multi-function lowering, exact outputs, refusal locations, stream effects, caller metadata and source spans. See [the admitted forms](native/CALIMA-PILOT.md). |
 | Checked-integer profiles | 24,958 admission checks, including 2,189 generated views of 500 programs. C uses plain Calima. Go, Rust, Python and restricted Haskell share the step-checked mode. |

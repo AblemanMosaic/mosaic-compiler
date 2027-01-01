@@ -1,5 +1,12 @@
 # Mosaic Compiler changelog
 
+## r042
+
+- Documents only: the compilers and everything they write are those of r041.
+- New [TARGETS.md](TARGETS.md): every target, what it accepts, and where its programs have really run.
+- The macOS and Windows on ARM programs of r041 ran on real computers of those systems in the CI, which the
+  documents now say. [ROADMAP.md](ROADMAP.md) has a section on the targets.
+
 ## r041
 
 - Fix: x64 Windows programs with a window read the number of a message as the 32 bits it is, without the padding

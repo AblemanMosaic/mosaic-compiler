@@ -2,7 +2,8 @@
 
 The Core v1 conformance suite and `tests/stack_budget.mjs` make the supported
 surface measurable. This table reports observed results for the fixed sources,
-not a proof about every program or every WebAssembly engine.
+not a proof about every program or every WebAssembly engine. It covers x64
+only; [TARGETS.md](TARGETS.md) has the other targets.
 
 | Target | Measured host | Core v1 | Fixed stack probes | Varied-environment rebuild |
 |---|---|---|---|---|

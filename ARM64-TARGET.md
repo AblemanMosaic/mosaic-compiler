@@ -17,11 +17,11 @@ The targets build on Windows and Linux, x64 and ARM64, and on a Mac, with the na
 (`--engine native`) or the hosted one (the default), and give the same bytes. `--refusal-exit N`
 works for `arm64-linux` as for `armv7-linux` ([ARMV7-TARGET.md](ARMV7-TARGET.md)).
 
-**What has been tested:** everything below, under `qemu-aarch64`; and on an ARM64 Linux computer, in CI
-(`tests/arm64/examples.mjs`): the compiler rebuilds itself, and the examples and the floating-point
-records give the recorded results. No Android system has loaded a library. The macOS
-and Windows files are checked by their format and run as Linux programs with a stand-in for the system's
-libraries; no Mac and no Windows computer with an ARM processor has run one yet.
+**What has been tested:** everything below, under `qemu-aarch64`; and in CI on real computers of three kinds.
+On ARM64 Linux (`tests/arm64/examples.mjs`) the compiler rebuilds itself, and the examples and the
+floating-point records give the recorded results. On a Mac with Apple silicon and on Windows on ARM
+(`tests/arm64/replay.mjs`) the compiler rebuilds itself and the runs of x86-64 are repeated, with the
+system's own loader and libraries; the first such run was that of r041. No Android system has loaded a library.
 
 ## What is compiled
 
