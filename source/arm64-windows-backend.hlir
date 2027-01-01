@@ -1,0 +1,393 @@
+; The Windows program of the ARM64 code: a layer on source/arm64-linux-backend.hlir, which writes the
+; code of the program. tools/make-arm64.mjs joins both with source/growable-compiler-v1.hlir into
+; source/arm64-windows-growable-compiler-v1.hlir. Here are the calls of Windows and the PE file; see
+; ARM64-TARGET.md.
+;
+; asvc keeps its meaning (a Linux system call, every register but x0 and x8 kept) and calls a stub,
+; which saves the registers, puts the arguments as Windows wants them and calls functions of KERNEL32
+; (SHELL32 too, in a program that reads its arguments). A file descriptor is a handle; 0 and 1 are the
+; standard input and output. x18 belongs to Windows; this code does not use it.
+; The file: .text (from 4096, at the same place in memory: the code and the constant bytes), .rdata
+; (what is imported), .reloc (nothing: the code runs at any address).
+
+;;; arena
+ ; 0 read 1 write 2 open 3 close 4 clock_gettime 5 exit 6 mmap 7 munmap 8 mremap 10 the arguments: the
+ ; stubs; 9 the place of the address of the table of functions
+ (arena mc 16 (record (at u64)))
+
+;;; replace asvc
+ (fn asvc (params (n u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; a Linux system call by its number, through its stub; x30 is kept
+  (assign k #9)
+  (if (eq n #63) (block (assign k #0)) (block))
+  (if (eq n #64) (block (assign k #1)) (block))
+  (if (eq n #56) (block (assign k #2)) (block))
+  (if (eq n #57) (block (assign k #3)) (block))
+  (if (eq n #113) (block (assign k #4)) (block))
+  (if (eq n #94) (block (assign k #5)) (block))
+  (if (eq n #222) (block (assign k #6)) (block))
+  (if (eq n #215) (block (assign k #7)) (block))
+  (if (eq n #216) (block (assign k #8)) (block))
+  (require (lt k #9) 22)
+  [aw $A9BF7BFD]
+  [abl (get mc at k)]
+  (return (call aw $A8C17BFD))))
+
+;;; add
+ (fn mcall (params (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; a call of the function in place k of the table that elf_header writes
+  [ali #17 k]
+  (return (call abl (get mc at #9)))))
+ (fn mreg (params (d u64) (m u64)) (locals ) (returns u64)
+  (block
+  (return (call a3 $AA0003E0 d #0 m))))
+ ; x1 to x7, x9 to x15, x29 and x30 on the stack (op stp, sp down) or from it
+ (fn msave (params (down bool)) (locals (i u64) (j u64) (a u64) (c u64) (discard u64)) (returns u64)
+  (block
+  (while 8 (lt i #8) (block
+   (assign j i)
+   (if (not down) (block (assign j (sub #7 i))) (block))
+   (assign a (add (mul j #2) #1))
+   (if (lt #3 j) (block (assign a (add a #1))) (block))
+   (assign c (add a #1))
+   (if (eq j #3) (block (assign c #9)) (block))
+   (if (eq j #7) (block
+    (assign a #29)
+    (assign c #30)) (block))
+   (if down (block [aw (bor $A9BF03E0 (bor (shl c #10) a))]) (block [aw (bor $A8C103E0 (bor (shl c #10) a))]))
+   (assign i (add i #1))))
+  (return #0)))
+ (fn winalloc (params ) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; x0 = x1 new bytes, all 0, or a Linux error
+  [ali #0 #0]
+  [ali #2 #12288]
+  [ali #3 #4]
+  [mcall #6]
+  [acmpi #0 #0]
+  (assign i (call ajc #1))
+  [ali #0 #18446744073709551604]
+  (return (call fix i (get st pos #0)))))
+ (fn mstubs (params ) (locals (k u64) (i u64) (j u64) (m u64) (discard u64)) (returns u64)
+  (block
+  ; x17 the function: adrp x16, add x16 (written by elf_header); ldr x16, [x16, x17, lsl 3]; br x16
+  (put mc at #9 (get st pos #0))
+  [le #0 #8]
+  [aw $F8717A10]
+  [aw $D61F0200]
+  (while 11 (lt k #11) (block
+   (if (eq k #9) (block (assign k #10)) (block))
+   (put mc at k (get st pos #0))
+   [msave true]
+   ; x19 to x22
+   [aw $A9BF53F3]
+   [aw $A9BF5BF5]
+   (if (lt k #2) (block
+    ; read, write (descriptor, bytes, length): ReadFile, WriteFile; the count is on the stack
+    [mreg #19 #1]
+    [mreg #20 #2]
+    [acmpi #0 k]
+    (assign i (call ajc #1))
+    [ali #0 (sub #4294967286 k)]
+    [mcall #8]
+    [fix i (get st pos #0)]
+    [mreg #1 #19]
+    [mreg #2 #20]
+    [aim #1 #31 #31 #16]
+    [als #1 #3 #31 #31 #0]
+    [aim #0 #3 #31 #0]
+    [ali #4 #0]
+    [mcall k]
+    [als #0 #2 #19 #31 #0]
+    [aim #0 #31 #31 #16]
+    ; mov w0, w0
+    [aw $2A0003E0]
+    [acmpi #0 #0]
+    (assign i (call ajc #1))
+    [ali #19 #18446744073709551615]
+    (if (eq k #0) (block
+     ; the other end of a pipe is closed: the end of the input
+     [mcall #9]
+     [aw $2A0003E0]
+     [acmpi #0 #109]
+     (assign j (call ajc #1))
+     [ali #19 #0]
+     [fix j (get st pos #0)]) (block))
+    [fix i (get st pos #0)]
+    [mreg #0 #19]) (block))
+   (if (eq k #2) (block
+    ; openat(at, path, flags, mode): CreateFileA, to read what is there, shared with other readers,
+    ; or to write a new file; -1 is an error there too
+    [mreg #0 #1]
+    [acmpi #2 #0]
+    [ali #1 $80000000]
+    [ali #2 #1]
+    [ali #4 #3]
+    (assign i (call ajc #0))
+    [ali #1 $40000000]
+    [ali #2 #0]
+    [ali #4 #2]
+    [fix i (get st pos #0)]
+    [ali #3 #0]
+    [ali #5 #128]
+    [ali #6 #0]
+    [mcall #2]) (block))
+   (if (eq k #3) (block
+    [mcall #3]
+    [ali #0 #0]) (block))
+   (if (eq k #4) (block
+    ; clock_gettime(clock, time): GetTickCount64, the milliseconds since the start of Windows
+    [mreg #19 #1]
+    [mcall #4]
+    [ali #2 #1000]
+    [a3 $9AC00800 #3 #0 #2]
+    ; msub x4, x3, x2, x0
+    [aw $9B028064]
+    [ali #2 #1000000]
+    ; mul x4, x4, x2
+    [aw $9B027C84]
+    [als #1 #3 #3 #19 #0]
+    [als #1 #3 #4 #19 #8]
+    [ali #0 #0]) (block))
+   (if (eq k #5) (block [mcall #5]) (block))
+   (if (eq k #6) (block [winalloc]) (block))
+   (if (eq k #7) (block
+    [ali #1 #0]
+    [ali #2 #32768]
+    [mcall #7]
+    [ali #0 #0]) (block))
+   (if (eq k #8) (block
+    ; mremap(address, size, new size): new memory, the old bytes copied, the old memory returned
+    [mreg #19 #0]
+    [mreg #20 #1]
+    [mreg #1 #2]
+    [winalloc]
+    [mreg #21 #0]
+    [aw $B140041F]
+    (assign i (call ajc #8))
+    [ali #4 #0]
+    (assign j (get st pos #0))
+    [a3 $8B000000 #1 #19 #4]
+    [aw $A9400C22]
+    [a3 $8B000000 #1 #21 #4]
+    [aw $A9000C22]
+    [aim #0 #4 #4 #16]
+    [a3 $EB00001F #0 #4 #20]
+    [fix (call ajc #3) j]
+    [mreg #0 #19]
+    [ali #1 #0]
+    [ali #2 #32768]
+    [mcall #7]
+    [fix i (get st pos #0)]
+    [mreg #0 #21]) (block))
+   (if (eq k #10) (block
+    ; x0 = the arguments as Linux has them on the first stack: their number, then a pointer to each.
+    ; A command line has at most 32767 units of UTF-16: 32768 pointers and 98301 bytes of UTF-8 are
+    ; enough, and the numbers of bytes below are above that
+    [ali #1 #524288]
+    [winalloc]
+    [aw $B140041F]
+    [ahalt #8 #3]
+    [mreg #20 #0]
+    [mcall #10]
+    [mreg #1 #20]
+    [mcall #13]
+    [mreg #19 #0]
+    [acmpi #0 #0]
+    (assign i (call ajc #1))
+    [als #1 #3 #31 #20 #0]
+    [fix i (get st pos #0)]
+    [ali #1 #262160]
+    [a3 $8B000000 #21 #20 #1]
+    [ali #22 #0]
+    (assign j (get st pos #0))
+    [als #0 #3 #1 #20 #0]
+    [a3 $EB00001F #0 #22 #1]
+    (assign m (call ajc #2))
+    [ali #0 #65001]
+    [ali #1 #0]
+    ; ldr x2, [x19, x22, lsl 3]
+    [aw $F8767A62]
+    [ali #3 #4294967295]
+    [mreg #4 #21]
+    [ali #5 #262000]
+    [ali #6 #0]
+    [ali #7 #0]
+    [mcall #11]
+    [aim #0 #22 #22 #1]
+    ; str x21, [x20, x22, lsl 3]; then past the text, or the one 0 that is there
+    [aw $F8367A95]
+    [aw $2A0003E0]
+    [acmpi #0 #0]
+    ; csinc x0, x0, xzr, ne
+    [aw $9A9F1400]
+    [a3 $8B000000 #21 #21 #0]
+    [fix (call branch #233) j]
+    [fix m (get st pos #0)]
+    [mreg #0 #20]) (block))
+   [aw $A8C15BF5]
+   [aw $A8C153F3]
+   [msave false]
+   [aw $D65F03C0]
+   (assign k (add k #1))))
+  (return #0)))
+ ; zeros up to a multiple of n
+ (fn mpad (params (n u64)) (locals (discard u64)) (returns u64)
+  (block
+  (while 16384 (not (eq (urem (get st pos #0) n) #0)) (block
+   [b #0]))
+  (return (get st pos #0))))
+ (fn winargs (params ) (locals ) (returns bool)
+  (block
+  ; does the program read its arguments?
+  (return (and (and (eq (get wp system #0) #1) (eq (get dyn enabled #0) #0)) (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5)))))))
+ (fn winname (params (k u64) (a u64) (c u64) (d u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the name of function k, up to 24 bytes: its hint, its letters, zeros to an even place; its address
+  ; goes to both tables
+  (if (lt k #16) (block
+   [patch (add (get mc at #11) (mul k #8)) (get st pos #0) #8]
+   [patch (add (get mc at #12) (mul k #8)) (get st pos #0) #8]
+   [le #0 #2]) (block))
+  (while 24 (not (eq a #0)) (block
+   [b (band a #255)]
+   (assign a (lshr a #8))
+   (if (eq a #0) (block
+    (assign a c)
+    (assign c d)
+    (assign d #0)) (block))))
+  [b #0]
+  (return (call mpad #2))))
+ (fn windll (params (at u64) (first u64) (name u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; an import descriptor: the table of names, the name of the library, the table of addresses
+  [patch at (add (get mc at #12) (mul first #8)) #4]
+  [patch (add at #12) name #4]
+  (return (call patch (add at #16) (add (get mc at #11) (mul first #8)) #4))))
+ (fn winsect (params (at u64) (name u64) (size u64) (from u64) (flags u64)) (locals (discard u64)) (returns u64)
+  (block
+  [patch at name #8]
+  [patch (add at #8) size #4]
+  [patch (add at #12) from #4]
+  [patch (add at #16) (mul (udiv (add size #4095) #4096) #4096) #4]
+  [patch (add at #20) from #4]
+  (return (call patch (add at #36) flags #4))))
+
+;;; patch runtime_legacy
+;;; old
+  (assign initial (call branch (u64 233)))
+;;; new
+  (assign initial (call branch #233))
+  [mstubs]
+;;; end
+
+;;; patch runtime_legacy
+;;; old
+    (assign discard (call aim (u64 0) (u64 1) (u64 31) (u64 0)))
+;;; new
+    [abl (get mc at #10)]
+    [mreg #1 #0]
+;;; end
+
+;;; patch runtime_dynamic
+;;; old
+  (assign initial (call branch (u64 233)))
+;;; new
+  (assign initial (call branch #233))
+  [mstubs]
+;;; end
+
+;;; patch runtime_dynamic
+;;; old
+   (assign discard (call const (u64 0) (u64 3544411252468237133)))
+   (assign discard (call mem (u64 137) (u64 0) (u64 6) (u64 128) (u64 1)))
+   (assign discard (call imm (u64 0) (u64 6) (u64 128)))
+   (assign discard (call const (u64 7) (u64 2)))
+   (assign discard (call const (u64 2) (u64 16)))
+   (assign discard (call sys (u64 1)))
+;;; new
+   ; Windows keeps the whole exit code: the category + 256 * the source offset, as on x64
+   [mem #139 #7 #6 #136 #1]
+   [scale #7 #256]
+   [imm #0 #7 k]
+   [sys #60]
+;;; end
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (code u64) (names u64) (iat u64) (ilt u64) (last u64) (reloc u64) (end u64) (k u64) (discard u64)) (returns u64)
+  (block
+  (assign code (get st pos #0))
+  (assign iat (call mpad #4096))
+  ; the table of addresses, which Windows writes: KERNEL32 from 0, a zero, SHELL32 from 13, a zero;
+  ; the same table for the names; the descriptors
+  (assign ilt (add iat #128))
+  (put mc at #11 iat)
+  (put mc at #12 ilt)
+  (while 64 (lt k #40) (block
+   [le #0 #8]
+   (assign k (add k #1))))
+  [winname #0 $656C694664616552 #0 #0]
+  [winname #1 $6C69466574697257 $65 #0]
+  [winname #2 $6946657461657243 $41656C #0]
+  [winname #3 $6E614865736F6C43 $656C64 #0]
+  [winname #4 $436B636954746547 $3436746E756F #0]
+  [winname #5 $636F725074697845 $737365 #0]
+  [winname #6 $416C617574726956 $636F6C6C #0]
+  [winname #7 $466C617574726956 $656572 #0]
+  [winname #8 $6148647453746547 $656C646E #0]
+  [winname #9 $457473614C746547 $726F7272 #0]
+  [winname #10 $616D6D6F43746547 $57656E694C646E #0]
+  [winname #11 $7261684365646957 $4269746C754D6F54 $657479]
+  (assign names (get st pos #0))
+  [winname #99 $32334C454E52454B $6C6C642E #0]
+  [windll (add iat #256) #0 names]
+  (assign last (add iat #276))
+  (if (call winargs) (block
+   [winname #13 $4C646E616D6D6F43 $6772416F54656E69 $5776]
+   (assign names (get st pos #0))
+   [winname #99 $2E32334C4C454853 $6C6C64 #0]
+   [windll last #13 names]
+   (assign last (add last #20))) (block))
+  (assign end (get st pos #0))
+  ; one empty block of relocations: Windows loads an ARM64 program only if it may move it
+  (assign reloc (call mpad #4096))
+  [le (bor #4096 (shl #12 #32)) #8]
+  [le #0 #4]
+  [mpad #4096]
+  ; the code names the table
+  [aadr (get mc at #9) #16 iat]
+  ; the head: MZ, then at 64 the PE head for ARM64 with three sections, a program that may be moved
+  [patch #0 $5A4D #8]
+  [patch #60 #64 #4]
+  [patch #64 $3AA6400004550 #8]
+  [patch #84 $2200F0 #4]
+  [patch #88 $20B #4]
+  [patch #92 (sub iat #4096) #4]
+  [patch #96 (sub (get st pos #0) iat) #4]
+  [patch #104 #4096 #4]
+  [patch #108 #4096 #4]
+  [patch #112 $140000000 #8]
+  [patch #120 #4096 #4]
+  [patch #124 #4096 #4]
+  [patch #128 $20006 #4]
+  [patch #136 $20006 #4]
+  [patch #144 (get st pos #0) #4]
+  [patch #148 #4096 #4]
+  ; a console program; 64-bit addresses at random places, data never run
+  [patch #156 $81600003 #4]
+  ; the stack: 8 MiB, all there from the start, so that a large frame needs no probe
+  [patch #160 #8388608 #8]
+  [patch #168 #8388608 #8]
+  [patch #176 #1048576 #8]
+  [patch #184 #4096 #8]
+  [patch #196 #16 #4]
+  ; the imports, the relocations, the table of addresses
+  [patch #208 (bor (add iat #256) (shl (add (sub last (add iat #256)) #20) #32)) #8]
+  [patch #240 (bor reloc (shl #12 #32)) #8]
+  [patch #296 (bor iat (shl #128 #32)) #8]
+  [winsect #328 $747865742E (sub code #4096) #4096 $60000020]
+  [winsect #368 $61746164722E (sub end iat) iat $40000040]
+  [winsect #408 $636F6C65722E #12 reloc $42000040]
+  (return (get st pos #0))))

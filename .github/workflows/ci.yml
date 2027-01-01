@@ -299,7 +299,7 @@ jobs:
         run: bash tests/riscv32/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
 
   arm64:
-    name: ARM64 Linux, Android and macOS targets (qemu-aarch64 against x86-64)
+    name: ARM64 Linux, Android, macOS and Windows targets (qemu-aarch64 against x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -323,7 +323,7 @@ jobs:
       - name: The command line, hosted and native compilers compared, writes the same files
         run: |
           cc="$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
-          for t in linux android macos; do
+          for t in linux android macos windows; do
             node tools/mosaic.mjs build source/arm64-$t-growable-compiler-v1.hlir --target arm64-$t --engine compare --compiler "$cc" -o "$RUNNER_TEMP/$t"
             cmp "$RUNNER_TEMP/$t" "$RUNNER_TEMP/cases/work-arm64-$t/native"
           done
@@ -342,6 +342,17 @@ jobs:
             ${{ runner.temp }}/cases/arm64
             ${{ runner.temp }}/cases/system
             ${{ runner.temp }}/cases/work-arm64-macos/float
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-windows-cases
+          path: |
+            ${{ runner.temp }}/cases/results-windows
+            ${{ runner.temp }}/cases/system-windows
+            ${{ runner.temp }}/cases/cases
+            ${{ runner.temp }}/cases/arm64
+            ${{ runner.temp }}/cases/system
+            ${{ runner.temp }}/cases/work-arm64-windows/float
           retention-days: 3
 
   arm64-mac:
@@ -374,7 +385,41 @@ jobs:
           name: arm64-mac-cases
           path: ${{ runner.temp }}/mac
       - name: Everything the x86-64 programs did, again on this computer
-        run: node tests/arm64/mac.mjs "$RUNNER_TEMP/mac"
+        run: node tests/arm64/replay.mjs "$RUNNER_TEMP/mac"
+
+  arm64-windows:
+    name: The compiler on Windows on ARM
+    needs: arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          architecture: arm64
+      - name: Build the compiler here, hosted, and let it build itself
+        run: |
+          s=source/arm64-windows-growable-compiler-v1.hlir; mkdir -p build
+          test "$(node -p process.arch)" = arm64
+          node tools/mosaic.mjs build $s -o build/mosaic-compiler.exe
+          build/mosaic-compiler.exe < $s | cmp - build/mosaic-compiler.exe
+      - name: The native compiler through the command line, for four targets
+        run: |
+          for t in arm64-windows arm64-linux linux win64; do
+            node tools/mosaic.mjs build examples/12_f64.hlir --target $t --engine compare -o "$RUNNER_TEMP/f64-$t"
+          done
+          printf abc > "$RUNNER_TEMP/abc"
+          node tools/mosaic.mjs run examples/02_bytes.hlir --input "$RUNNER_TEMP/abc" | od -An -tx1
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-windows-cases
+          path: ${{ runner.temp }}/cases
+      - name: Everything the x86-64 programs did, again on this computer
+        run: node tests/arm64/replay.mjs "$RUNNER_TEMP/cases"
 
   arm64-native:
     name: The compiler on an ARM64 Linux computer

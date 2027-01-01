@@ -1,37 +1,38 @@
-# The ARM64 targets (`arm64-linux`, `arm64-android`, `arm64-macos`)
+# The ARM64 targets (`arm64-linux`, `arm64-android`, `arm64-macos`, `arm64-windows`)
 
 The Mosaic Compiler writes ARM64 (AArch64) machine code for the whole of Tessera, with no assembler,
 linker or C library: static programs for Linux (64-bit Raspberry Pi systems, servers), signed
-programs for macOS on Apple silicon, and shared libraries for Android. The compiler itself is such a
-program, so it also runs on ARM64.
+programs for macOS on Apple silicon, programs for Windows on ARM, and shared libraries for Android. The
+compiler itself is such a program, so it also runs on ARM64.
 
 ```
 node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-linux -o float64
 node tools/mosaic.mjs run   examples/02_bytes.hlir --target arm64-linux --input FILE     (Linux, needs qemu-aarch64 on x64)
 node tools/mosaic.mjs build examples/02_bytes.hlir --target arm64-android -o libbytes.so
 node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-macos -o float64
+node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-windows -o float64.exe
 ```
 
-The targets build on Windows and Linux x64, on Linux ARM64 and on a Mac, with the native compiler
+The targets build on Windows and Linux, x64 and ARM64, and on a Mac, with the native compiler
 (`--engine native`) or the hosted one (the default), and give the same bytes. `--refusal-exit N`
 works for `arm64-linux` as for `armv7-linux` ([ARMV7-TARGET.md](ARMV7-TARGET.md)).
 
 **What has been tested:** everything below, under `qemu-aarch64`; and on an ARM64 Linux computer, in CI
 (`tests/arm64/examples.mjs`): the compiler rebuilds itself, and the examples and the floating-point
 records give the recorded results. No Android system has loaded a library. The macOS
-files are checked by their format and run as Linux programs with a stand-in for the system library; no Mac
-has run one yet.
+and Windows files are checked by their format and run as Linux programs with a stand-in for the system's
+libraries; no Mac and no Windows computer with an ARM processor has run one yet.
 
 ## What is compiled
 
-| | `arm64-linux`, `arm64-macos` | `arm64-android` |
+| | `arm64-linux`, `arm64-macos`, `arm64-windows` | `arm64-android` |
 |---|---|---|
 | Accepted | every type and form of the language, `f64` included; `(effects bounded_stream)`; `(effects platform)` | the same |
 | `(effects system)` | `console_read`, `console_write`, `clock_ms`, `file_read`, `arg_read`, `file_write` | refused |
 | Refused, category 22 | `window_io`, `native_exec` | every system binding |
 | The same as the other targets | every other refusal, with the same category; the halts and their codes; fuel and loop limits | the same |
 
-## The compiler on ARM64 Linux and on a Mac
+## The compiler on ARM64 Linux, on a Mac and on Windows on ARM
 
 ```
 node tools/mosaic.mjs build source/arm64-linux-growable-compiler-v1.hlir --target arm64-linux -o build/mosaic-compiler-linux
@@ -41,7 +42,9 @@ node tools/mosaic.mjs build source/arm64-linux-growable-compiler-v1.hlir --targe
 The program is the whole compiler: source on standard input, an ARM64 program on standard output, and
 refusals as the x64 Linux compiler gives them. It compiles its own source to the same bytes. On an
 ARM64 computer the command line uses it as the native compiler in `build/`. On a Mac it is the same with
-`arm64-macos` in both places and the name `build/mosaic-compiler-macos`.
+`arm64-macos` in both places and the name `build/mosaic-compiler-macos`; on Windows on ARM, with
+`arm64-windows` and `build/mosaic-compiler.exe`. There the exit code of a refusal is the category and 256
+times the source offset, as with the x64 Windows compiler.
 
 ## The Linux program
 
@@ -68,6 +71,23 @@ macOS keeps its system-call numbers to itself, so the program calls the system l
 `codesign` is needed, and the same source gives the same file on every host. An ad-hoc signature names no
 one: a program that arrives through a browser is still quarantined by macOS. Changing a byte of the file
 makes the signature wrong; sign it again with `codesign -f -s - FILE`.
+
+## The Windows program
+
+| Item | Value |
+|---|---|
+| File | PE32+, `ARM64`, console; `.text` from file offset 4096, at the same place in memory (the code and the constant bytes), `.rdata` with the imports, `.reloc` with one empty block; no C runtime |
+| Windows | 10 or later on ARM64; the image has no fixed address |
+| `KERNEL32.dll` | `ReadFile`, `WriteFile`, `CreateFileA`, `CloseHandle`, `GetTickCount64`, `ExitProcess`, `VirtualAlloc`, `VirtualFree`, `GetStdHandle`, `GetLastError`, `GetCommandLineW`, `WideCharToMultiByte` |
+| `SHELL32.dll` | `CommandLineToArgvW`, only in a program that reads its arguments |
+| Stack | 8 MiB, reserved and committed, so that no function has to probe it |
+| Exit status | as for Linux; a refusal of the compiler also carries its source offset |
+
+The code is that of the Linux target. In place of each system call there is a small function that puts the
+arguments where Windows wants them, in `x0` to `x7`, and calls the system's library. `x18`, which belongs to
+Windows, is never used. Arguments reach the program as UTF-8. Paths go to `CreateFileA` as their bytes, as
+on x64. The file carries no signature, so a program that arrives through a browser meets SmartScreen's
+question.
 
 ## The Android library
 
@@ -132,8 +152,8 @@ address for each `bind`; without a table, or with 0 in it, a host call halts wit
 
 `node tools/make-arm64.mjs` (`--check` compares) joins `source/growable-compiler-v1.hlir`, the x86-64
 compiler, with `source/arm64-linux-backend.hlir` into `source/arm64-linux-growable-compiler-v1.hlir`, and
-with a layer on top, `source/arm64-android-backend.hlir` or `source/arm64-macos-backend.hlir`, into the
-other two. The backends are Tessera, the SHA-256 of the signature included; the reader, the type rules and the refusals are the x86-64 compiler's.
+with a layer on top, `source/arm64-android-backend.hlir`, `source/arm64-macos-backend.hlir` or
+`source/arm64-windows-backend.hlir`, into the other three. The backends are Tessera, the SHA-256 of the signature included; the reader, the type rules and the refusals are the x86-64 compiler's.
 
 ## Tests
 
@@ -148,9 +168,12 @@ For each target, compared with x86-64 on the same inputs:
 - the example programs, the cases of the other targets and `tests/arm64/make-cases.mjs`: output and exit
   code;
 - the 32,440 arithmetic records and the 260,000 floating-point records, bit for bit;
-- Linux and macOS: the system programs with their files and exit codes, and where the arguments of host calls are;
+- Linux, macOS and Windows: the system programs with their files and exit codes; Linux: where the
+  arguments of host calls are;
 - macOS: a check of the file (`tests/arm64/macho.mjs`: load commands, symbols, the hash of every page), and
-  the same runs as a Linux program with a stand-in for the system library; `tests/arm64/mac.mjs` repeats
-  them on a Mac;
+  the same runs as a Linux program with a stand-in for the system library;
+- Windows: a check of the file (`tests/arm64/winpe.mjs`: head, sections, imports, relocations), and the same
+  runs with a stand-in for `KERNEL32` and `SHELL32`, which stops the program on a wrong argument;
+- `tests/arm64/replay.mjs` repeats the macOS and the Windows runs on a computer of that system;
 - Android: the JNI entry with two simulated direct buffers, buffers it must refuse, the registers a
   caller keeps, and a host table.

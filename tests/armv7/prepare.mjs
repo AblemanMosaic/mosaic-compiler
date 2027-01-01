@@ -42,7 +42,7 @@ fs.copyFileSync(path.join(here, "system/probe.hlir"), path.join(system, "probe.h
 for (const f of ["console", "clock", "file", "args", "save", "sparse"]) fs.copyFileSync(path.join(root, `tests/system_${f}.hlir`), path.join(system, `system_${f}.hlir`));
 fs.copyFileSync(path.join(root, "tests/system-file-data.txt"), path.join(system, "system-file-data.txt"));
 for (const f of ["difftest.sh", "arith.sh", "float.sh", "system.sh", "hostcall.mjs", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
-for (const t of ["armv7", "riscv32", "xtensa", "arm64-linux", "arm64-android", "arm64-macos"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
+for (const t of ["armv7", "riscv32", "xtensa", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
 // the Thumb-2 code of the pico2 target without the chip, for tests/pico2/thumb.sh
 makeTarget("thumb", ["armv7", "softfloat"], path.resolve(out, "thumb-growable-compiler-v1.hlir"));
 fs.copyFileSync(path.join(here, "../riscv32/run.sh"), path.join(out, "run-riscv32.sh"));
@@ -51,7 +51,7 @@ for (const [f, to] of [["run.sh", "run-xtensa.sh"], ["strict.sh", "strict-xtensa
   fs.copyFileSync(path.join(here, "../xtensa", f), path.join(out, to));
 fs.copyFileSync(path.join(here, "../arm64/run.sh"), path.join(out, "run-arm64.sh"));
 fs.copyFileSync(path.join(here, "../arm64/jni-probe.mjs"), path.join(out, "jni-probe.mjs"));
-fs.copyFileSync(path.join(here, "../arm64/macho.mjs"), path.join(out, "macho.mjs"));
+for (const f of ["macho.mjs", "winpe.mjs"]) fs.copyFileSync(path.join(here, "../arm64", f), path.join(out, f));
 fs.copyFileSync(path.join(here, "../arm64/hostcall.mjs"), path.join(out, "hostcall-arm64.mjs"));
 const arm64 = spawnSync(process.execPath, [path.join(here, "../arm64/make-cases.mjs"), path.join(out, "arm64")], {stdio: "inherit"});
 if (arm64.status) process.exit(arm64.status);

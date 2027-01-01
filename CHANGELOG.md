@@ -1,5 +1,15 @@
 # Mosaic Compiler changelog
 
+## r037
+
+- New target `arm64-windows`: PE programs for Windows on ARM, system programs included, with imports of
+  `KERNEL32` and `SHELL32` alone. The compiler itself is such a program, and gives the source offset of
+  a refusal in its exit code, as on x64. Tested with a stand-in for the system's libraries, not yet on
+  Windows on ARM. See [ARM64-TARGET.md](ARM64-TARGET.md).
+- On Windows on ARM the command line builds for `arm64-windows` by default.
+- `tests/arm64/replay.mjs`, before `mac.mjs`, now for both systems. It runs the cases in the root of the
+  repository, where one of them reads a file.
+
 ## r036
 
 - Add the `pico2` target: complete firmware for the Raspberry Pi Pico 2 (RP2350, Arm Cortex-M33) from

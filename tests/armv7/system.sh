@@ -2,7 +2,7 @@
 # System programs on both targets: the same output, exit code and files.
 #   bash system.sh X86_64_LINUX_COMPILER ARMV7_COMPILER OUT     (OUT/system made by prepare.mjs)
 # TARGET_RUN names another target's emulator; TARGET_SYSTEM a file that gets a line for each run, for
-# tests/arm64/mac.mjs: program, input, exit code, output and arguments in hex (- is empty), at the end
+# tests/arm64/replay.mjs: program, input, exit code, output and arguments in hex (- is empty), at the end
 # the files: "file", name in hex, SHA-256.
 set -u; export RUN=${TARGET_RUN:-qemu-arm -cpu cortex-a15}
 X=$(readlink -f "$1"); A=$(readlink -f "$2"); S=$(readlink -f "$3")/system; W=$S/work; bad=0; n=0

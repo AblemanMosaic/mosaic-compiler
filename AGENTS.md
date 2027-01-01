@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r036 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r037 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -29,9 +29,10 @@ For production changes follow [the recovery checks](production/README.md). Prese
   `node tools/make-pico2.mjs`, also after any change to `source/armv7-backend.hlir`. Its images go to RAM.
 - `f64` on those four targets is `source/f64-library.hlir`, compiled into each program that needs it
   (`source/softfloat-backend.hlir`). After a change to either, run the four tools again.
-- `--target arm64-linux`, `--target arm64-macos` and `--target arm64-android` write ARM64 programs and
+- `--target arm64-linux`, `arm64-macos`, `arm64-windows` and `arm64-android` write ARM64 programs and
   shared libraries (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layers
-  `source/arm64-macos-backend.hlir` and `source/arm64-android-backend.hlir`, `node tools/make-arm64.mjs`.
+  `source/arm64-macos-backend.hlir`, `source/arm64-windows-backend.hlir` and
+  `source/arm64-android-backend.hlir`, `node tools/make-arm64.mjs`.
 - A new refusal category goes in `tools/refusals.json`, `native/refusal-categories.tsv`,
   `LANGUAGE.json` and `LANGUAGE.md`; then run `node tools/make_playground.mjs`.
 - `polyglot/` holds a front end for a bounded subset of C, through Mosaic Polyglot's typed model

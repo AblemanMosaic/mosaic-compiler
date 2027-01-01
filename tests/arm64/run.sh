@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The tests of the ARM64 targets, Linux, Android and macOS (Linux x86-64, needs qemu-aarch64 and Node).
-#   bash run.sh X86_64_LINUX_COMPILER OUT [linux|android|macos ...]     all three without a name
+# The tests of the ARM64 targets, Linux, Android, macOS and Windows (Linux x86-64, needs qemu-aarch64 and Node).
+#   bash run.sh X86_64_LINUX_COMPILER OUT [linux|android|macos|windows ...]     all without a name
 # OUT is made by: node tests/armv7/prepare.mjs OUT
 # For each target:
 # 1. the x86-64 compiler builds the compiler for the target from its source, which compiles that source
@@ -12,30 +12,32 @@
 # Linux alone: the system programs (system.sh) and the host calls (hostcall.mjs). Android alone: the
 # JNI entry, with simulated direct buffers, the registers a caller keeps and mosaic_run with a host
 # table (jni-probe.mjs). The
-# libraries are run through their process entry; Android itself is not involved. macOS: each program is
-# checked and run as a Linux program with a stand-in for libSystem (macho.mjs), system programs included;
-# macOS itself is not involved, see mac.mjs. OUT/results-macos gets every run for that test.
-# Linux and Android are tested at the same time, then macOS. Exit status 0: everything equal.
+# libraries are run through their process entry; Android itself is not involved. macOS and Windows: each
+# program is checked and run as a Linux program with a stand-in for the system's libraries (macho.mjs,
+# winpe.mjs), system programs included; macOS and Windows themselves are not involved, see replay.mjs.
+# OUT/results-TARGET gets every run for that test.
+# Linux and Android are tested at the same time, then macOS and Windows. Exit status 0: everything equal.
 set -u
-X86=$(readlink -f "$1"); OUT=$(readlink -f "$2"); shift 2; export TARGET_RUN=qemu-aarch64 OUT; T=" ${*:-linux android macos} "
-group() { # linux|android|macos
+X86=$(readlink -f "$1"); OUT=$(readlink -f "$2"); shift 2; export TARGET_RUN=qemu-aarch64 OUT; T=" ${*:-linux android macos windows} "
+group() { # linux|android|macos|windows
   local T=$1 bad=0 W="$OUT/work-arm64-$1" SRC="$OUT/arm64-$1-growable-compiler-v1.hlir" f s
   export TARGET_NAME="ARM64 $T"; mkdir -p "$W"; fail() { echo "FAIL $T: $*"; bad=1; }
   "$X86" < "$SRC" > "$W/cc" || { echo "the compiler refused the ARM64 compiler source: $?"; return 1; }
-  chmod +x "$W/cc"; CC="$W/cc"; RUNS="$W/native"
-  if [ "$T" = macos ]; then
-    # a compiler whose programs are the Linux versions of the macOS ones; WebAssembly stays as it is
-    export MACCC="$W/cc" TARGET_RESULTS="$OUT/results-macos" TARGET_SYSTEM="$OUT/system-macos"; : > "$TARGET_RESULTS"; : > "$TARGET_SYSTEM"; CC="$W/elfcc"; RUNS="$W/native.elf"
+  chmod +x "$W/cc"; CC="$W/cc"; RUNS="$W/native"; export STAND=""
+  case $T in macos) STAND=macho.mjs; export MAGIC=cffaedfe ;; windows) STAND=winpe.mjs; export MAGIC=4d5a0000 ;; esac
+  if [ -n "$STAND" ]; then
+    # a compiler whose programs are the Linux versions of the macOS or Windows ones; WebAssembly stays as it is
+    export THECC="$W/cc" TARGET_RESULTS="$OUT/results-$T" TARGET_SYSTEM="$OUT/system-$T"; : > "$TARGET_RESULTS"; : > "$TARGET_SYSTEM"; CC="$W/elfcc"; RUNS="$W/native.elf"
     cat > "$CC" <<'EOS'
 #!/usr/bin/env bash
 t=$(mktemp); trap 'rm -f "$t" "$t.elf"' EXIT
-"$MACCC" > "$t" || exit $?
-if [ "$(head -c 4 "$t" | od -An -tx1 | tr -d ' ')" = cffaedfe ]; then node "$OUT/macho.mjs" "$t" "$t.elf" && cat "$t.elf"; else cat "$t"; fi
+"$THECC" > "$t" || exit $?
+if [ "$(head -c 4 "$t" | od -An -tx1 | tr -d ' ')" = $MAGIC ]; then node "$OUT/$STAND" "$t" "$t.elf" && cat "$t.elf"; else cat "$t"; fi
 EOS
     chmod +x "$CC"
   fi
   "$W/cc" < "$SRC" > "$W/native" || { echo "the cross compiler refused its source: $?"; return 1; }
-  [ "$T" = macos ] && { node "$OUT/macho.mjs" "$W/native" "$RUNS" || return 1; }
+  [ -n "$STAND" ] && { node "$OUT/$STAND" "$W/native" "$RUNS" || return 1; }
   chmod +x "$W/native"; echo "ARM64 $T compiler $(sha256sum < "$W/native" | cut -d' ' -f1), $(wc -c < "$W/native") bytes"
   qemu-aarch64 "$RUNS" < "$SRC" | cmp - "$W/native" && echo "$T: rebuilt itself on ARM64: the same bytes" || fail "self-rebuild"
   printf '(module x (oops' > "$W/wrong"; "$W/cc" < "$W/wrong" 2> /dev/null; s=$?
@@ -69,10 +71,10 @@ EOS
   return $bad
 }
 mkdir -p "$OUT/refused-android"; cp "$OUT"/system/*.hlir "$OUT/refused-android/"
-for t in linux macos; do mkdir -p "$OUT/sys-$t"; cp -r "$OUT/system" "$OUT/sys-$t/"; done
-for t in $T; do case "$t" in linux|android|macos) ;; *) echo "no target $t"; exit 2 ;; esac; done
+for t in linux macos windows; do mkdir -p "$OUT/sys-$t"; cp -r "$OUT/system" "$OUT/sys-$t/"; done
+for t in $T; do case "$t" in linux|android|macos|windows) ;; *) echo "no target $t"; exit 2 ;; esac; done
 all=0
 start() { case "$T" in *" $1 "*) group "$1" > "$OUT/arm64-$1.log" 2>&1 ;; esac; }
-start linux & l=$!; start android & a=$!; wait $l || all=1; wait $a || all=1; start macos || all=1
-for t in linux android macos; do case "$T" in *" $t "*) cat "$OUT/arm64-$t.log" ;; esac; done
+start linux & l=$!; start android & a=$!; wait $l || all=1; wait $a || all=1; start macos & l=$!; start windows & a=$!; wait $l || all=1; wait $a || all=1
+for t in linux android macos windows; do case "$T" in *" $t "*) cat "$OUT/arm64-$t.log" ;; esac; done
 exit $all
