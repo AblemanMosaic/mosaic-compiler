@@ -45,4 +45,6 @@ In r030 it was captured again for the `arm64-android` target in `tools/mosaic.mj
 
 In r031 it was captured again for the `xtensa-linux` target in `tools/mosaic.mjs`. The Xtensa files (`source/xtensa-*`) are outside this model.
 
+In r032 it was captured again for the `esp32` target in `tools/mosaic.mjs`. The ESP32 files (`source/esp32-*`) are outside this model.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

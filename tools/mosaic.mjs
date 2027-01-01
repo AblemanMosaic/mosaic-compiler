@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -170,13 +170,15 @@ async function main() {
     console.log(`ok: ${file} -> ${target}, ${result.output.length} bytes`);
     return 0;
   }
-  const extension = target === "wasm" ? ".wasm" : target === "win64" ? ".exe" : target === "arm64-android" ? ".so" : ".elf";
+  const extension = target === "wasm" ? ".wasm" : target === "win64" ? ".exe" : target === "arm64-android" ? ".so" : target === "esp32" ? ".bin" : ".elf";
   const sourceExtension = path.extname(sourcePath);
   const stem = sourceExtension ? sourcePath.slice(0, -sourceExtension.length) : sourcePath;
   const destination = path.resolve(output || (command === "run" ?
     path.join(root, "build", "mosaic-cli-run" + extension) :
     stem + extension));
   fs.mkdirSync(path.dirname(destination), {recursive: true});
+  if (command === "run" && target === "esp32")
+    return fail("an esp32 program runs on a board: see ESP32-TARGET.md", 2);
   if (refusalExit !== undefined) {
     try { result.output = withRefusalExit(result.output, refusalExit, target); }
     catch (error) { return fail(error.message); }

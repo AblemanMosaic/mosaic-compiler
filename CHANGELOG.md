@@ -1,5 +1,16 @@
 # Mosaic Compiler changelog
 
+## r032
+
+- Add the `esp32` target: complete firmware images for the original ESP32 from integer Tessera
+  modules, without an SDK or the chip's ROM. An image lies in RAM, so a board can run it with its
+  flash unchanged, and serves runs over the serial port. Tested in a model of the chip, not yet on
+  a board. See [ESP32-TARGET.md](ESP32-TARGET.md).
+- `tests/esp32/`: the model, in Tessera, and the programs and records of the other targets as
+  serial sessions. `tools/esp32-run.mjs` gives a program on a board its input.
+- `tools/make-target.mjs` can put one backend on top of another. The other targets' outputs are
+  unchanged.
+
 ## r031
 
 - Add the `xtensa-linux` target: static Xtensa Linux programs, in LX6 instructions, from integer

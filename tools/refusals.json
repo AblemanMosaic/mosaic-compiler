@@ -125,6 +125,7 @@
         "a recursive call graph without (depth N), or a conservative call-stack estimate above 524,288 bytes (r017)",
         "all arenas together above 4,000,000 cells (a cell is one field of one row, 8 bytes; an array field (FIELD TYPE COUNT) is COUNT cells)",
         "a record shape of a region parameter with more than 4,000,000 cells (r009)",
+        "esp32: the cells, the input or output bytes, the constant bytes and the call stack together above 327,680 bytes, or the code above 131,072",
         "without (profile sh2): fuel or a while limit above 5,000,000, an arena above 65,536 rows, more than 131,072 cells, more than 48 functions"
       ]
     },
@@ -163,10 +164,10 @@
     },
     "22": {
       "title": "not in this target",
-      "message": "The compiler for armv7-linux, riscv32-linux, xtensa-linux or arm64-android does not write this. The source may be valid Tessera for the other targets.",
+      "message": "The compiler for armv7-linux, riscv32-linux, xtensa-linux, esp32 or arm64-android does not write this. The source may be valid Tessera for the other targets.",
       "causes": [
-        "(bind window_io ...): armv7-linux, riscv32-linux and xtensa-linux have no window",
-        "f64 arithmetic, (effects system) or (effects platform): riscv32-linux and xtensa-linux have integer programs over standard input and output only",
+        "(bind window_io ...): armv7-linux, riscv32-linux, xtensa-linux and esp32 have no window",
+        "f64 arithmetic, (effects system) or (effects platform): riscv32-linux, xtensa-linux and esp32 have integer programs over standard input and output only",
         "f64, (bind ...), a region parameter, a record field with a count, or a copy other than from input to output: arm64-android does not write these yet",
         "(bind native_exec ...): the machine code it runs is x64",
         "a module named native_compiler: the compiler itself does not run on 32-bit ARM, RISC-V or Xtensa"

@@ -3,8 +3,7 @@
 The Mosaic Compiler writes static 32-bit Xtensa Linux programs from integer Tessera modules that
 read standard input and write standard output, with no assembler, linker or C library. It writes
 only instructions that the LX6 has, the processor of the original ESP32. This is a Linux target,
-so that every result can be compared with the x86-64 one; it does not write firmware (see Not in
-this target).
+so that every result can be compared with the x86-64 one; `esp32` writes firmware.
 
 ```
 node tools/mosaic.mjs build examples/02_bytes.hlir --target xtensa-linux -o bytes
@@ -81,5 +80,5 @@ These run under an emulator. No program of this target has run on an Xtensa proc
 
 ## Not in this target
 
-Floating point, system programs and host calls, as on ARMv7 before r028; and firmware: an ESP32
-program needs its own start-up code, memory map and image format in place of the Linux ones.
+Floating point, system programs and host calls, as on ARMv7 before r028. Firmware for the ESP32 is
+a target of its own, [ESP32-TARGET.md](ESP32-TARGET.md).

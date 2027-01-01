@@ -1,0 +1,386 @@
+; ESP32 firmware (the original ESP32, Xtensa LX6) for the Mosaic Compiler.
+;
+; This file is not a module. tools/make-esp32.mjs puts it on top of source/xtensa-backend.hlir, which
+; writes the code of functions and operations; here are the parts that a bare chip needs in place of
+; Linux: the image, the memory map, the start and the serial port. See tools/make-target.mjs.
+;
+; The image is a boot image of Espressif's format with one or two segments, all in internal RAM: code
+; at $40080000 (at most 128 KiB, fetched and never read as data), and the constant bytes at $3FFB0000.
+; Above the constant bytes: 16 bytes (the first word is the count of input bytes), the cells, the raw
+; bytes of input or output. The stack starts at $40000000 and needs what resource_check finds for the
+; heaviest path of calls: a module whose memory does not fit is refused, category 18.
+;
+; The program runs with interrupts and watchdogs off, on one processor, at the clock and the baud
+; rate the chip's loader left. It uses nothing of the ROM or of any SDK.
+;
+; Serial protocol, UART0, numbers are u32 little-endian, sum is over the bytes before it that are
+; marked *, from 1: sum = sum * 31 + byte:
+;   when it starts   "MOS!"  (input N)*  (output N)*  sum
+;   request          "MOS>"  length*  not length*  bytes*  sum
+;   answer           "MOS<"  status*  length*  bytes*  sum
+; status: 0, or the halt code, 2 more bytes than (input N), 1 a damaged request (nothing ran). After
+; an answer it waits for the next request; every run starts from zeroed cells and full fuel.
+
+;;; arena
+ (arena ef 1 (record (putc u64) (getc u64) (put4 u64) (get4 u64) (finish u64) (serve u64) (dataat u64) (datalen u64) (memory u64)))
+
+;;; add
+ (fn ef_back (params (dest u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; a jump to code already written
+  (assign at (call branch #233))
+  [fix at dest]
+  (return #0)))
+ (fn ef_here (params (at u64)) (locals (discard u64)) (returns u64)
+  (block
+  [fix at (get st pos #0)]
+  (return #0)))
+ (fn ef_load (params (r u64) (s u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; r = the device register at s + k: memw, l32i
+  [le $20C0 #3]
+  [xt_i #2 r s k]
+  (return #0)))
+ (fn ef_wsr (params (sr u64) (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; a special register = r, then rsync
+  [le (bor $130000 (bor (shl sr #8) (shl r #4))) #3]
+  [le $2010 #3]
+  (return #0)))
+ (fn ef_sum (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; a8 = a8 * 31 + the byte in a10; uses a12
+  [xt_sll #12 #8 #5]
+  [xt_r $C00000 #8 #12 #8]
+  [xt_r $800000 #8 #8 #10]
+  (return #0)))
+ (fn ef_magic (params (c u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the three bytes "MOS" and the byte c are sent, and the sum starts
+  (assign c (bor #5459789 (shl c #24)))
+  (while 4 (lt i #4) (block
+   [xt_li #10 (band (lshr c (mul i #8)) #255)]
+   [xt_bl (get ef putc #0)]
+   (assign i (add i #1))))
+  [xt_li #8 #1]
+  (return #0)))
+ (fn ef_io (params ) (locals (loop u64) (more u64) (ready u64) (i u64) (discard u64)) (returns u64)
+  (block
+  ; putc: the byte in a10 is sent, once the transmitter holds fewer than 120, and added to the sum
+  [xt_align]
+  (put ef putc #0 (get st pos #0))
+  [xt_li #11 $3FF40000]
+  (assign loop (get st pos #0))
+  [ef_load #12 #11 #28]
+  [xt_ext #12 #12 #16 #8]
+  [xt_i #12 #12 #12 #136]
+  (assign ready (call xt_jump #2 #12 #16))
+  [ef_back loop]
+  [ef_here ready]
+  ; a write goes to the address of the other bus (Espressif's note for this chip)
+  [xt_li #11 $60000000]
+  [le $20C0 #3]
+  [xt_i #6 #10 #11 #0]
+  [le $20C0 #3]
+  [ef_sum]
+  [xt_ret]
+  ; getc: a10 = the next byte received, added to the sum. The receiver's count is not reliable
+  ; while bytes are read on this bus: its read and write places tell, and the count when they meet
+  [xt_align]
+  (put ef getc #0 (get st pos #0))
+  [xt_li #11 $3FF40000]
+  (assign loop (get st pos #0))
+  [ef_load #12 #11 #96]
+  [xt_ext #10 #12 #2 #11]
+  [xt_ext #12 #12 #13 #11]
+  (assign ready (call xt_jump #9 #10 #12))
+  [ef_load #12 #11 #28]
+  [xt_ext #12 #12 #0 #8]
+  (assign more (call xt_jump #9 #12 #16))
+  [ef_back loop]
+  [ef_here ready]
+  [ef_here more]
+  [ef_load #10 #11 #0]
+  [xt_ext #10 #10 #0 #8]
+  [ef_sum]
+  [xt_ret]
+  ; put4: the word in a9; uses a7
+  [xt_align]
+  (put ef put4 #0 (get st pos #0))
+  [xt_mv #7 #0]
+  (assign i #0)
+  (while 4 (lt i #4) (block
+   [xt_ext #10 #9 (mul i #8) #8]
+   [xt_bl (get ef putc #0)]
+   (assign i (add i #1))))
+  [xt_mv #0 #7]
+  [xt_ret]
+  ; get4: a9 = a word; uses a7
+  [xt_align]
+  (put ef get4 #0 (get st pos #0))
+  [xt_mv #7 #0]
+  [xt_li #9 #0]
+  (assign i #0)
+  (while 4 (lt i #4) (block
+   [xt_bl (get ef getc #0)]
+   (if (lt #0 i) (block
+    [xt_sll #10 #10 (mul i #8)]) (block))
+   [xt_r $200000 #9 #9 #10]
+   (assign i (add i #1))))
+  [xt_mv #0 #7]
+  [xt_ret]
+  (return #0)))
+ (fn ef_memory (params ) (locals (f u64) (m u64)) (returns u64)
+  (block
+  ; halt 18 unless the memory of the program and its stack fit
+  (assign f #1)
+  (while 150000000 (not (lt (get st funcs #0) f)) (block
+   (if (lt m (get funs distance f)) (block
+    (assign m (get funs distance f))) (block))
+   (assign f (add f #1))))
+  (put st diag #0 #0)
+  (require (not (lt #327680 (add (get ef memory #0) (add m #256)))) 18)
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (initial u64) (k u64) (r u64) (arena_size u64) (raw_size u64) (cellsat u64) (rawat u64) (loop u64) (j u64) (done u64) (bad u64) (bad2 u64) (ok u64) (discard u64)) (returns u64)
+  (block
+  ; a jump to the start; the serial routines; the end of a run, with its answer; the loop that
+  ; takes requests; the halts; the arithmetic routines; the start
+  (put st pos #0 #32)
+  (require (eq (get wp system #0) #0) 22)
+  ; the memory: the constant bytes' size is known before they are placed
+  (assign r #3)
+  (while 150000000 (not (lt (get st regs #0) r)) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    (put ef datalen #0 (add (get ef datalen #0) (get rg capacityv r)))) (block))
+   (assign r (add r #1))))
+  ; the constant bytes are loaded while the ROM's own data, from $3FFE0000, is in use
+  (put st diag #0 #0)
+  (require (not (lt #196608 (get ef datalen #0))) 18)
+  (assign arena_size (mul (get st cells #0) #8))
+  (assign raw_size (get st ni #0))
+  (if (lt raw_size (get st no #0)) (block
+   (assign raw_size (get st no #0))) (block))
+  (assign cellsat (add (mul (udiv (add (get ef datalen #0) #15) #16) #16) #16))
+  (assign rawat (add cellsat arena_size))
+  (put ef memory #0 (add rawat raw_size))
+  (require (not (lt #327680 (get ef memory #0))) 18)
+  (assign cellsat (add cellsat $3FFB0000))
+  (assign rawat (add rawat $3FFB0000))
+  (assign initial (call branch #233))
+  [ef_io]
+  ; finish: a6 the status, a2 the bytes of output at the raw place, none after a halt
+  [xt_align]
+  (put ef finish #0 (get st pos #0))
+  [xt_mv #4 #2]
+  [xt_br #1 #6 #16 #1]
+  [xt_li #4 #0]
+  [xt_li #3 rawat]
+  [ef_magic #60]
+  [xt_mv #9 #6]
+  [xt_bl (get ef put4 #0)]
+  [xt_mv #9 #4]
+  [xt_bl (get ef put4 #0)]
+  (assign loop (get st pos #0))
+  (assign done (call xt_jump #1 #4 #16))
+  [xt_i #0 #10 #3 #0]
+  [xt_bl (get ef putc #0)]
+  [xt_i #12 #3 #3 #1]
+  [xt_i #12 #4 #4 #255]
+  [ef_back loop]
+  [ef_here done]
+  [xt_mv #9 #8]
+  [xt_bl (get ef put4 #0)]
+  ; serve: wait for "MOS>"
+  (put ef serve #0 (get st pos #0))
+  [xt_li #5 #0]
+  (assign loop (get st pos #0))
+  [xt_bl (get ef getc #0)]
+  [xt_sll #5 #5 #8]
+  [xt_r $200000 #5 #5 #10]
+  [xt_li #10 $4D4F533E]
+  (assign ok (call xt_jump #1 #5 #10))
+  [ef_back loop]
+  [ef_here ok]
+  [xt_li #8 #1]
+  [xt_bl (get ef get4 #0)]
+  [xt_mv #4 #9]
+  [xt_bl (get ef get4 #0)]
+  ; a6 the status; a length that its complement does not confirm is not waited for
+  [xt_li #6 #1]
+  [xt_li #10 $FFFFFFFF]
+  [xt_r $300000 #9 #9 #10]
+  (assign ok (call xt_jump #1 #9 #4))
+  [ef_back (get ef finish #0)]
+  [ef_here ok]
+  [xt_li #6 #0]
+  [xt_li #10 (get st ni #0)]
+  [xt_br #11 #10 #4 #1]
+  [xt_li #6 #2]
+  ; the bytes, kept unless they are too many
+  [xt_li #3 rawat]
+  [xt_mv #5 #4]
+  (assign loop (get st pos #0))
+  (assign done (call xt_jump #1 #5 #16))
+  [xt_bl (get ef getc #0)]
+  [xt_br #9 #6 #16 #1]
+  [xt_i #4 #10 #3 #0]
+  [xt_i #12 #3 #3 #1]
+  [xt_i #12 #5 #5 #255]
+  [ef_back loop]
+  [ef_here done]
+  [xt_mv #5 #8]
+  [xt_bl (get ef get4 #0)]
+  [xt_br #1 #9 #5 #1]
+  [xt_li #6 #1]
+  (assign ok (call xt_jump #1 #6 #16))
+  [ef_back (get ef finish #0)]
+  [ef_here ok]
+  ; the cells are zeroed, the input bytes go one to a cell, and the count below the cells
+  [xt_li #13 cellsat]
+  [xt_li #9 rawat]
+  [xt_li #10 #0]
+  [xt_mv #8 #13]
+  (assign loop (get st pos #0))
+  (assign done (call xt_jump #11 #8 #9))
+  [xt_i #6 #10 #8 #0]
+  [xt_i #6 #10 #8 #4]
+  [xt_i #12 #8 #8 #8]
+  [ef_back loop]
+  [ef_here done]
+  [xt_i #12 #10 #13 #240]
+  [xt_i #6 #4 #10 #0]
+  [xt_mv #8 #13]
+  [xt_li #12 rawat]
+  [xt_r $800000 #9 #12 #4]
+  (assign loop (get st pos #0))
+  (assign done (call xt_jump #1 #12 #9))
+  [xt_i #0 #10 #12 #0]
+  [xt_i #6 #10 #8 #0]
+  [xt_i #12 #8 #8 #8]
+  [xt_i #12 #12 #12 #1]
+  [ef_back loop]
+  [ef_here done]
+  [xt_li #1 $40000000]
+  [xt_li #14 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11
+  [xt_li #6 #11]
+  (assign bad (call xt_jump #9 #3 #16))
+  [xt_li #8 (get st no #0)]
+  (assign bad2 (call xt_jump #3 #8 #2))
+  [xt_li #6 #0]
+  [xt_li #12 rawat]
+  [xt_r $800000 #11 #12 #2]
+  [xt_li #8 (add cellsat (get rg base #2))]
+  (assign loop (get st pos #0))
+  (assign done (call xt_jump #1 #12 #11))
+  [xt_i #2 #10 #8 #0]
+  [xt_i #4 #10 #12 #0]
+  [xt_i #12 #8 #8 #8]
+  [xt_i #12 #12 #12 #1]
+  [ef_back loop]
+  [ef_here done]
+  [ef_here bad]
+  [ef_here bad2]
+  [ef_back (get ef finish #0)]
+  ; the halts
+  (assign k #0)
+  (while 150000000 (lt k #33) (block
+   [xt_align]
+   (put halts offset k (get st pos #0))
+   [xt_li #6 k]
+   [ef_back (get ef finish #0)]
+   (assign k (add k #1))))
+  [xt_lib]
+  ; the start: interrupts masked, register windows off; the ROM's two watchdogs off (key, then 0)
+  [ef_here initial]
+  [xt_li #2 #47]
+  [ef_wsr #230 #2]
+  [xt_li #2 #0]
+  [ef_wsr #228 #2]
+  [xt_li #1 $40000000]
+  [xt_li #4 $50D83AA1]
+  [xt_li #3 $3FF48000]
+  [xt_i #6 #4 #3 #164]
+  [xt_i #6 #2 #3 #140]
+  [xt_li #3 $3FF5F000]
+  [xt_i #6 #4 #3 #100]
+  [xt_i #6 #2 #3 #72]
+  [le $20C0 #3]
+  [ef_magic #33]
+  [xt_li #9 (get st ni #0)]
+  [xt_bl (get ef put4 #0)]
+  [xt_li #9 (get st no #0)]
+  [xt_bl (get ef put4 #0)]
+  [xt_mv #9 #8]
+  [xt_bl (get ef put4 #0)]
+  [ef_back (get ef serve #0)]
+  (return #0)))
+
+;;; replace ntail
+ (fn ntail (params ) (locals (r u64) (discard u64)) (returns u64)
+  (block
+  ; the constant bytes, in a segment of their own
+  (if (eq (get wm mode #0) #1) (block
+   (return #0)) (block))
+  [xt_align]
+  (put ef dataat #0 (get st pos #0))
+  (if (eq (get ef datalen #0) #0) (block
+   (return #0)) (block))
+  [le #0 #8]
+  (assign r #3)
+  (while 150000000 (not (lt (get st regs #0) r)) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    (put wda at r (get st pos #0))
+    [wdcontent (get wrd node r) true]) (block))
+   (assign r (add r #1))))
+  [xt_align]
+  (return #0)))
+
+;;; replace resolve_relocs
+ (fn resolve_relocs (params ) (locals (i u64) (f u64) (at u64) (discard u64)) (returns u64)
+  (block
+  (assign i #1)
+  (while 150000000 (not (lt (get st relocs #0) i)) (block
+   (assign f (get rl target i))
+   (assign at (band (get rl at i) #1099511627775))
+   (if (lt #131072 f) (block
+    [xt_fill at (lshr (get rl at i) #40) (add $3FFB0000 (sub (get wda at (sub f #131072)) (add (get ef dataat #0) #8)))]) (block
+    (require (and (lt #0 f) (lt f #65536)) 22)
+    (require (lt #0 (get funs offset f)))
+    [fix at (get funs offset f)]))
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (i u64) (sum u64) (end u64) (data u64) (discard u64)) (returns u64)
+  (block
+  ; the image: $E9, the segments, flash mode DIO, 4 MB at 40 MHz, the entry; no write-protect pin,
+  ; chip 0 (ESP32), any revision to 655.35, no digest; each segment: its address and length; then the
+  ; checksum, $EF xor every byte of the segments, as the last byte of a block of 16
+  [ef_memory]
+  (assign end (get st pos #0))
+  (assign data (get ef dataat #0))
+  (require (not (lt #131072 (sub data #32))) 18)
+  [patch #0 (bor #233 (bor #512 (shl $2002 #16))) #4]
+  (if (eq end data) (block
+   [patch #1 #1 #1]) (block
+   [patch data $3FFB0000 #4]
+   [patch (add data #4) (sub end (add data #8)) #4]))
+  [patch #4 $40080000 #4]
+  [patch #8 #238 #8]
+  [patch #16 #16776960 #8]
+  [patch #24 $40080000 #4]
+  [patch #28 (sub data #32) #4]
+  (assign sum #239)
+  (assign i #32)
+  (while 4000000 (lt i end) (block
+   (if (or (lt i data) (not (lt i (add data #8)))) (block
+    (assign sum (bxor sum (cast u64 (get output byte i))))) (block))
+   (assign i (add i #1))))
+  (while 16 (not (eq (band (get st pos #0) #15) #15)) (block
+   [b #0]))
+  [b sum]
+  (return (get st pos #0))))
