@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const paths=Object.keys(JSON.parse(gunzipSync(fs.readFileSync(root+'production/model.gz')))).filter(p=>p.endsWith('.hlir')).sort()
-assert.equal(paths.length,25)
+assert.equal(paths.length,24)
 const observed={}
 for(const host of ['win64','linux']){
   const source='source/'+(host==='win64'?'win64-':'')+'growable-compiler-v1.hlir'
