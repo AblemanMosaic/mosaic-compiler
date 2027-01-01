@@ -39,4 +39,6 @@ For an intentional model migration only, run python -B production/project.py ../
 
 In r027 the model was captured again because `tools/mosaic.mjs` gained the `armv7-linux` target. That file's entry is the only one of the 29 that changed, and the `sources` digest is the only result that changed, to the same value on both hosts. The ARMv7 files (`source/armv7-*`) are generated or assembled by `tools/make-armv7.mjs` and are outside this model.
 
+In r029 it was captured again in the same way, when `tools/mosaic.mjs` gained `riscv32-linux`. The RISC-V files (`source/riscv32-*`) are outside this model too.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

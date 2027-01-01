@@ -1,5 +1,13 @@
 # Mosaic Compiler changelog
 
+## r029
+
+- Add the `riscv32-linux` target: static RV32IM Linux programs from integer Tessera modules that
+  read standard input and write standard output. See [RISCV32-TARGET.md](RISCV32-TARGET.md).
+- `tests/riscv32/`: the same programs and records as x86-64, under `qemu-riscv32` and in a strict
+  RV32IM interpreter.
+- `--refusal-exit N` covers both small targets. The other targets' outputs are unchanged.
+
 ## r028
 
 - `armv7-linux`, Stage B: `f64` and all its operations, with the same bits as the other targets,

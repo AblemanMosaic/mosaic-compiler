@@ -104,6 +104,7 @@ two compiler sources. It is generated:
 ```
 node tools/make-armv7.mjs            writes it
 node tools/make-armv7.mjs --check    compares the file with what the sources give
+                                     (tools/make-target.mjs does the work, for riscv32-linux too)
 ```
 
 from `source/growable-compiler-v1.hlir` (the x86-64 Linux compiler) and

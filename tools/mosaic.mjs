@@ -5,7 +5,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
-import {compilerEngine, ENGINES, TARGETS, armv7RefusalExit} from "./compiler-engine.mjs";
+import {compilerEngine, ENGINES, TARGETS, hasRefusalExit, refusalExit as withRefusalExit} from "./compiler-engine.mjs";
 import {checkProfile, declaresNativeExec, hasSh2Profile, profiles} from "./profile.mjs";
 import {compileFrontend, languageFor, originAt} from "./frontend.mjs";
 import {sourceLocations} from "./source-locations.mjs";
@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -72,7 +72,7 @@ async function main() {
     else return usage();
   }
   if (!file || !TARGETS.includes(target) || !ENGINES.includes(engineMode) ||
-      (refusalExit !== undefined && (target !== "armv7-linux" || !["build", "run"].includes(command))) ||
+      (refusalExit !== undefined && (!hasRefusalExit(target) || !["build", "run"].includes(command))) ||
       (profile && !profiles[profile]) || (compilerPath && engineMode === "hosted") ||
       (stackMiB !== undefined && (target !== "win64" || !["build", "run"].includes(command)))) return usage();
   let language;
@@ -177,7 +177,7 @@ async function main() {
     stem + extension));
   fs.mkdirSync(path.dirname(destination), {recursive: true});
   if (refusalExit !== undefined) {
-    try { result.output = armv7RefusalExit(result.output, refusalExit); }
+    try { result.output = withRefusalExit(result.output, refusalExit, target); }
     catch (error) { return fail(error.message); }
   }
   fs.writeFileSync(destination, stackMiB === undefined ? result.output : withPeStackReserve(result.output, stackMiB));
@@ -204,11 +204,11 @@ async function main() {
       (target !== "win64" && process.platform !== "linux"))
     return fail(`cannot run ${target} on ${process.platform}`, 2);
   if (process.platform !== "win32") fs.chmodSync(destination, 0o755);
-  // an ARMv7 program runs under qemu-arm (user mode), as the Cortex-A15 the target names
-  const ran = target === "armv7-linux" ?
-    spawnSync("qemu-arm", ["-cpu", "cortex-a15", destination], {input: runInput, maxBuffer: 64 * 1024 * 1024}) :
-    spawnSync(destination, [], {input: runInput, maxBuffer: 64 * 1024 * 1024});
-  if (ran.error && target === "armv7-linux") return fail("running an armv7-linux program needs qemu-arm on the PATH", 2);
+  // the programs of another processor run under its emulator (user mode)
+  const emulator = {"armv7-linux": ["qemu-arm", "-cpu", "cortex-a15"], "riscv32-linux": ["qemu-riscv32"]}[target];
+  const ran = spawnSync(emulator ? emulator[0] : destination, emulator ? [...emulator.slice(1), destination] : [],
+    {input: runInput, maxBuffer: 64 * 1024 * 1024});
+  if (ran.error && emulator) return fail(`running ${target} programs needs ${emulator[0]} on the PATH`, 2);
   if (ran.error) throw ran.error;
   process.stdout.write(ran.stdout);
   process.stderr.write(ran.stderr);

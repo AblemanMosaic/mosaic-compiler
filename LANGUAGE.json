@@ -1546,7 +1546,7 @@
    {
     "category": 22,
     "title": "not in this target",
-    "message": "The armv7-linux compiler does not write this. The source may be valid Tessera for the other targets."
+    "message": "The compiler for armv7-linux or riscv32-linux does not write this. The source may be valid Tessera for the other targets."
    }
   ]
  },
