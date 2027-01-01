@@ -1,6 +1,6 @@
 # Mosaic Compiler
 
-**r027** adds an [ARMv7 Linux target](ARMV7-TARGET.md): static programs for 32-bit ARM from integer Tessera, with no assembler, linker or C library. The language and the Windows, Linux x64 and WebAssembly outputs are unchanged. r026 added [reproducible native recovery with Mosaic Meta Compiler (MoMeCom)](production/README.md), which is optional for ordinary builds.
+**r028** completes the [ARMv7 Linux target](ARMV7-TARGET.md) that r027 added: static programs for 32-bit ARM with no assembler, linker or C library, now with `f64` (the same bits as on x64), files, arguments and a clock. The language and the Windows, Linux x64 and WebAssembly outputs are unchanged. r026 added [reproducible native recovery with Mosaic Meta Compiler (MoMeCom)](production/README.md), which is optional for ordinary builds.
 
 ![CI](https://github.com/AblemanMosaic/mosaic-compiler/actions/workflows/ci.yml/badge.svg)
 
@@ -17,8 +17,8 @@ for limits.
 
 Every Tessera program is a bounded computation: bytes in, bytes out, a fuel limit, loops with
 stated limits, tables of declared size, and no other effect unless the module declares it. One
-source compiles to a Windows x64 program, a Linux x64 program, an ARMv7 Linux program (integer
-programs) or a WebAssembly module, and the
+source compiles to a Windows x64 program, a Linux x64 program, an ARMv7 Linux program
+or a WebAssembly module, and the
 targets are held to the same observable behaviour: output, halt code, fuel used and every call
 to the platform.
 

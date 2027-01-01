@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r028
+
+- `armv7-linux`, Stage B: `f64` and all its operations, with the same bits as the other targets,
+  NaNs included (needs VFPv4); `(effects system)` with the console, clock, file and argument
+  bindings; `(effects platform)`, with host calls by AAPCS-VFP. Integer programs keep the bytes
+  r027 gave them. `window_io` and `native_exec` stay refused (22).
+- `tests/armv7/`: 260,000 floating-point records, system programs and host calls against x86-64.
+- The language and the Windows, Linux x64 and WebAssembly outputs are unchanged.
+
 ## r027
 
 - Add the `armv7-linux` target, Stage A: static ARMv7-A Linux programs from integer Tessera modules

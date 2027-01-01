@@ -1,8 +1,8 @@
-# The ARMv7 Linux target (`armv7-linux`), Stage A
+# The ARMv7 Linux target (`armv7-linux`)
 
 The Mosaic Compiler writes static ARMv7-A Linux programs from Tessera, with no assembler,
-linker or C library. Stage A covers integer programs that read standard input and write
-standard output. It was written for a router (Cortex-A15 class, OpenWrt) and is tested under
+linker or C library: integer and floating-point programs, from standard input to standard
+output, and system programs that use files, arguments and a clock. It was written for a router (Cortex-A15 class, OpenWrt) and is tested under
 `qemu-arm -cpu cortex-a15`.
 
 ```
@@ -18,8 +18,8 @@ or the hosted WebAssembly one (the default). Both give the same bytes.
 
 | | |
 |---|---|
-| Accepted | every module with `(effects bounded_stream)` that uses the integer types (`u8 u32 u64 i32 i64 bool`): all arithmetic, checked arithmetic, shifts, comparisons, arenas, byte arenas, data, array fields, `copy`, region parameters, `for`, `(depth N)` |
-| Refused, category 22 | the type `f64` and its operations; `(effects platform)` and `(effects system)`, and with them `bind` and `host` |
+| Accepted | every type, `f64` with all its operations included; every form of the language; `(effects bounded_stream)`; `(effects system)` with `console_read`, `console_write`, `clock_ms`, `file_read`, `arg_read` and `file_write`; `(effects platform)` (see Host calls) |
+| Refused, category 22 | the system bindings `window_io` and `native_exec`; the compiler's own module `native_compiler` |
 | The same as the other targets | the front end: every other refusal, with the same category; the halts and their codes; fuel and loop limits |
 
 A program gives the same output bytes and the same exit code as the x86-64 Linux program built
@@ -29,7 +29,7 @@ from the same source. `tests/armv7/` holds the target to that (see Tests).
 
 | Item | Value |
 |---|---|
-| Instruction set | ARMv7-A, A32 (no Thumb), little-endian; `movw`/`movt`, `umull`, `mla`. No divide instruction and no VFP or NEON is used |
+| Instruction set | ARMv7-A, A32 (no Thumb), little-endian; `movw`/`movt`, `umull`, `mla`. No divide instruction and no NEON. A program without `f64` uses no VFP (a platform program reads and writes FPSCR); `f64` needs VFPv4 (`vfma`), which Cortex-A7, A15 and A17 have and Cortex-A8 and A9 do not |
 | File | ELF32, `EM_ARM`, `e_flags` `0x05000400`; two program headers: one `PT_LOAD` (read, execute) that holds the whole file at `0x10000`, and `PT_GNU_STACK` (read, write). No section headers, no interpreter, no dynamic section |
 | Entry | `0x11000` (file offset 4096) |
 | System calls | `mmap2` (192) once, for the arenas; `read` (3) on descriptor 0; `write` (4) on descriptor 1; `exit_group` (248). Nothing else |
@@ -37,7 +37,7 @@ from the same source. `tests/armv7/` holds the target to that (see Tests).
 | Exit status | 0 with the output written; a halt code (4..11, 32, or a `require` code 12..31) with nothing written; 2 when standard input holds more than `(input N)` bytes; 3 when a system call fails |
 
 `--refusal-exit N` (build and run): the halts of the program's own `require` codes (12..31)
-exit with status N instead. Stage A programs refuse malformed input with exit status 2, and
+exit with status N instead. The router programs refuse malformed input with exit status 2, and
 Tessera has no form for an exit status, so this is a build option and not a language change.
 Only the twenty `mov r0, #code` instructions of those halt entries differ.
 
@@ -65,6 +65,37 @@ Four routines are written once into every program and called with `bl`: unsigned
 and remainder (one bit a step), the signed divide that wraps it, and unsigned and signed
 multiply that report an exact product that does not fit 64 bits (for `cmul`).
 
+## Floating point
+
+An `f64` rests in a register pair as its 64 bits; `d0` to `d15` are used only inside one
+operation. The results are those of the other targets bit for bit:
+
+- `add sub mul fdiv fsqrt ffma` are the VFP instructions. A NaN result is then replaced by the one
+  the other targets give: the first NaN operand, made quiet, or `0xFFF8000000000000`.
+- `itof` and `utof` convert the two halves exactly and add them, so they round once. `ftoi` and
+  the four roundings are integer and VFP code (ARMv7 has no instruction for them).
+- `fsin` and `fcos` are the operations of the other targets in the same order, not fused.
+
+## System programs
+
+The bindings are system calls: `read`, `write`, `clock_gettime(CLOCK_MONOTONIC)`, `openat` with
+`O_LARGEFILE`, `close`. Their rules are those of `LANGUAGE.md` section 14.1.
+
+## Host calls
+
+An `(effects platform)` program compiles, and run by itself halts 11 at its first host call, as on
+the other native targets. A host finds the address of its table in the host cell; a table entry is
+a 4-byte function address, in the order of the `bind` forms. A function is called by the procedure
+call standard with floating-point registers (AAPCS-VFP), every argument 64 bits wide, a region's
+address and length too:
+
+```
+uint64_t fetch(uint64_t limit, uint64_t bytes, uint64_t length);
+```
+
+FPSCR is kept across the call to a host. The loader for C hosts (`native/mosaic-loader.h`) is for x64 only:
+there is none for ARMv7 yet.
+
 ## How the compiler is made
 
 `source/armv7-growable-compiler-v1.hlir` is the ARMv7 compiler: a Tessera program like the other
@@ -78,7 +109,7 @@ node tools/make-armv7.mjs --check    compares the file with what the sources giv
 from `source/growable-compiler-v1.hlir` (the x86-64 Linux compiler) and
 `source/armv7-backend.hlir`. The reader, the type rules and the refusals are the x86-64
 compiler's functions unchanged. The backend file replaces the 41 functions that write machine
-code, patches 11 places inside 6 others and adds 24 of its own; its header describes the format. The
+code, patches 9 places inside 5 others and adds 34 of its own; its header describes the format. The
 helpers the front end calls (`rr`, `mem`, `imm`, `branch`, ...) keep their names and arguments
 and write the ARM code of the same operation; a shape the front end never uses is refused.
 
@@ -103,7 +134,17 @@ bash tests/armv7/run.sh X86_64_COMPILER OUT      Linux x86-64 with qemu-arm
   the powers of two around 8, 32 and 64 bits, the least and greatest signed values) and a fixed
   pseudo-random set. `--full` on `prepare.mjs` takes every pair of edge values (90,240 records).
 
-## Not in Stage A
+- `float.sh`: 260,000 records, one of 21 `f64` operations each: every pair of 74 edge values
+  (signed zeros, subnormals, infinities, quiet and signalling NaNs, the limits of `ftoi` and of
+  the sine), then a fixed pseudo-random set with near-cancellations for `ffma`.
+- `system.sh`: 32 runs of six system programs on both targets: arguments that are empty, missing
+  or too long, files that are absent, closed, short or long, a directory as a file; the output, the
+  exit code and the files written must be equal. The clock is checked against the host's.
+- `hostcall.mjs`: where the arguments of a host call are, its results, and FPSCR.
 
-f64 (VFP), the platform and system effects, a host, Thumb-2, the source map and inspector for
-this target, and the compiler running on ARM itself.
+These run under an emulator. Floating-point and system programs have not run on an ARM machine yet.
+
+## Not in this target
+
+Windows, executing x64 code, a C host loader, Thumb-2, the source map and inspector for this
+target, and the compiler running on ARM itself.

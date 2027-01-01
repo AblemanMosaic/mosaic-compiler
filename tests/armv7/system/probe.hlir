@@ -1,0 +1,55 @@
+; Every system binding with its refusals. The first argument says what to do, the second is a path:
+;   echo            copies standard input in pieces of 1000 bytes
+;   args            for the arguments 0 to 5: the count arg_read gives, then the bytes it wrote
+;   read PATH       the count file_read gives, then the bytes it wrote
+;   write PATH      the count file_write gives
+;   open            a path without a final NUL, to both file bindings: 0 and 0
+(module system_probe (profile sh2) (entry main) (fuel 10000000) (effects system) (input 1) (output 1)
+ (arena incoming 1000 (bytes)) (arena outgoing 1 (bytes)) (arena path 40 (bytes)) (arena content 3000 (bytes))
+ (arena open 4 (bytes))
+ (bind console_read (class source) (params) (returns u64) (writes incoming))
+ (bind console_write (class source) (params) (returns u64) (reads outgoing))
+ (bind arg_read (class source) (params (index u64)) (returns u64) (writes path))
+ (bind file_write (class source) (params) (returns u64) (reads path content))
+ (bind file_read (class source) (params) (returns u64) (reads path) (writes content))
+ (fn out (params (v u8)) (locals (n u64)) (returns u64)
+  (block (put outgoing byte (u64 0) v) (assign n (host console_write)) (require (eq n (u64 1)) 12) (return n)))
+ (fn number (params (v u64)) (locals (n u64) (i u64)) (returns u64)
+  (block (while 8 (lt i (u64 8)) (block
+   (assign n (call out (cast u8 (band (lshr v (mul i (u64 8))) (u64 255))))) (assign i (add i (u64 1)))))
+   (return n)))
+ (fn main (params) (locals (n u64) (i u64) (k u64) (z u64) (what u8)) (returns u64)
+  (block
+   (assign n (host arg_read (u64 0)))
+   (require (lt (u64 0) n) 13)
+   (assign what (get path byte (u64 0)))
+   (if (eq what (u8 101)) (block
+    (assign n (u64 1))
+    (while 1000000 (lt (u64 0) n) (block
+     (assign n (host console_read))
+     (assign i (u64 0))
+     (while 1000 (lt i n) (block (assign z (call out (get incoming byte i))) (assign i (add i (u64 1)))))))) (block))
+   (if (eq what (u8 97)) (block
+    (while 6 (lt k (u64 6)) (block
+     (assign n (host arg_read k))
+     (assign z (call number n))
+     (assign i (u64 0))
+     (while 40 (lt i (u64 40)) (block (assign z (call out (get path byte i))) (assign i (add i (u64 1)))))
+     (assign k (add k (u64 1)))))
+    (assign z (call number (host arg_read (u64 18446744073709551615))))
+    (assign z (call number (host arg_read (u64 4294967296))))) (block))
+   (if (eq what (u8 114)) (block
+    (assign n (host arg_read (u64 1)))
+    (assign n (host file_read))
+    (assign z (call number n))
+    (while 3000 (lt i n) (block (assign z (call out (get content byte i))) (assign i (add i (u64 1)))))) (block))
+   (if (eq what (u8 119)) (block
+    (assign n (host arg_read (u64 1)))
+    (while 3000 (lt i (u64 3000)) (block (put content byte i (cast u8 (band (mul i (u64 7)) (u64 255)))) (assign i (add i (u64 1)))))
+    (assign n (host file_write))
+    (assign z (call number n))) (block))
+   (if (eq what (u8 111)) (block
+    (while 40 (lt i (u64 40)) (block (put path byte i (u8 97)) (assign i (add i (u64 1)))))
+    (assign z (call number (host file_write)))
+    (assign z (call number (host file_read)))) (block))
+   (return (u64 0)))))

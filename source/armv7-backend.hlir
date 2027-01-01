@@ -25,20 +25,66 @@
 ; operation; a shape the base source never uses is refused with category 22.
 ; A comparison is written when its branch is: cmp only records its operands (arena af).
 ;
-; Stage A: integer programs with (effects bounded_stream). f64, (effects platform|system) and the
-; compiler's own growable module are refused (category 22).
+; f64 is VFPv4 (d0 to d15, in one operation only; a value rests in a pair as its bits), with the
+; results of the other targets bit for bit, NaNs included. A host call follows AAPCS-VFP. The
+; bindings window_io and native_exec and the compiler's own growable module are refused
+; (category 22).
 ;
 ; Frame: push {r11, lr}; mov r11, sp; locals are 8 bytes each below r11; arguments are pushed by
 ; the caller, 8 bytes each, the first deepest, and removed by the caller.
 
 ;;; arena
  (arena af 1 (record (cnd u64) (kind u64) (d u64) (s u64) (imm u64) (eak u64) (udm u64) (sdm u64) (umo u64) (smo u64)))
+ (arena al 16 (record (at u64)))
 
 ;;; add
  (fn arm_if (params (c u64)) (locals ) (returns u64)
   (block
   ; the next instruction is conditional: 0 eq 1 ne 2 hs 3 lo 6 vs 10 ge 11 lt
   (put af cnd #0 (add c #1))
+  (return #0)))
+ ; floating point (VFPv4, d0 to d15). vf: an instruction on three registers, op already holds its
+ ; fixed bits; vcon: register d = these 64 bits (uses r0, r1); vput and vget: a pair from r to d, back
+ (fn vf (params (op u64) (d u64) (n u64) (m u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor op (shl n #16)) (bor (shl d #12) m))]
+  (return #0)))
+ (fn vput (params (d u64) (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor $EC400B10 (shl (add r #1) #16)) (bor (shl r #12) d))]
+  (return #0)))
+ (fn vget (params (r u64) (d u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor $EC500B10 (shl (add r #1) #16)) (bor (shl r #12) d))]
+  (return #0)))
+ (fn vcon (params (d u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_movi #0 (band v #4294967295)]
+  [arm_movi #1 (lshr v #32)]
+  [vput d #0]
+  (return #0)))
+ ; a call of routine k of emitlib: 1 nan2 2 nan3 3 round 4 ftoi 5 trig; c 14 always, else a condition
+ (fn vlib (params (k u64) (c u64)) (locals (i u64) (at u64) (discard u64)) (returns u64)
+  (block
+  (put st libuse #0 #1)
+  (assign at (get st pos #0))
+  [arm_w (bor (shl c #28) $0B000000)]
+  (assign i (add (get st relocs #0) #1))
+  (put rl at i at)
+  (put rl target i (add #65536 k))
+  (put st relocs #0 i)
+  (return #0)))
+ ; A = d0; when d0 is a NaN, the NaN of routine k instead (the operands are still in A, C and D)
+ (fn vresult (params (k u64)) (locals (j u64) (e u64) (discard u64)) (returns u64)
+  (block
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  (assign j (call arm_jcc #6))
+  [vget #0 #0]
+  (assign e (call branch #233))
+  [fix j (get st pos #0)]
+  [vlib k #14]
+  [fix e (get st pos #0)]
   (return #0)))
  (fn arm_w (params (v u64)) (locals (c u64) (discard u64)) (returns u64)
   (block
@@ -689,38 +735,653 @@
   (return #0)))
 
 ;;; replace float_binary
- (fn float_binary (params (op u64)) (locals ) (returns u64)
+ (fn float_binary (params (op u64)) (locals (code u64) (discard u64)) (returns u64)
   (block
-  (require false 22)
-  (return #0)))
+  ; the left operand in A, the right one in C, as bits
+  [vput #0 #0]
+  [vput #1 #2]
+  (if (or (eq op #29029) (eq op #29804)) (block
+   ; an unordered comparison sets C and V and clears Z and N: neither eq nor lo holds
+   [vf $EEB40B40 #0 #0 #1]
+   [arm_w $EEF1FA10]
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_dpi #13 #0 #1 #0 #0]
+   (if (eq op #29029) (block [arm_if #0]) (block [arm_if #3]))
+   [arm_dpi #13 #0 #0 #0 #1]
+   (return #4)) (block))
+  (if (eq op #6579297) (block (assign code $EE300B00)) (block))
+  (if (eq op #6452595) (block (assign code $EE300B40)) (block))
+  (if (eq op #7107949) (block (assign code $EE200B00)) (block))
+  (if (eq op #1986618470) (block (assign code $EE800B00)) (block))
+  (require (not (eq code #0)) 15)
+  [vf code #0 #0 #1]
+  [vresult #1]
+  (return #5)))
 
 ;;; replace unary_math
- (fn unary_math (params (op u64) (t u64)) (locals ) (returns u64)
+ (fn unary_math (params (op u64) (t u64)) (locals (mode u64) (discard u64)) (returns u64)
   (block
-  (require false 22)
-  (return #0)))
+  ; The operand is in A (f64 bits, or an integer for itof and utof); the result goes back in A.
+  (if (or (eq op #1718580329) (eq op #1718580341)) (block
+   (require (or (eq t #3) (and (eq op #1718580329) (not (lt t #6)))) 15)
+   ; high * 2^32 + low: both parts are exact, so there is one rounding
+   [arm_w $EE001A10]
+   [arm_w $EE010A10]
+   (if (eq op #1718580329) (block [arm_w $EEB80BC0]) (block [arm_w $EEB80B40]))
+   [arm_w $EEB81B41]
+   [vcon #2 #4751297606875873280]
+   [vf $EE200B00 #0 #0 #2]
+   [vf $EE300B00 #0 #0 #1]
+   [vget #0 #0]
+   (return #5)) (block))
+  (require (eq t #5) 15)
+  (if (eq op #500136244070) (block
+   ; fsqrt
+   [arm_mov #2 #0]
+   [arm_mov #3 #1]
+   [vput #0 #0]
+   [vf $EEB10BC0 #0 #0 #0]
+   [vresult #1]
+   (return #5)) (block))
+  (if (eq op #1935827302) (block
+   ; fabs: the sign bit off
+   [arm_w $E3C11102]
+   (return #5)) (block))
+  (if (eq op #28556934343126630) (block
+   ; fnegate: the sign bit turned
+   [arm_w $E2211102]
+   (return #5)) (block))
+  (if (eq op #1768911974) (block
+   [vlib #4 #14]
+   (return #3)) (block))
+  (assign mode #99)
+  (if (eq op #125822936311398) (block (assign mode #1)) (block))
+  (if (eq op #465624720230) (block (assign mode #2)) (block))
+  (if (eq op #109326067987558) (block (assign mode #3)) (block))
+  (if (eq op #110425579418214) (block (assign mode #0)) (block))
+  (if (lt mode #99) (block
+   [arm_dpi #13 #0 #7 #0 mode]
+   [vlib #3 #14]
+   (return #5)) (block))
+  (if (eq op #1852404582) (block
+   [arm_dpi #13 #0 #7 #0 #0]) (block
+   (require (eq op #1936679782) 20)
+   [arm_dpi #13 #0 #7 #0 #1]))
+  [vlib #5 #14]
+  (return #5)))
 
 ;;; replace emitlib
- (fn emitlib (params ) (locals ) (returns u64)
+ (fn emitlib (params ) (locals (e u64) (j u64) (k u64) (m u64) (big u64) (discard u64)) (returns u64)
   (block
-  (require false 22)
+  ; The floating-point routines, once, when the program uses one of them; called with bl.
+  ; nan2: the NaN of an operation: the first operand that is one (A, then C), made quiet, or else
+  ; the default NaN, FFF8000000000000
+  (put al at #1 (get st pos #0))
+  [vput #0 #0]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_if #6]
+  [arm_w $E3811702]
+  [arm_if #6]
+  [arm_w $E12FFF1E]
+  [vput #0 #2]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_mov #0 #2]
+  [arm_if #6]
+  [arm_w $E3831702]
+  [arm_if #6]
+  [arm_w $E12FFF1E]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_movi #1 $FFF80000]
+  [arm_w $E12FFF1E]
+  ; nan3, for ffma: the first NaN of D (a), C (b), A (c)
+  (put al at #2 (get st pos #0))
+  [vput #0 #4]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_if #6]
+  [arm_mov #0 #4]
+  [arm_if #6]
+  [arm_w $E3851702]
+  [arm_if #6]
+  [arm_w $E12FFF1E]
+  [vput #0 #2]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_if #6]
+  [arm_mov #0 #2]
+  [arm_if #6]
+  [arm_w $E3831702]
+  [arm_if #6]
+  [arm_w $E12FFF1E]
+  [vput #0 #0]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_if #6]
+  [arm_w $E3811702]
+  [arm_if #6]
+  [arm_w $E12FFF1E]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_movi #1 $FFF80000]
+  [arm_w $E12FFF1E]
+  ; round A to an integer: r7 0 nearest, ties to even; 1 down; 2 up; 3 toward zero
+  (put al at #3 (get st pos #0))
+  [arm_w $E3C13102]
+  [arm_movi #12 $43300000]
+  [arm_dp #10 #1 #0 #3 #12]
+  (assign big (call arm_jcc #2))
+  ; the magnitude m: r = (m + 2^52) - 2^52
+  [arm_mov #2 #0]
+  [vput #1 #2]
+  [arm_mov #5 #12]
+  [arm_dpi #13 #0 #4 #0 #0]
+  [vput #2 #4]
+  [vf $EE300B00 #3 #1 #2]
+  [vf $EE300B40 #3 #3 #2]
+  [arm_dpi #10 #1 #0 #7 #0]
+  (assign m (call arm_jcc #0))
+  [arm_movi #5 $3FF00000]
+  [vput #4 #4]
+  ; r12 odd: the magnitude goes down, otherwise up (down for a negative value is a larger magnitude)
+  [arm_shi #1 #0 #12 #7 #1 #1 #31]
+  [arm_dpi #10 #1 #0 #7 #3]
+  [arm_if #0]
+  [arm_dpi #13 #0 #12 #0 #1]
+  [vf $EEB40B40 #3 #0 #1]
+  [arm_w $EEF1FA10]
+  (assign j (call arm_jcc #0))
+  (assign k (call arm_jcc #3))
+  [arm_dpi #8 #1 #0 #12 #1]
+  [arm_if #1]
+  [vf $EE300B40 #3 #3 #4]
+  (assign e (call branch #233))
+  [fix k (get st pos #0)]
+  [arm_dpi #8 #1 #0 #12 #1]
+  [arm_if #0]
+  [vf $EE300B00 #3 #3 #4]
+  [fix e (get st pos #0)]
+  [fix j (get st pos #0)]
+  [fix m (get st pos #0)]
+  ; the sign of the operand
+  [vget #2 #3]
+  [arm_w $E2011102]
+  [arm_dp #12 #0 #1 #1 #3]
+  [arm_mov #0 #2]
+  [arm_w $E12FFF1E]
+  [fix big (get st pos #0)]
+  ; 2^52 and more is an integer already; a NaN is made quiet
+  [vput #0 #0]
+  [vf $EEB40B40 #0 #0 #0]
+  [arm_w $EEF1FA10]
+  [arm_if #6]
+  [arm_w $E3811702]
+  [arm_w $E12FFF1E]
+  ; ftoi: A truncated toward zero, as a two's-complement word; halt 5 unless -2^63 <= x < 2^63
+  (put al at #4 (get st pos #0))
+  [arm_w $E92D4080]
+  [arm_mov #7 #1]
+  [arm_shi #13 #0 #3 #0 #1 #0 #1]
+  [arm_shi #13 #0 #3 #0 #3 #1 #21]
+  [arm_movi #12 #1023]
+  [arm_dp #10 #1 #0 #3 #12]
+  (assign j (call arm_jcc #2))
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dpi #13 #0 #1 #0 #0]
+  [arm_w $E8BD8080]
+  [fix j (get st pos #0)]
+  [arm_movi #12 #1086]
+  [arm_dp #10 #1 #0 #3 #12]
+  (assign j (call arm_jcc #3))
+  ; the one value of this size is -2^63
+  [arm_movi #12 $C3E00000]
+  [arm_dp #1 #0 #12 #12 #1]
+  [arm_dp #12 #1 #12 #12 #0]
+  [arm_halt #1 #5]
+  [arm_w $E3A01102]
+  [arm_w $E8BD8080]
+  [fix j (get st pos #0)]
+  [arm_shi #13 #0 #1 #0 #1 #0 #12]
+  [arm_shi #13 #0 #1 #0 #1 #1 #12]
+  [arm_w $E3811601]
+  [arm_movi #12 #1075]
+  [arm_dp #2 #1 #2 #12 #3]
+  (assign j (call arm_jcc #13))
+  [arm_shift #1]
+  (assign k (call branch #233))
+  [fix j (get st pos #0)]
+  [arm_dpi #3 #0 #2 #2 #0]
+  [arm_shift #0]
+  [fix k (get st pos #0)]
+  [arm_dpi #10 #1 #0 #7 #0]
+  (assign j (call arm_jcc #10))
+  [arm_neg #0 #1]
+  [fix j (get st pos #0)]
+  [arm_w $E8BD8080]
+  ; trig: fsin (r7 = 0) or fcos (r7 = 1) of A, the operations of the other targets in the same order.
+  ; Halt 5 from 1647100 on, and for an infinity or a NaN. d0 x, d1 n as f64, d2 r, d3 w, d4 and d5
+  ; the reduced argument and its tail, d7 its square, d10 the result.
+  (put al at #5 (get st pos #0))
+  [arm_w $E3C13102]
+  [arm_movi #12 $413921FC]
+  [arm_dp #10 #1 #0 #3 #12]
+  [arm_halt #2 #5]
+  [arm_shi #13 #0 #3 #0 #3 #1 #20]
+  [vput #0 #0]
+  [vcon #1 #4603909380684499075]
+  [vf $EE200B00 #1 #0 #1]
+  ; n = the nearest integer, ties to even; it is below 2^21
+  [arm_w $EEBDFB41]
+  [arm_w $EE1F6A10]
+  [arm_w $EEB81BCF]
+  [vcon #11 #4609753056924401664]
+  [vf $EE200B00 #11 #1 #11]
+  [vf $EE300B40 #2 #0 #11]
+  [vcon #11 #4454258360616903473]
+  [vf $EE200B00 #3 #1 #11]
+  [vf $EE300B40 #4 #2 #3]
+  [vget #4 #4]
+  [arm_shi #13 #0 #5 #0 #5 #0 #1]
+  [arm_shi #13 #0 #5 #0 #5 #1 #21]
+  [arm_dp #2 #0 #5 #3 #5]
+  [arm_dpi #10 #1 #0 #5 #16]
+  (assign j (call arm_jcc #13))
+  [vf $EEB00B40 #6 #0 #2]
+  [vcon #11 #4454258360616747008]
+  [vf $EE200B00 #3 #1 #11]
+  [vf $EE300B40 #2 #6 #3]
+  [vcon #11 #4297306550709743731]
+  [vf $EE200B00 #11 #1 #11]
+  [vf $EE300B40 #12 #6 #2]
+  [vf $EE300B40 #12 #12 #3]
+  [vf $EE300B40 #3 #11 #12]
+  [vf $EE300B40 #4 #2 #3]
+  [vget #4 #4]
+  [arm_shi #13 #0 #5 #0 #5 #0 #1]
+  [arm_shi #13 #0 #5 #0 #5 #1 #21]
+  [arm_dp #2 #0 #5 #3 #5]
+  [arm_dpi #10 #1 #0 #5 #49]
+  (assign k (call arm_jcc #13))
+  [vf $EEB00B40 #6 #0 #2]
+  [vcon #11 #4297306550709518336]
+  [vf $EE200B00 #3 #1 #11]
+  [vf $EE300B40 #2 #6 #3]
+  [vcon #11 #4142048980368378305]
+  [vf $EE200B00 #11 #1 #11]
+  [vf $EE300B40 #12 #6 #2]
+  [vf $EE300B40 #12 #12 #3]
+  [vf $EE300B40 #3 #11 #12]
+  [vf $EE300B40 #4 #2 #3]
+  [fix j (get st pos #0)]
+  [fix k (get st pos #0)]
+  [vf $EE300B40 #5 #2 #4]
+  [vf $EE300B40 #5 #5 #3]
+  [arm_dp #4 #0 #6 #6 #7]
+  [vf $EE200B00 #7 #4 #4]
+  [arm_dpi #8 #1 #0 #6 #1]
+  (assign j (call arm_jcc #1))
+  ; the sine of the reduced argument
+  [vf $EE200B00 #8 #7 #4]
+  [vcon #9 #4460209850635244924]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #13716528393433619691]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #4523617212983017085]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #13774824197404582357]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #4575957461383575718]
+  [vf $EE300B00 #9 #11 #9]
+  [vcon #11 #4602678819172646912]
+  [vf $EE200B00 #11 #11 #5]
+  [vf $EE200B00 #12 #8 #9]
+  [vf $EE300B40 #11 #11 #12]
+  [vf $EE200B00 #11 #7 #11]
+  [vf $EE300B40 #11 #11 #5]
+  [vcon #12 #13818544856648471881]
+  [vf $EE200B00 #12 #8 #12]
+  [vf $EE300B40 #11 #11 #12]
+  [vf $EE300B40 #10 #4 #11]
+  (assign k (call branch #233))
+  [fix j (get st pos #0)]
+  ; the cosine
+  [vcon #9 #13666448951086692564]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #4477121870137962948]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #13732177093731308205]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #4537941361668330896]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #13787419979223748983]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vcon #11 #4586165620538955084]
+  [vf $EE300B00 #9 #11 #9]
+  [vf $EE200B00 #9 #7 #9]
+  [vf $EE200B00 #11 #7 #9]
+  [vf $EE200B00 #12 #4 #5]
+  [vf $EE300B40 #11 #11 #12]
+  [vcon #12 #4602678819172646912]
+  [vf $EE200B00 #12 #12 #7]
+  [vcon #13 #4607182418800017408]
+  [vget #4 #4]
+  [arm_w $E3C55102]
+  [arm_movi #12 $3FD33333]
+  [arm_dp #10 #1 #0 #5 #12]
+  (assign j (call arm_jcc #2))
+  [vf $EE300B40 #12 #12 #11]
+  [vf $EE300B40 #10 #13 #12]
+  (assign m (call branch #233))
+  [fix j (get st pos #0)]
+  [arm_movi #12 $3FE90000]
+  [arm_dp #10 #1 #0 #5 #12]
+  [arm_w $E2455602]
+  [arm_movi #12 $3FD20000]
+  [arm_if #8]
+  [arm_mov #5 #12]
+  [arm_dpi #13 #0 #4 #0 #0]
+  [vput #14 #4]
+  [vf $EE300B40 #13 #13 #14]
+  [vf $EE300B40 #12 #12 #14]
+  [vf $EE300B40 #12 #12 #11]
+  [vf $EE300B40 #10 #13 #12]
+  [fix m (get st pos #0)]
+  [fix k (get st pos #0)]
+  [arm_dpi #8 #1 #0 #6 #2]
+  [arm_if #1]
+  [vf $EEB10B40 #10 #0 #10]
+  [vget #0 #10]
+  [arm_w $E12FFF1E]
   (return #0)))
 
 ;;; replace hslot
- (fn hslot (params (f u64) (i u64)) (locals ) (returns u64)
+ (fn hslot (params (f u64) (i u64)) (locals (n u64) (r u64) (k u64) (off u64) (discard u64)) (returns u64)
   (block
-  (require false 22)
-  (return #0)))
+  ; A = argument i of host call f: a declared one (pushed, the last on top; r5 is the stack pointer
+  ; after the last push), then the address and the byte length of each reads region, then of each
+  ; writes region. The result is its type
+  (assign n (get wbd argc f))
+  (if (lt i n) (block
+   (assign off (mul (sub (sub n #1) i) #8))
+   [arm_ls #0 #0 #5 off]
+   [arm_ls #0 #1 #5 (add off #4)]
+   (return (get wbp typ (add (get wbd first f) i)))) (block))
+  (assign k (sub i n))
+  (assign r (call wbn (get wbd reads f)))
+  (if (lt (udiv k #2) r) (block
+   (assign r (call wbr (get wbd reads f) (udiv k #2)))) (block
+   (assign r (call wbr (get wbd writes f) (sub (udiv k #2) r)))))
+  (if (eq (band k #1) #1) (block
+   (assign discard (call const #0 (call wabytes r)))) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    (assign discard (call reloc_data #0 r))) (block
+    [arm_movi #12 (get rg base r)]
+    [arm_dp #4 #0 #0 #10 #12]
+    [arm_dpi #13 #0 #1 #0 #0]))))
+  (return #3)))
 
 ;;; replace hcall
- (fn hcall (params (f u64)) (locals ) (returns u64)
+ (fn hcall (params (f u64)) (locals (n u64) (m u64) (i u64) (t u64) (rb u64) (off u64) (area u64) (discard u64)) (returns u64)
   (block
-  (require false 22)
+  ; A host call, by the procedure call standard for the Arm architecture with its floating-point
+  ; registers (AAPCS-VFP): every argument is 64 bits, a pointer and a length too. The integers go
+  ; in r0:r1 and r2:r3, the f64 ones in d0 to d7, the others on the stack in order, 8 bytes each;
+  ; the result comes in r0:r1 or d0. r5 to r7 (kept by the callee) hold the stack pointer, the
+  ; function and FPSCR.
+  (assign n (get wbd argc f))
+  (assign m (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))
+  ; the table, then its entry f, a word each; 0 in either place halts with 11
+  (assign rb (call arm_ea #10 (mul (get wp hostcell #0) #8)))
+  [arm_ls #0 #6 rb (get af eak #0)]
+  [arm_dpi #10 #1 #0 #6 #0]
+  [arm_halt #0 #11]
+  (assign rb (call arm_ea #6 (mul (sub f #1) #4)))
+  [arm_ls #0 #6 rb (get af eak #0)]
+  [arm_dpi #10 #1 #0 #6 #0]
+  [arm_halt #0 #11]
+  [arm_mov #5 #13]
+  ; the system bindings are this file's own code and leave FPSCR alone, so an integer system
+  ; program needs no VFP
+  (if (eq (get wp system #0) #0) (block
+   [arm_w $EEF17A10]) (block))
+  ; the bytes of the stack arguments
+  (assign area (sub (call hplace f m) #64))
+  (if (lt #0 area) (block
+   [arm_dpi #2 #0 #13 #13 area]) (block))
+  ; those on the stack and the f64 ones, by way of r0:r1; then the second and the first integer
+  (assign i #0)
+  (while 64 (lt i m) (block
+   (assign t (call hplace f i))
+   (if (not (lt t #16)) (block
+    (assign discard (call hslot f i))
+    (if (lt t #64) (block
+     (assign discard (call vput (sub t #16) #0))) (block
+     [arm_ls #1 #0 #13 (sub t #64)]
+     [arm_ls #1 #1 #13 (sub t #60)]))) (block))
+   (assign i (add i #1))))
+  (assign off #2)
+  (while 2 (lt #0 off) (block
+   (assign off (sub off #1))
+   (assign i #0)
+   (while 64 (lt i m) (block
+    (if (eq (call hplace f i) off) (block
+     (assign discard (call hslot f i))
+     (if (eq off #1) (block
+      [arm_mov #2 #0]
+      [arm_mov #3 #1]) (block))) (block))
+    (assign i (add i #1))))))
+  ; blx r6; FPSCR as it was; the arguments dropped
+  [arm_w $E12FFF36]
+  (if (eq (get wp system #0) #0) (block
+   [arm_w $EEE17A10]) (block))
+  [arm_dpi #4 #0 #13 #5 (mul n #8)]
+  (if (eq (get wbd ret f) #5) (block
+   ; a NaN reaches the program as the default NaN
+   [vf $EEB40B40 #0 #0 #0]
+   [arm_w $EEF1FA10]
+   [vget #0 #0]
+   (assign t (call arm_jcc #7))
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_movi #1 $FFF80000]
+   [fix t (get st pos #0)]) (block))
+  (if (lt (sub (get wbd writes f) #1) #65535) (block
+   ; exactly one writes region: a count above its byte length halts with 11
+   [arm_movi #12 (call wabytes (get wbd writes f))]
+   [arm_dpi #13 #0 #14 #0 #0]
+   [arm_dp #10 #1 #0 #12 #0]
+   [arm_dp #6 #1 #14 #14 #1]
+   [arm_halt #3 #11]) (block))
+  (return #0)))
+
+;;; add
+ (fn hplace (params (f u64) (i u64)) (locals (n u64) (j u64) (ints u64) (floats u64) (off u64) (fl bool)) (returns u64)
+  (block
+  ; the place of argument i of host call f: 0 and 1 a pair of registers, 16 to 23 d0 to d7, from
+  ; 64 on the stack. Past the last argument: 64 and the bytes the stack arguments take
+  (assign n (get wbd argc f))
+  (while 64 (lt j i) (block
+   (assign fl (andthen (lt j n) (eq (get wbp typ (add (get wbd first f) j)) #5)))
+   (if fl (block
+    (if (lt floats #8) (block (assign floats (add floats #1))) (block (assign off (add off #8))))) (block
+    (if (lt ints #2) (block (assign ints (add ints #1))) (block (assign off (add off #8))))))
+   (assign j (add j #1))))
+  (if (not (lt i (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))) (block
+   (return (add #64 off))) (block))
+  (assign fl (andthen (lt i n) (eq (get wbp typ (add (get wbd first f) i)) #5)))
+  (if (andthen fl (lt floats #8)) (block (return (add #16 floats))) (block))
+  (if (andthen (not fl) (lt ints #2)) (block (return ints)) (block))
+  (return (add #64 off))))
+ (fn sysfns (params ) (locals (i u64) (j u64) (k u64) (m u64) (loop u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; The system bindings, each once; the host-call convention above. al at is the address of kind
+  ; 1 console_read 2 console_write 3 clock_ms 4 file_read 5 arg_read 6 file_write, from 8 on.
+  ; console_read and console_write(pointer, length): an error is a negative result
+  (assign k #0)
+  (while 2 (lt k #2) (block
+   (put al at (add #9 k) (get st pos #0))
+   [arm_w $E92D4080]
+   [arm_mov #1 #0]
+   [arm_dpi #13 #0 #0 #0 k]
+   [arm_dpi #13 #0 #7 #0 (add #3 k)]
+   [arm_w $EF000000]
+   [arm_shi #13 #0 #1 #0 #0 #2 #31]
+   [arm_w $E8BD8080]
+   (assign k (add k #1))))
+  ; clock_ms: clock_gettime(CLOCK_MONOTONIC), seconds * 1000 + nanoseconds / 1000000
+  (put al at #11 (get st pos #0))
+  [arm_w $E92D4080]
+  [arm_dpi #2 #0 #13 #13 #8]
+  [arm_dpi #13 #0 #0 #0 #1]
+  [arm_mov #1 #13]
+  [arm_movi #7 #263]
+  [arm_w $EF000000]
+  [arm_mov #12 #0]
+  [arm_ls #0 #2 #13 #0]
+  [arm_ls #0 #3 #13 #4]
+  [arm_dpi #4 #0 #13 #13 #8]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dpi #13 #0 #1 #0 #0]
+  [arm_dpi #10 #1 #0 #12 #0]
+  [arm_if #1]
+  [arm_w $E8BD8080]
+  ; r3 = nanoseconds / 1000000, by the reciprocal; then r0:r1 += r2 * 1000
+  [arm_movi #12 #1125899907]
+  [arm_w $E0871C93]
+  [arm_shi #13 #0 #0 #0 #7 #1 #18]
+  [arm_dpi #13 #0 #1 #0 #0]
+  [arm_movi #12 #1000]
+  [arm_w $E0A10C92]
+  [arm_w $E8BD8080]
+  ; file_read(path, path length, bytes, length): the last path byte must be NUL. Openat with
+  ; O_LARGEFILE, one read, close. An invalid path or an error gives 0
+  (put al at #12 (get st pos #0))
+  [arm_w $E92D40F8]
+  [arm_dpi #10 #1 #0 #2 #0]
+  (assign i (call arm_jcc #0))
+  [arm_dp #4 #0 #12 #0 #2]
+  [arm_w $E55CC001]
+  [arm_dpi #10 #1 #0 #12 #0]
+  (assign j (call arm_jcc #1))
+  [arm_mov #1 #0]
+  [arm_dpi #15 #0 #0 #0 #99]
+  [arm_movi #2 #131072]
+  [arm_movi #3 #0]
+  [arm_movi #7 #322]
+  [arm_w $EF000000]
+  [arm_dpi #10 #1 #0 #0 #0]
+  (assign k (call arm_jcc #11))
+  [arm_mov #4 #0]
+  [arm_ls #0 #1 #13 #24]
+  [arm_ls #0 #2 #13 #32]
+  [arm_dpi #13 #0 #7 #0 #3]
+  [arm_w $EF000000]
+  [arm_mov #5 #0]
+  [arm_mov #0 #4]
+  [arm_dpi #13 #0 #7 #0 #6]
+  [arm_w $EF000000]
+  [arm_dpi #13 #0 #1 #0 #0]
+  ; the count, 0 for a negative one: bic r0, r5, r5, asr #31
+  [arm_w $E1C50FC5]
+  [arm_w $E8BD80F8]
+  [fix i (get st pos #0)]
+  [fix j (get st pos #0)]
+  [fix k (get st pos #0)]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dpi #13 #0 #1 #0 #0]
+  [arm_w $E8BD80F8]
+  ; file_write(path, path length, bytes, length): the last path byte must be NUL. Openat with
+  ; O_LARGEFILE, one write, close. An invalid path or an error gives 0
+  (put al at #14 (get st pos #0))
+  [arm_w $E92D40F8]
+  [arm_dpi #10 #1 #0 #2 #0]
+  (assign i (call arm_jcc #0))
+  [arm_dp #4 #0 #12 #0 #2]
+  [arm_w $E55CC001]
+  [arm_dpi #10 #1 #0 #12 #0]
+  (assign j (call arm_jcc #1))
+  [arm_mov #1 #0]
+  [arm_dpi #15 #0 #0 #0 #99]
+  [arm_movi #2 #131649]
+  [arm_movi #3 #420]
+  [arm_movi #7 #322]
+  [arm_w $EF000000]
+  [arm_dpi #10 #1 #0 #0 #0]
+  (assign k (call arm_jcc #11))
+  [arm_mov #4 #0]
+  [arm_ls #0 #1 #13 #24]
+  [arm_ls #0 #2 #13 #32]
+  [arm_dpi #13 #0 #7 #0 #4]
+  [arm_w $EF000000]
+  [arm_mov #5 #0]
+  [arm_mov #0 #4]
+  [arm_dpi #13 #0 #7 #0 #6]
+  [arm_w $EF000000]
+  [arm_dpi #13 #0 #1 #0 #0]
+  ; the count, 0 for a negative one: bic r0, r5, r5, asr #31
+  [arm_w $E1C50FC5]
+  [arm_w $E8BD80F8]
+  [fix i (get st pos #0)]
+  [fix j (get st pos #0)]
+  [fix k (get st pos #0)]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dpi #13 #0 #1 #0 #0]
+  [arm_w $E8BD80F8]
+  ; arg_read(index, bytes, capacity), without argv[0]: the bytes copied with the final NUL, or 0
+  ; when the argument is absent or does not fit. The cell argcell holds the first stack pointer
+  (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+   (put al at #13 (get st pos #0))
+   [arm_w $E92D40F8]
+   [arm_movi #12 (mul (get wp argcell #0) #8)]
+   [arm_w $E79A400C]
+   [arm_ls #0 #5 #4 #0]
+   [arm_dpi #2 #1 #5 #5 #1]
+   (assign i (call arm_jcc #9))
+   [arm_dpi #10 #1 #0 #1 #0]
+   (assign j (call arm_jcc #1))
+   [arm_dp #10 #1 #0 #0 #5]
+   (assign k (call arm_jcc #2))
+   [arm_dpi #4 #0 #4 #4 #8]
+   [arm_w $E7944100]
+   [arm_ls #0 #6 #13 #24]
+   [arm_dpi #13 #0 #5 #0 #0]
+   (assign loop (get st pos #0))
+   [arm_dp #10 #1 #0 #5 #6]
+   (assign m (call arm_jcc #2))
+   [arm_w $E7D4C005]
+   [arm_dpi #4 #0 #5 #5 #1]
+   [arm_dpi #10 #1 #0 #12 #0]
+   (assign done (call arm_jcc #1))
+   [fix done loop]
+   [arm_mov #6 #5]
+   (assign loop (get st pos #0))
+   [arm_dpi #2 #1 #6 #6 #1]
+   [arm_w $E7D4C006]
+   [arm_w $E7C2C006]
+   (assign done (call arm_jcc #1))
+   [fix done loop]
+   [arm_mov #0 #5]
+   [arm_dpi #13 #0 #1 #0 #0]
+   [arm_w $E8BD80F8]
+   [fix i (get st pos #0)]
+   [fix j (get st pos #0)]
+   [fix k (get st pos #0)]
+   [fix m (get st pos #0)]
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_dpi #13 #0 #1 #0 #0]
+   [arm_w $E8BD80F8]) (block))
   (return #0)))
 
 ;;; replace hmxcsr
  (fn hmxcsr (params (ext u64) (off u64)) (locals ) (returns u64)
   (block
+  ; x86 only: hcall keeps FPSCR itself
   (require false 22)
   (return #0)))
 
@@ -1131,9 +1792,12 @@
     (assign v (add #65536 (get wda at (sub f #131072))))
     [patch at (bor (bor #3808428032 (shl (band (lshr v #12) #15) #16)) (bor (shl lo #12) (band v #4095))) #4]
     [patch (add at #4) (bor (bor #3812622336 (shl (lshr v #28) #16)) (bor (shl lo #12) (band (lshr v #16) #4095))) #4]) (block
-    (require (and (lt #0 f) (lt f #65537)) 22)
-    (require (lt #0 (get funs offset f)))
-    [fix at (get funs offset f)]))
+    (if (lt #65536 f) (block
+     (require (lt f #65552) 22)
+     [fix at (get al at (sub f #65536))]) (block
+     (require (lt #0 f) 22)
+     (require (lt #0 (get funs offset f)))
+     [fix at (get funs offset f)]))))
    (assign i (add i #1))))
   (return #0)))
 
@@ -1155,6 +1819,10 @@
    [arm_w $EF000000]
    (assign k (add k #1))))
   [arm_lib]
+  (if (eq (get wp system #0) #1) (block
+   ; a window and the execution of x86-64 code are not in this target
+   (require (and (eq (get wp window #0) #0) (eq (get wp nativeexec #0) #0)) 22)
+   (assign discard (call sysfns))) (block))
   [fix initial (get st pos #0)]
   (assign arena_size (mul (get st cells #0) #8))
   (assign raw_size (add (get st ni #0) #1))
@@ -1174,10 +1842,30 @@
   [arm_w $E3700A01]
   [arm_halt #8 #3]
   [arm_mov #10 #0]
-  ; r6 = the raw bytes
-  [arm_movi #12 arena_size]
-  [arm_dp #4 #0 #6 #10 #12]
-  [arm_dpi #13 #0 #8 #0 #0]
+  (if (eq (get wp system #0) #1) (block
+   [arm_dpi #13 #0 #8 #0 #0]
+   ; a system program reads its input itself. The first stack pointer goes to its cell, then the
+   ; table of the bindings, a word each, to the cells after hostcell
+   (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+    [arm_movi #12 (mul (get wp argcell #0) #8)]
+    [arm_w $E78AD00C]) (block))
+   [arm_movi #12 (mul (add (get wp hostcell #0) #1) #8)]
+   [arm_dp #4 #0 #1 #10 #12]
+   [arm_movi #12 (mul (get wp hostcell #0) #8)]
+   [arm_w $E78A100C]
+   (assign k #1)
+   (while 256 (not (lt (get wp binds #0) k)) (block
+    (assign j k)
+    (if (and (lt #2 k) (eq (get wp system2 #0) #1)) (block
+     (assign j (get wbd syskind k))) (block))
+    (require (and (lt #0 j) (lt j #7)) 22)
+    [arm_movi #0 (add #65536 (get al at (add #8 j)))]
+    [arm_ls #1 #0 #1 (mul (sub k #1) #4)]
+    (assign k (add k #1))))) (block
+   ; r6 = the raw bytes
+   [arm_movi #12 arena_size]
+   [arm_dp #4 #0 #6 #10 #12]
+   [arm_dpi #13 #0 #8 #0 #0]
   (assign loop (get st pos #0))
   [arm_dpi #13 #0 #0 #0 #0]
   [arm_dp #4 #0 #1 #6 #8]
@@ -1205,7 +1893,7 @@
   [arm_dpi #4 #0 #4 #4 #1]
   (assign j (call branch #233))
   [fix j loop]
-  [fix done (get st pos #0)]
+  [fix done (get st pos #0)]))
   [arm_movi #9 (get st budget #0)]
   (put st entryfix #0 (call branch #232))
   ; the result is the number of output bytes: above (output N) is halt 11
@@ -1273,33 +1961,11 @@
   [patch #112 #16 #4]
   (return (get st pos #0))))
 
-;;; patch typ
-;;; old
-   (return (u64 5))) (block))
-;;; new
-   (require false 22)) (block))
-;;; end
-
 ;;; patch main
 ;;; old
    (put dyn enabled (u64 0) (u64 1))) (block))
 ;;; new
    (require false 22)) (block))
-;;; end
-
-;;; patch main
-;;; old
-   (put wp platform (u64 0) (u64 1))
-   (put wp system (u64 0) (u64 1))) (block
-;;; new
-   (require false 22)) (block
-;;; end
-
-;;; patch main
-;;; old
-   (put wp platform (u64 0) (u64 1))) (block
-;;; new
-   (require false 22)) (block
 ;;; end
 
 ;;; patch lowerfn
@@ -1359,4 +2025,19 @@
    ; C = the bytes a cell takes, the high half of the bound word
    [arm_mov #2 #3]
    [arm_dpi #13 #0 #3 #0 #0]
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 1101243094148270182) (u64 8)))
+   (assign discard (call le (u64 14181956238507952494) (u64 8)))
+   (assign discard (call le (u64 9083558579872070114) (u64 8)))
+   (assign discard (call b (u64 208)))
+;;; new
+         ; C = b, D = a, A = c: d0 = c + a * b with one rounding
+         [vput #0 #0]
+         [vput #1 #2]
+         [vput #2 #4]
+         [vf $EEA00B00 #0 #2 #1]
+         [vresult #2]
 ;;; end

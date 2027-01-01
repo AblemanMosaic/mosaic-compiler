@@ -165,9 +165,9 @@
       "title": "not in this target",
       "message": "The armv7-linux compiler does not write this. The source may be valid Tessera for the other targets.",
       "causes": [
-        "the type f64, or an f64 operation: the armv7-linux target is integer only",
-        "(effects platform) or (effects system): an armv7-linux program is (effects bounded_stream), stdin to stdout",
-        "bind, host or another form that needs a host"
+        "(bind window_io ...): the armv7-linux target has no window",
+        "(bind native_exec ...): the machine code it runs is x64",
+        "a module named native_compiler: the compiler itself does not run on ARM"
       ]
     }
   },

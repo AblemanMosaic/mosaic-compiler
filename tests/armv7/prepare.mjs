@@ -3,6 +3,8 @@
 // OUT/cases/examples  the examples with the inputs of examples/EXPECTED.json
 // OUT/cases/own       tests/armv7/cases
 // OUT/cases/router     apps/router/observe1.hlir with 288 accepted and 20 refused lines
+// OUT/system          the system programs (system.sh); hostcall.mjs makes its own program
+// OUT/float           the floating-point program and its records (make-float.mjs)
 // OUT/arith           the arithmetic program and its records (make-arith.mjs; --full: every pair)
 // Then, on Linux x86-64 with qemu-arm:  bash tests/armv7/run.sh X86_64_LINUX_COMPILER OUT
 import fs from "node:fs";
@@ -31,8 +33,14 @@ lines.push("", "\n", "observe1 json up up 1", "observe1 json up up 01\n", "obser
   "observe1 JSON up up 1\n", "observe2 json up up 1\n", "observe1 json up up\n", "observe1 json up up \n", "observe1 json up up 1 1\n",
   "observe1 json up up 1\n\n", "observe1 json up upp 1\n", "observe1 json up up 1\0\n", "x".repeat(70) + "\n");
 lines.forEach((l, i) => fs.writeFileSync(path.join(router, "observe1." + i + ".in"), l, "latin1"));
-for (const f of ["difftest.sh", "arith.sh", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
+const system = path.join(out, "system"); fs.mkdirSync(system, {recursive: true});
+fs.copyFileSync(path.join(here, "system/probe.hlir"), path.join(system, "probe.hlir"));
+for (const f of ["console", "clock", "file", "args", "save", "sparse"]) fs.copyFileSync(path.join(root, `tests/system_${f}.hlir`), path.join(system, `system_${f}.hlir`));
+fs.copyFileSync(path.join(root, "tests/system-file-data.txt"), path.join(system, "system-file-data.txt"));
+for (const f of ["difftest.sh", "arith.sh", "float.sh", "system.sh", "hostcall.mjs", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
 fs.copyFileSync(path.join(root, "source/armv7-growable-compiler-v1.hlir"), path.join(out, "armv7-growable-compiler-v1.hlir"));
 const made = spawnSync(process.execPath, [path.join(here, "make-arith.mjs"), path.join(out, "arith"), ...process.argv.slice(3)], {stdio: "inherit"});
 if (made.status) process.exit(made.status);
+const floats = spawnSync(process.execPath, [path.join(here, "make-float.mjs"), path.join(out, "float")], {stdio: "inherit"});
+if (floats.status) process.exit(floats.status);
 console.log(`${expected.examples.length} examples with ${inputs} inputs, ${fs.readdirSync(own).filter(f => f.endsWith(".hlir")).length} own cases`);
