@@ -1,0 +1,1569 @@
+; 64-bit RISC-V (RV64IMFD, Linux, ELF64, LP64D) code generation for the whole language, for the Mosaic
+; Compiler.
+;
+; This file is not a module. tools/make-riscv64.mjs joins it with source/growable-compiler-v1.hlir
+; (the Linux x86-64 compiler) into source/riscv64-growable-compiler-v1.hlir: the front end, the type
+; rules and the refusals are that source unchanged; only the functions that write machine code are
+; replaced or patched here. Sections and shorthand: see tools/make-target.mjs. It is written after
+; source/arm64-linux-backend.hlir, function by function.
+;
+; Machine model. A value is one 64-bit register, as in the x86-64 compiler:
+;   a0  the result of an expression (x86 rax, register 0 below)   x10
+;   a1  the second operand (rcx, 1)   x11      a2  a third value (rdx, 2)   x12
+;   t3 to t6  the x86 registers 6 to 9   x28 to x31
+;   s4 the first cell of the arenas (r12) x20     s2 bytes of input read (r13) x18     s3 fuel (r14) x19
+;   s0 the frame (rbp) x8     sp the stack (rsp) x2     s1, s9 to s11 the x86 registers 3, 15, 10, 11
+;   s5, s6 (x21, x22) at the start and the end of the program, and during a host call
+;   t0 (x5) scratch of one operation; t1 (x6) the address of a long jump; t2 (x7) the constant of a
+;   comparison; a3, a4 (x13, x14) scratch inside one operation
+; u8, u32 and bool are kept zero-extended, i32 sign-extended, exactly as on x86-64.
+; The helpers rr, mem, imm, const, push, pop, branch keep the names and arguments the base source
+; calls them with (an x86 opcode and x86 register numbers) and write the RISC-V code of that
+; operation; a shape the base source never uses is refused with category 22.
+;
+; There are no flags: a comparison only records its two registers (arena af), which its branch then
+; compares. After an addition the record is the sum and what was added: it carried when the sum is
+; below it. After a subtraction t2 holds the borrow.
+; A condition is one number: the kind of the branch (0 equal 1 not 4 below, signed 5 not 6 below
+; 7 not), and its two registers from bits 8 and 16.
+; Conditional branches reach 4 KiB. A short one is used inside one operation; any other is the
+; opposite branch over a jump. A jump or call is 8 bytes, auipc and jalr, and becomes one jal and a
+; nop when its place turns out to be within 1 MiB.
+;
+; f64 is the floating-point unit (f0 to f14, in one operation only), with the results of the other
+; targets bit for bit, NaNs included; every instruction names its rounding. A host call follows the
+; RISC-V calling convention, LP64D. The bindings window_io and native_exec are refused (category 22).
+; The compiler's own module keeps its growable tables, so the compiler also runs on RISC-V.
+;
+; Frame: ra and s0 pushed, 16 bytes; s0 = sp; locals are 8 bytes each below s0; arguments are pushed
+; by the caller, 16 bytes each (sp stays a multiple of 16), the first deepest, and removed by it.
+; A place to fix is the file offset of a jump; 2^40 more when it is a short branch.
+
+;;; arena
+ (arena af 1 (record (kind u64) (a u64) (b u64)))
+ (arena al 16 (record (at u64)))
+
+;;; add
+ (fn rv_w (params (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [le v #4]
+  (return #0)))
+ ; instructions: op holds the fixed bits. rv_r: rd, rs1, rs2. rv_i: rd, rs1 and a constant of 12
+ ; bits with its sign. rv_s: a store of rs2 at rs1 + the constant
+ (fn rv_r (params (op u64) (rd u64) (r1 u64) (r2 u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_w (bor (bor op (shl rd #7)) (bor (shl r1 #15) (shl r2 #20)))))))
+ (fn rv_small (params (v u64)) (locals ) (returns bool)
+  (block
+  (return (lt (add v #2048) #4096))))
+ (fn rv_i (params (op u64) (rd u64) (r1 u64) (v u64)) (locals ) (returns u64)
+  (block
+  (require (call rv_small v) 22)
+  (return (call rv_w (bor (bor op (shl rd #7)) (bor (shl r1 #15) (shl (band v #4095) #20)))))))
+ (fn rv_s (params (op u64) (r2 u64) (r1 u64) (v u64)) (locals ) (returns u64)
+  (block
+  (require (call rv_small v) 22)
+  (return (call rv_w (bor (bor (bor op (shl (band v #31) #7)) (shl r1 #15)) (bor (shl r2 #20) (shl (band (lshr v #5) #127) #25)))))))
+ (fn rv_mv (params (rd u64) (r u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_i $13 rd r #0))))
+ ; the register of an x86 register number of the base source
+ (fn rv_x (params (r u64)) (locals ) (returns u64)
+  (block
+  (if (lt r #3) (block (return (add r #10))) (block))
+  (if (eq r #3) (block (return #9)) (block))
+  (if (eq r #4) (block (return #2)) (block))
+  (if (eq r #5) (block (return #8)) (block))
+  (if (lt r #10) (block (return (add r #22))) (block))
+  (if (lt r #12) (block (return (add r #16))) (block))
+  (if (eq r #12) (block (return #20)) (block))
+  (if (eq r #13) (block (return #18)) (block))
+  (if (eq r #14) (block (return #19)) (block))
+  (require (eq r #15) 22)
+  (return #25)))
+ (fn rv_sext (params (v u64)) (locals ) (returns u64)
+  (block
+  ; an x86 imm32 or displacement, sign-extended
+  (assign v (band v $FFFFFFFF))
+  (if (lt v $80000000) (block (return v)) (block))
+  (return (bor v $FFFFFFFF00000000))))
+ ; register rd = the constant v: lui and addiw, or the upper part so, then a shift and addi, up to
+ ; three times
+ (fn rv_li (params (rd u64) (v u64)) (locals (low u64) (n u64) (k u64) (rest u64) (discard u64)) (returns u64)
+  (block
+  (while 4 (not (eq v (call rv_sext v))) (block
+   ; the low 12 bits with their sign, and the zeros below the part that is left
+   (assign low (band v #4095))
+   (assign v (sub v (call rv_low low)))
+   (assign n #0)
+   (while 64 (eq (band v #1) #0) (block
+    (assign v (lshr v #1))
+    (assign n (add n #1))))
+   (if (not (eq (band v (shl #1 (sub #63 n))) #0)) (block
+    (assign v (bor v (shl $FFFFFFFFFFFFFFFF (sub #64 n))))) (block))
+   (assign rest (bor (shl rest #18) (bor low (shl n #12))))
+   (assign k (add k #1))))
+  (if (call rv_small v) (block
+   [rv_i $13 rd #0 v]) (block
+   (assign low (call rv_low (band v #4095)))
+   [rv_w (bor (bor $37 (shl rd #7)) (band (sub v low) $FFFFF000))]
+   (if (not (eq low #0)) (block
+    [rv_i $1B rd rd low]) (block))))
+  (while 4 (lt #0 k) (block
+   [rv_i $1013 rd rd (band (lshr rest #12) #63)]
+   (if (not (eq (band rest #4095) #0)) (block
+    [rv_i $13 rd rd (call rv_low (band rest #4095))]) (block))
+   (assign rest (lshr rest #18))
+   (assign k (sub k #1))))
+  (return #0)))
+ (fn rv_low (params (v u64)) (locals ) (returns u64)
+  (block
+  ; 12 bits as a number with a sign
+  (if (lt v #2048) (block (return v)) (block))
+  (return (sub v #4096))))
+ ; rd = r + the constant v
+ (fn rv_add (params (rd u64) (r u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (call rv_small v) (block (return (call rv_i $13 rd r v))) (block))
+  [rv_li #5 v]
+  (return (call rv_r $33 rd r #5))))
+ ; load or store register rt at [r + k]; sz 0 a byte, 2 a word, 3 eight bytes, without the sign
+ (fn rv_ld (params (sz u64) (rt u64) (r u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (not (call rv_small k)) (block
+   [rv_li #5 k]
+   [rv_r $33 #5 #5 r]
+   (assign r #5)
+   (assign k #0)) (block))
+  (if (lt sz #3) (block (assign sz (add sz #4))) (block))
+  (return (call rv_i (bor $3 (shl sz #12)) rt r k))))
+ (fn rv_st (params (sz u64) (rt u64) (r u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (not (call rv_small k)) (block
+   [rv_li #5 k]
+   [rv_r $33 #5 #5 r]
+   (assign r #5)
+   (assign k #0)) (block))
+  (return (call rv_s (bor $23 (shl sz #12)) rt r k))))
+ (fn rv_cc (params (c u64) (a u64) (b u64)) (locals ) (returns u64)
+  (block
+  (return (bor c (bor (shl a #8) (shl b #16))))))
+ ; the bits of a branch under the condition over d bytes, d a 64-bit word
+ (fn rv_bits (params (cc u64) (d u64)) (locals ) (returns u64)
+  (block
+  (return (bor (bor (bor $63 (shl (band cc #7) #12)) (bor (shl (band (lshr cc #8) #31) #15) (shl (lshr cc #16) #20)))
+   (bor (bor (shl (band (lshr d #11) #1) #7) (shl (band (lshr d #1) #15) #8)) (bor (shl (band (lshr d #5) #63) #25) (shl (band (lshr d #12) #1) #31)))))))
+ ; the condition of the x86 jump op after the last comparison, addition or subtraction
+ (fn rv_acc (params (op u64)) (locals (k u64) (a u64) (b u64)) (returns u64)
+  (block
+  (assign k (get af kind #0))
+  (assign a (get af a #0))
+  (assign b (get af b #0))
+  (require (not (eq k #0)) 22)
+  (if (eq k #3) (block
+   ; after a subtraction: t2 is the borrow, a the difference
+   (if (or (eq op #130) (eq op #131)) (block
+    (return (call rv_cc (sub #131 op) #7 #0))) (block))
+   (require (or (eq op #132) (eq op #133)) 22)
+   (return (call rv_cc (sub op #132) a #0))) (block))
+  (if (or (eq op #130) (eq op #131)) (block
+   (return (call rv_cc (sub op #124) a b))) (block))
+  (if (eq k #2) (block
+   ; after an addition
+   (require (or (eq op #132) (eq op #133)) 22)
+   (return (call rv_cc (sub op #132) a #0))) (block))
+  (if (or (eq op #132) (eq op #133)) (block
+   (return (call rv_cc (sub op #132) a b))) (block))
+  (if (eq op #134) (block (return (call rv_cc #7 b a))) (block))
+  (if (eq op #135) (block (return (call rv_cc #6 b a))) (block))
+  (if (eq op #136) (block
+   (require (eq b #0) 22)
+   (return (call rv_cc #4 a #0))) (block))
+  (if (or (eq op #140) (eq op #141)) (block
+   (return (call rv_cc (sub op #136) a b))) (block))
+  (if (eq op #142) (block (return (call rv_cc #5 b a))) (block))
+  (require (eq op #143) 22)
+  (return (call rv_cc #4 b a))))
+ ; a short branch under the condition c a b, to be fixed; rv_go: always
+ (fn rv_b (params (c u64) (a u64) (b u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  (assign at (get st pos #0))
+  [rv_w (call rv_bits (call rv_cc c a b) #0)]
+  (return (add at #1099511627776))))
+ (fn rv_go (params ) (locals ) (returns u64)
+  (block
+  (return (call rv_b #0 #0 #0))))
+ (fn rv_here (params (at u64)) (locals ) (returns u64)
+  (block
+  (return (call fix at (get st pos #0)))))
+ ; a jump to halt reason under a condition; the halts are at the start of the code
+ (fn rv_haltcc (params (cc u64) (reason u64)) (locals (d u64) (discard u64)) (returns u64)
+  (block
+  (assign d (sub (get halts offset reason) (get st pos #0)))
+  (if (lt (add d #4096) #4096) (block
+   (return (call rv_w (call rv_bits cc d)))) (block))
+  (if (lt (add d #1000000) #1000000) (block
+   [rv_w (call rv_bits (bxor cc #1) #8)]
+   (return (call rv_jal (get st pos #0) #0 (get halts offset reason)))) (block))
+  [rv_w (call rv_bits (bxor cc #1) #12)]
+  (return (call fix (call branch #233) (get halts offset reason)))))
+ (fn rv_halt (params (c u64) (a u64) (b u64) (reason u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_haltcc (call rv_cc c a b) reason))))
+ ; jal rd to the file offset dest, less than 1 MiB away, at the end of the code
+ (fn rv_jal (params (at u64) (rd u64) (dest u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_w (call rv_jbits rd (sub dest at))))))
+ (fn rv_jbits (params (rd u64) (d u64)) (locals ) (returns u64)
+  (block
+  (return (bor (bor (bor $6F (shl rd #7)) (shl (band (lshr d #12) #255) #12))
+   (bor (bor (shl (band (lshr d #11) #1) #20) (shl (band (lshr d #1) #1023) #21)) (shl (band (lshr d #20) #1) #31))))))
+ ; at the file offset at: auipc r and, with the low 12 bits, the instruction op on r, for the distance d
+ (fn rv_far (params (at u64) (r u64) (op u64) (d u64)) (locals (low u64) (discard u64)) (returns u64)
+  (block
+  (require (lt (add d $7FFFF000) $FFFFE000) 18)
+  (assign low (band d #4095))
+  [patch at (bor (bor $17 (shl r #7)) (band (add d #2048) $FFFFF000)) #4]
+  [patch (add at #4) (bor op (bor (shl r #15) (shl low #20))) #4]
+  (return #0)))
+ (fn rv_data (params (rd u64) (r u64)) (locals (i u64) (at u64) (discard u64)) (returns u64)
+  (block
+  ; register rd = the address of the constant bytes of region r, fixed when the bytes are placed
+  (assign at (get st pos #0))
+  [le #0 #8]
+  (assign i (add (get st relocs #0) #1))
+  (put rl at i (add at (shl rd #40)))
+  (put rl target i (add #131072 r))
+  (put st relocs #0 i)
+  (return #0)))
+ (fn rv_framesize (params (at u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the lui and addi t0 of frame: the bytes of the function's locals
+  (require (lt size #65536) 18)
+  [patch at (bor $2B7 (band (add size #2048) $FFFFF000)) #4]
+  [patch (add at #4) (bor $28293 (shl (band size #4095) #20)) #4]
+  (return #0)))
+ ; floating point. rv_fx: bits from register r to f; rv_xf: back; rv_fcon: f = these 64 bits
+ (fn rv_fx (params (f u64) (r u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_r $F2000053 f r #0))))
+ (fn rv_xf (params (r u64) (f u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_r $E2000053 r f #0))))
+ (fn rv_fcon (params (f u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [rv_li #5 v]
+  (return (call rv_fx f #5))))
+ (fn rv_lib (params (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; a call of routine k of emitlib: 1 nan2 2 nan3 5 trig
+  (put st libuse #0 #1)
+  (return (call reloc_call (add #65536 k)))))
+ ; a0 = f0; when f0 is a NaN, the NaN of routine k instead (the operands are still in a0, a1, a2)
+ (fn rv_fresult (params (k u64)) (locals (j u64) (e u64) (discard u64)) (returns u64)
+  (block
+  [rv_r $A2002053 #5 #0 #0]
+  (assign j (call rv_b #0 #5 #0))
+  [rv_xf #10 #0]
+  (assign e (call rv_go))
+  [rv_here j]
+  [rv_lib k]
+  (return (call rv_here e))))
+ ; halt 7 unless the shift count in a1 is below the bits of the type
+ (fn rv_count (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  [rv_li #7 (call width t)]
+  (return (call rv_halt #7 #11 #7 #7))))
+ (fn rv_fit (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; halt 5 unless the 64-bit value in a0 is a value of the type t (1 u8, 2 u32, 6 i32)
+  (if (eq t #6) (block
+   [rv_i $1B #5 #10 #0]
+   (return (call rv_halt #1 #5 #10 #5))) (block))
+  (require (or (eq t #1) (eq t #2)) 22)
+  [rv_i $5013 #5 #10 (call width t)]
+  (return (call rv_halt #1 #5 #0 #5))))
+ ; the bits of a0 or another register without the sign bit
+ (fn rv_abs (params (rd u64) (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  [rv_i $1013 rd r #1]
+  (return (call rv_i $5013 rd rd #1))))
+
+;;; replace rr
+ (fn rr (params (op u64) (d u64) (s u64) (w u64)) (locals (rd u64) (rs u64) (discard u64)) (returns u64)
+  (block
+  (assign rd (call rv_x d))
+  (assign rs (call rv_x s))
+  (if (eq op #137) (block
+   ; mov d, s; with w 0 the low 32 bits alone
+   (if (eq w #1) (block (return (call rv_mv rd rs))) (block))
+   [rv_i $1013 rd rs #32]
+   (return (call rv_i $5013 rd rd #32))) (block))
+  (require (and (not (eq rd #2)) (not (eq rs #2))) 22)
+  (if (eq op #49) (block
+   (require (eq d s) 22)
+   (return (call rv_li rd #0))) (block))
+  (put af kind #0 #1)
+  (put af a #0 rd)
+  (put af b #0 rs)
+  (if (eq op #133) (block
+   (require (eq d s) 22)
+   (put af b #0 #0)
+   (return #0)) (block))
+  (if (eq op #57) (block
+   (return #0)) (block))
+  (if (eq op #1) (block
+   (put af kind #0 #2)
+   (if (eq d s) (block
+    [rv_mv #7 rs]
+    (put af b #0 #7)) (block))
+   (return (call rv_r $33 rd rd rs))) (block))
+  (if (eq op #41) (block
+   (put af kind #0 #3)
+   [rv_r $3033 #7 rd rs]
+   (return (call rv_r $40000033 rd rd rs))) (block))
+  (put af kind #0 #0)
+  (if (eq op #33) (block
+   (return (call rv_r $7033 rd rd rs))) (block))
+  (if (eq op #9) (block
+   (return (call rv_r $6033 rd rd rs))) (block))
+  (require false 22)
+  (return #0)))
+
+;;; replace mulreg
+ (fn mulreg (params (d u64) (s u64)) (locals ) (returns u64)
+  (block
+  ; d = d * s, the low 64 bits
+  (return (call rv_r $2000033 (call rv_x d) (call rv_x d) (call rv_x s)))))
+
+;;; replace imm
+ (fn imm (params (ext u64) (d u64) (v u64)) (locals (rd u64) (r u64) (discard u64)) (returns u64)
+  (block
+  ; d = d op the x86 imm32 v, sign-extended: ext 0 add 1 or 4 and 5 sub 6 xor 7 a comparison
+  (assign rd (call rv_x d))
+  (assign v (call rv_sext v))
+  (if (eq rd #2) (block
+   (require (or (eq ext #0) (eq ext #5)) 22)
+   (if (eq ext #5) (block (assign v (sub #0 v))) (block))
+   (return (call rv_add rd rd v))) (block))
+  (put af a #0 rd)
+  (put af b #0 #7)
+  (put af kind #0 #1)
+  (if (and (eq ext #7) (eq v #0)) (block
+   (put af b #0 #0)
+   (return #0)) (block))
+  [rv_li #7 v]
+  (if (eq ext #7) (block (return #0)) (block))
+  (if (eq ext #0) (block
+   (put af kind #0 #2)
+   (return (call rv_r $33 rd rd #7))) (block))
+  (if (eq ext #5) (block
+   (put af kind #0 #3)
+   [rv_mv #5 #7]
+   [rv_r $3033 #7 rd #5]
+   (return (call rv_r $40000033 rd rd #5))) (block))
+  (put af kind #0 #0)
+  (if (eq ext #1) (block (return (call rv_r $6033 rd rd #7))) (block))
+  (if (eq ext #4) (block (return (call rv_r $7033 rd rd #7))) (block))
+  (require (eq ext #6) 22)
+  (return (call rv_r $4033 rd rd #7))))
+
+;;; replace const
+ (fn const (params (d u64) (v u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_li (call rv_x d) v))))
+
+;;; replace mem
+ (fn mem (params (op u64) (r u64) (base u64) (k u64) (w u64)) (locals (rt u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  (assign rt (call rv_x r))
+  (assign rb (call rv_x base))
+  (assign k (call rv_sext k))
+  ; lea
+  (if (eq op #141) (block
+   (return (call rv_add rt rb k))) (block))
+  (require (not (eq rt #2)) 22)
+  (if (eq op #139) (block
+   (return (call rv_ld (add #2 w) rt rb k))) (block))
+  (if (eq op #137) (block
+   (return (call rv_st (add #2 w) rt rb k))) (block))
+  (if (eq op #136) (block
+   (return (call rv_st #0 rt rb k))) (block))
+  ; add r, [mem] and cmp r, [mem]
+  (require (and (or (eq op #3) (eq op #59)) (eq w #1)) 22)
+  [rv_ld #3 #7 rb k]
+  (put af a #0 rt)
+  (put af b #0 #7)
+  (if (eq op #3) (block
+   (put af kind #0 #2)
+   (return (call rv_r $33 rt rt #7))) (block))
+  (put af kind #0 #1)
+  (return #0)))
+
+;;; replace load8
+ (fn load8 (params (d u64) (base u64) (k u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_ld #0 (call rv_x d) (call rv_x base) (call rv_sext k)))))
+
+;;; replace scale
+ (fn scale (params (r u64) (k u64)) (locals (rd u64) (discard u64)) (returns u64)
+  (block
+  ; r = r * the constant k, the low 64 bits
+  (assign rd (call rv_x r))
+  (if (eq k #8) (block
+   (return (call rv_i $1013 rd rd #3))) (block))
+  [rv_li #5 k]
+  (return (call rv_r $2000033 rd rd #5))))
+
+;;; replace push
+ (fn push (params (r u64)) (locals (rt u64) (discard u64)) (returns u64)
+  (block
+  (assign rt (call rv_x r))
+  (require (not (eq rt #2)) 22)
+  [rv_add #2 #2 (sub #0 #16)]
+  (return (call rv_st #3 rt #2 #0))))
+
+;;; replace pop
+ (fn pop (params (r u64)) (locals (rt u64) (discard u64)) (returns u64)
+  (block
+  (assign rt (call rv_x r))
+  (require (not (eq rt #2)) 22)
+  [rv_ld #3 rt #2 #0]
+  (return (call rv_add #2 #2 #16))))
+
+;;; replace branch
+ (fn branch (params (op u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; 233 a jump, 232 a call, else the x86 condition of a conditional jump; returns the place to fix.
+  ; auipc and jalr on ra, or on t1 without a link; a conditional jump is the opposite branch over them
+  (if (and (not (eq op #233)) (not (eq op #232))) (block
+   [rv_w (call rv_bits (bxor (call rv_acc op) #1) #12)]) (block))
+  (assign at (get st pos #0))
+  (if (eq op #232) (block
+   [le $80E700000097 #8]) (block
+   [le $3006700000317 #8]))
+  (return at)))
+
+;;; replace fix
+ (fn fix (params (at u64) (dest u64)) (locals (d u64) (link u64) (v u64) (discard u64)) (returns u64)
+  (block
+  (if (lt at #1099511627776) (block
+   ; a jump or a call: bit 7 of its first byte is the link
+   (assign d (sub dest at))
+   (assign link (lshr (cast u64 (get output byte at)) #7))
+   (if (lt (add d #1000000) #2000000) (block
+    [patch at (call rv_jbits link d) #4]
+    [patch (add at #4) $13 #4]) (block
+    (if (eq link #1) (block
+     [rv_far at #1 $E7 d]) (block
+     [rv_far at #6 $67 d])))) (return #0)) (block))
+  ; a short branch: its condition is there already
+  (assign at (sub at #1099511627776))
+  (assign d (sub dest at))
+  (require (lt (add d #4096) #8192) 18)
+  (assign v (bor (bor (cast u64 (get output byte at)) (shl (cast u64 (get output byte (add at #1))) #8)) (bor (shl (cast u64 (get output byte (add at #2))) #16) (shl (cast u64 (get output byte (add at #3))) #24))))
+  [patch at (bor (band v $1FFF07F) (call rv_bits #0 d)) #4]
+  (return #0)))
+
+;;; replace dcall
+ (fn dcall (params (f u64)) (locals (off u64) (discard u64)) (returns u64)
+  (block
+  ; a call of one of the module's functions. With (depth N) the count of active calls is a cell
+  ; after the arenas: halt 32 when it is N already; one more during the call.
+  (if (eq (get wp depthn #0) #0) (block
+   (return (call reloc_call f))) (block))
+  (assign off (mul (get wp depthcell #0) #8))
+  [rv_ld #3 #13 #20 off]
+  [rv_li #7 (get wp depthn #0)]
+  [rv_halt #7 #13 #7 #32]
+  [rv_add #13 #13 #1]
+  [rv_st #3 #13 #20 off]
+  [reloc_call f]
+  [rv_ld #3 #13 #20 off]
+  [rv_add #13 #13 (sub #0 #1)]
+  [rv_st #3 #13 #20 off]
+  (return #0)))
+
+;;; replace reloc_data
+ (fn reloc_data (params (d u64) (r u64)) (locals ) (returns u64)
+  (block
+  ; d = the address of the constant bytes of region r
+  (return (call rv_data (call rv_x d) r))))
+
+;;; replace halt
+ (fn halt (params (op u64) (reason u64)) (locals ) (returns u64)
+  (block
+  (return (call rv_haltcc (call rv_acc op) reason))))
+
+;;; replace norm
+ (fn norm (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (eq t #1) (block (return (call rv_i $7013 #10 #10 #255))) (block))
+  (if (eq t #2) (block
+   [rv_i $1013 #10 #10 #32]
+   (return (call rv_i $5013 #10 #10 #32))) (block))
+  ; an i32 is kept sign-extended
+  (if (eq t #6) (block (return (call rv_i $1B #10 #10 #0))) (block))
+  (return #0)))
+
+;;; replace tick
+ (fn tick (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; one step of the fuel, which must be there
+  [rv_halt #0 #19 #0 #8]
+  (return (call rv_add #19 #19 (sub #0 #1)))))
+
+;;; replace float_binary
+ (fn float_binary (params (op u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  ; the left operand in a0, the right one in a1, as bits
+  [rv_fx #0 #10]
+  [rv_fx #1 #11]
+  (if (or (eq op #29029) (eq op #29804)) (block
+   ; feq, flt: 0 when an operand is a NaN
+   (if (eq op #29029) (block [rv_r $A2002053 #10 #0 #1]) (block [rv_r $A2001053 #10 #0 #1]))
+   (return #4)) (block))
+  (if (eq op #6579297) (block (assign code $2000053)) (block))
+  (if (eq op #6452595) (block (assign code $A000053)) (block))
+  (if (eq op #7107949) (block (assign code $12000053)) (block))
+  (if (eq op #1986618470) (block (assign code $1A000053)) (block))
+  (require (not (eq code #0)) 15)
+  [rv_r code #0 #0 #1]
+  [rv_fresult #1]
+  (return #5)))
+
+;;; replace unary_math
+ (fn unary_math (params (op u64) (t u64)) (locals (mode u64) (j u64) (k u64) (discard u64)) (returns u64)
+  (block
+  ; The operand is in a0 (f64 bits, or an integer for itof and utof); the result goes back in a0.
+  (if (or (eq op #1718580329) (eq op #1718580341)) (block
+   (require (or (eq t #3) (and (eq op #1718580329) (not (lt t #6)))) 15)
+   (if (eq op #1718580329) (block [rv_r $D2200053 #0 #10 #0]) (block [rv_r $D2300053 #0 #10 #0]))
+   [rv_xf #10 #0]
+   (return #5)) (block))
+  (require (eq t #5) 15)
+  (if (eq op #500136244070) (block
+   ; fsqrt
+   [rv_mv #11 #10]
+   [rv_fx #0 #10]
+   [rv_r $5A000053 #0 #0 #0]
+   [rv_fresult #1]
+   (return #5)) (block))
+  (if (eq op #1935827302) (block
+   ; fabs: the sign bit off
+   [rv_abs #10 #10]
+   (return #5)) (block))
+  (if (eq op #28556934343126630) (block
+   ; fnegate: the sign bit turned
+   [rv_li #5 $8000000000000000]
+   [rv_r $4033 #10 #10 #5]
+   (return #5)) (block))
+  (if (eq op #1768911974) (block
+   ; truncated toward zero, as a two's-complement word; halt 5 unless -2^63 <= x < 2^63
+   [rv_fx #0 #10]
+   [rv_fcon #1 #4890909195324358656]
+   [rv_r $A2001053 #5 #0 #1]
+   [rv_halt #0 #5 #0 #5]
+   [rv_fcon #1 #14114281232179134464]
+   [rv_r $A2000053 #5 #1 #0]
+   [rv_halt #0 #5 #0 #5]
+   [rv_r $C2201053 #10 #0 #0]
+   (return #3)) (block))
+  ; to an integer: down, up, toward zero, to the nearest with ties to even
+  (assign mode #8)
+  (if (eq op #125822936311398) (block (assign mode #2)) (block))
+  (if (eq op #465624720230) (block (assign mode #3)) (block))
+  (if (eq op #109326067987558) (block (assign mode #1)) (block))
+  (if (eq op #110425579418214) (block (assign mode #0)) (block))
+  (if (lt mode #8) (block
+   ; from 2^52 on a number is an integer already; below, through an integer, with the sign of x
+   [rv_abs #5 #10]
+   [rv_li #7 $4330000000000000]
+   (assign j (call rv_b #7 #5 #7))
+   [rv_fx #0 #10]
+   [rv_r (bor $C2200053 (shl mode #12)) #5 #0 #0]
+   [rv_r $D2200053 #1 #5 #0]
+   [rv_r $22000053 #0 #1 #0]
+   [rv_xf #10 #0]
+   (assign k (call rv_go))
+   [rv_here j]
+   ; a NaN is made quiet
+   [rv_li #7 $7FF0000000000000]
+   (assign j (call rv_b #7 #7 #5))
+   [rv_li #5 $8000000000000]
+   [rv_r $6033 #10 #10 #5]
+   [rv_here j]
+   [rv_here k]
+   (return #5)) (block))
+  (if (eq op #1852404582) (block
+   [rv_li #29 #0]) (block
+   (require (eq op #1936679782) 20)
+   [rv_li #29 #1]))
+  [rv_lib #5]
+  (return #5)))
+
+;;; replace emitlib
+ (fn emitlib (params ) (locals (i u64) (j u64) (k u64) (m u64) (r u64) (discard u64)) (returns u64)
+  (block
+  ; The floating-point routines, once, when the program uses one of them; called with a link in ra.
+  ; nan2: the NaN of an operation: the first operand that is one (a0, then a1), made quiet, or
+  ; else the default NaN, FFF8000000000000. nan3, for ffma: a2 (a), a1 (b), a0 (c)
+  (assign k #1)
+  (while 2 (lt k #3) (block
+   (put al at k (get st pos #0))
+   (assign i #0)
+   (while 3 (lt i (add k #1)) (block
+    (assign r (add i #10))
+    (if (eq k #2) (block (assign r (sub #12 i))) (block))
+    [rv_fx #0 r]
+    [rv_r $A2002053 #5 #0 #0]
+    (assign j (call rv_b #1 #5 #0))
+    [rv_li #5 $8000000000000]
+    [rv_r $6033 #10 r #5]
+    [rv_w $8067]
+    [rv_here j]
+    (assign i (add i #1))))
+   [rv_li #10 #18444492273895866368]
+   [rv_w $8067]
+   (assign k (add k #1))))
+  ; trig: fsin (t4 = 0) or fcos (t4 = 1) of a0, the operations of the other targets in the same
+  ; order. Halt 5 from 1647100 on, and for an infinity or a NaN. f0 x, f1 n as f64, f2 r, f3 w, f4
+  ; and f5 the reduced argument and its tail, f7 its square, f10 the result; t1 n, a3 the exponent
+  (put al at #5 (get st pos #0))
+  [rv_abs #13 #10]
+  [rv_li #7 $413921FC00000000]
+  [rv_halt #7 #13 #7 #5]
+  [rv_i $5013 #13 #13 #52]
+  [rv_fx #0 #10]
+  [rv_fcon #1 #4603909380684499075]
+  [rv_r $12000053 #1 #0 #1]
+  ; n = the nearest integer, ties to even
+  [rv_r $C2200053 #6 #1 #0]
+  [rv_r $D2200053 #1 #6 #0]
+  [rv_fcon #11 #4609753056924401664]
+  [rv_r $12000053 #11 #1 #11]
+  [rv_r $A000053 #2 #0 #11]
+  [rv_fcon #11 #4454258360616903473]
+  [rv_r $12000053 #3 #1 #11]
+  [rv_r $A000053 #4 #2 #3]
+  ; the exponent of the reduced argument: cancelled bits against the operand's
+  [rv_xf #14 #4]
+  [rv_i $1013 #14 #14 #1]
+  [rv_i $5013 #14 #14 #53]
+  [rv_r $40000033 #28 #13 #14]
+  [rv_li #5 #16]
+  (assign j (call rv_b #5 #5 #28))
+  [rv_r $22000053 #6 #2 #2]
+  [rv_fcon #11 #4454258360616747008]
+  [rv_r $12000053 #3 #1 #11]
+  [rv_r $A000053 #2 #6 #3]
+  [rv_fcon #11 #4297306550709743731]
+  [rv_r $12000053 #11 #1 #11]
+  [rv_r $A000053 #12 #6 #2]
+  [rv_r $A000053 #12 #12 #3]
+  [rv_r $A000053 #3 #11 #12]
+  [rv_r $A000053 #4 #2 #3]
+  [rv_xf #14 #4]
+  [rv_i $1013 #14 #14 #1]
+  [rv_i $5013 #14 #14 #53]
+  [rv_r $40000033 #28 #13 #14]
+  [rv_li #5 #49]
+  (assign k (call rv_b #5 #5 #28))
+  [rv_r $22000053 #6 #2 #2]
+  [rv_fcon #11 #4297306550709518336]
+  [rv_r $12000053 #3 #1 #11]
+  [rv_r $A000053 #2 #6 #3]
+  [rv_fcon #11 #4142048980368378305]
+  [rv_r $12000053 #11 #1 #11]
+  [rv_r $A000053 #12 #6 #2]
+  [rv_r $A000053 #12 #12 #3]
+  [rv_r $A000053 #3 #11 #12]
+  [rv_r $A000053 #4 #2 #3]
+  [rv_here j]
+  [rv_here k]
+  [rv_r $A000053 #5 #2 #4]
+  [rv_r $A000053 #5 #5 #3]
+  [rv_r $33 #6 #6 #29]
+  [rv_r $12000053 #7 #4 #4]
+  [rv_i $7013 #5 #6 #1]
+  (assign j (call rv_b #1 #5 #0))
+  ; the sine of the reduced argument
+  [rv_r $12000053 #8 #7 #4]
+  [rv_fcon #9 #4460209850635244924]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #13716528393433619691]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #4523617212983017085]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #13774824197404582357]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #4575957461383575718]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_fcon #11 #4602678819172646912]
+  [rv_r $12000053 #11 #11 #5]
+  [rv_r $12000053 #12 #8 #9]
+  [rv_r $A000053 #11 #11 #12]
+  [rv_r $12000053 #11 #7 #11]
+  [rv_r $A000053 #11 #11 #5]
+  [rv_fcon #12 #13818544856648471881]
+  [rv_r $12000053 #12 #8 #12]
+  [rv_r $A000053 #11 #11 #12]
+  [rv_r $A000053 #10 #4 #11]
+  (assign k (call rv_go))
+  [rv_here j]
+  ; the cosine
+  [rv_fcon #9 #13666448951086692564]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #4477121870137962948]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #13732177093731308205]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #4537941361668330896]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #13787419979223748983]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_fcon #11 #4586165620538955084]
+  [rv_r $2000053 #9 #11 #9]
+  [rv_r $12000053 #9 #7 #9]
+  [rv_r $12000053 #11 #7 #9]
+  [rv_r $12000053 #12 #4 #5]
+  [rv_r $A000053 #11 #11 #12]
+  [rv_fcon #12 #4602678819172646912]
+  [rv_r $12000053 #12 #12 #7]
+  [rv_fcon #13 #4607182418800017408]
+  [rv_xf #14 #4]
+  [rv_abs #14 #14]
+  [rv_li #5 $3FD3333300000000]
+  (assign j (call rv_b #7 #14 #5))
+  [rv_r $A000053 #12 #12 #11]
+  [rv_r $A000053 #10 #13 #12]
+  (assign m (call rv_go))
+  [rv_here j]
+  ; the high word less 2^21, or 3FD20000 when it is above 3FE90000; the low word 0
+  [rv_i $5013 #14 #14 #32]
+  [rv_li #5 $3FE90000]
+  [rv_mv #13 #14]
+  [rv_li #14 $3FD20000]
+  (assign j (call rv_b #6 #5 #13))
+  [rv_li #5 $200000]
+  [rv_r $40000033 #14 #13 #5]
+  [rv_here j]
+  [rv_i $1013 #14 #14 #32]
+  [rv_fx #14 #14]
+  [rv_r $A000053 #13 #13 #14]
+  [rv_r $A000053 #12 #12 #14]
+  [rv_r $A000053 #12 #12 #11]
+  [rv_r $A000053 #10 #13 #12]
+  [rv_here m]
+  [rv_here k]
+  [rv_i $7013 #5 #6 #2]
+  (assign j (call rv_b #0 #5 #0))
+  [rv_r $22001053 #10 #10 #10]
+  [rv_here j]
+  [rv_xf #10 #10]
+  [rv_w $8067]
+  (return #0)))
+
+;;; replace hslot
+ (fn hslot (params (f u64) (i u64)) (locals (n u64) (r u64) (k u64) (discard u64)) (returns u64)
+  (block
+  ; a0 = argument i of host call f: a declared one (pushed, the last on top; s5 is the stack
+  ; pointer after the last push), then the address and the byte length of each reads region, then
+  ; of each writes region. The result is its type
+  (assign n (get wbd argc f))
+  (if (lt i n) (block
+   [rv_ld #3 #10 #21 (mul (sub (sub n #1) i) #16)]
+   (return (get wbp typ (add (get wbd first f) i)))) (block))
+  (assign k (sub i n))
+  (assign r (call wbn (get wbd reads f)))
+  (if (lt (udiv k #2) r) (block
+   (assign r (call wbr (get wbd reads f) (udiv k #2)))) (block
+   (assign r (call wbr (get wbd writes f) (sub (udiv k #2) r)))))
+  (if (eq (band k #1) #1) (block
+   [rv_li #10 (call wabytes r)]) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    [rv_data #10 r]) (block
+    [rv_add #10 #20 (get rg base r)]))))
+  (return #3)))
+
+;;; replace hcall
+ (fn hcall (params (f u64)) (locals (n u64) (m u64) (i u64) (t u64) (off u64) (area u64) (discard u64)) (returns u64)
+  (block
+  ; A host call, by the RISC-V calling convention LP64D: the integers, pointers and lengths go in a0
+  ; to a7, the f64 ones in fa0 to fa7 and then in what is left of a0 to a7, the others on the stack
+  ; in order, 8 bytes each; the result comes in a0 or fa0. s5 and s6 (kept by the callee) hold the
+  ; stack pointer and the function.
+  (assign n (get wbd argc f))
+  (assign m (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))
+  ; the table, then its entry f; 0 in either place halts with 11
+  [rv_ld #3 #22 #20 (mul (get wp hostcell #0) #8)]
+  [rv_halt #0 #22 #0 #11]
+  [rv_ld #3 #22 #22 (mul (sub f #1) #8)]
+  [rv_halt #0 #22 #0 #11]
+  [rv_mv #21 #2]
+  ; the bytes of the stack arguments, to a multiple of 16
+  (assign area (mul (udiv (add (sub (call rv_place f m) #64) #15) #16) #16))
+  (if (lt #0 area) (block
+   [rv_add #2 #2 (sub #0 area)]) (block))
+  ; those on the stack and the f64 ones, by way of a0; then the integers, the first one last
+  (while 64 (lt i m) (block
+   (assign t (call rv_place f i))
+   (if (not (lt t #16)) (block
+    (assign discard (call hslot f i))
+    (if (lt t #64) (block
+     [rv_fx (sub t #6) #10]) (block
+     [rv_st #3 #10 #2 (sub t #64)]))) (block))
+   (assign i (add i #1))))
+  (assign off #8)
+  (while 8 (lt #0 off) (block
+   (assign off (sub off #1))
+   (assign i #0)
+   (while 64 (lt i m) (block
+    (if (eq (call rv_place f i) off) (block
+     (assign discard (call hslot f i))
+     (if (lt #0 off) (block
+      [rv_mv (add off #10) #10]) (block))) (block))
+    (assign i (add i #1))))))
+  ; jalr s6; the arguments dropped
+  [rv_i $67 #1 #22 #0]
+  (if (lt #255 n) (block (require false 18)) (block))
+  [rv_add #2 #21 (mul n #16)]
+  (if (eq (get wbd ret f) #5) (block
+   ; a NaN reaches the program as the default NaN
+   [rv_xf #10 #10]
+   [rv_r $A2002053 #5 #10 #10]
+   (assign t (call rv_b #1 #5 #0))
+   [rv_li #10 #18444492273895866368]
+   [rv_here t]) (block))
+  (if (lt (sub (get wbd writes f) #1) #65535) (block
+   ; exactly one writes region: a count above its byte length halts with 11
+   [rv_li #7 (call wabytes (get wbd writes f))]
+   [rv_halt #6 #7 #10 #11]) (block))
+  (return #0)))
+
+;;; add
+ (fn rv_place (params (f u64) (i u64)) (locals (n u64) (j u64) (ints u64) (floats u64) (off u64) (fl bool) (at u64)) (returns u64)
+  (block
+  ; the place of argument i of host call f: 0 to 7 a0 to a7, 16 to 23 fa0 to fa7, from 64 on the
+  ; stack. Past the last argument: 64 and the bytes the stack arguments take
+  (assign n (get wbd argc f))
+  (while 64 true (block
+   (if (not (lt j (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))) (block
+    (return (add #64 off))) (block))
+   (assign fl (andthen (lt j n) (eq (get wbp typ (add (get wbd first f) j)) #5)))
+   (if (and fl (lt floats #8)) (block
+    (assign at (add #16 floats))
+    (assign floats (add floats #1))) (block
+    (if (lt ints #8) (block
+     (assign at ints)
+     (assign ints (add ints #1))) (block
+     (assign at (add #64 off))
+     (assign off (add off #8))))))
+   (if (eq j i) (block (return at)) (block))
+   (assign j (add j #1))))
+  (return #0)))
+ ; a system call: number n in a7
+ (fn rv_svc (params (n u64)) (locals (discard u64)) (returns u64)
+  (block
+  [rv_li #17 n]
+  (return (call rv_w $73))))
+ (fn sysfns (params ) (locals (i u64) (j u64) (k u64) (m u64) (w u64) (loop u64) (discard u64)) (returns u64)
+  (block
+  ; The system bindings, each once; the host-call convention above. al at is the address of kind
+  ; 1 console_read 2 console_write 3 clock_ms 4 file_read 5 arg_read 6 file_write, from 8 on.
+  ; console_read and console_write(pointer, length): an error is a negative result
+  (while 2 (lt w #2) (block
+   (put al at (add #9 w) (get st pos #0))
+   [rv_mv #12 #11]
+   [rv_mv #11 #10]
+   [rv_li #10 w]
+   [rv_svc (add #63 w)]
+   [rv_w $8067]
+   (assign w (add w #1))))
+  ; clock_ms: clock_gettime(CLOCK_MONOTONIC), seconds * 1000 + nanoseconds / 1000000
+  (put al at #11 (get st pos #0))
+  [rv_add #2 #2 (sub #0 #16)]
+  [rv_li #10 #1]
+  [rv_mv #11 #2]
+  [rv_svc #113]
+  [rv_mv #13 #10]
+  [rv_ld #3 #11 #2 #0]
+  [rv_ld #3 #12 #2 #8]
+  [rv_add #2 #2 #16]
+  [rv_li #10 #0]
+  (assign i (call rv_b #1 #13 #0))
+  [rv_li #14 #1000000]
+  [rv_r $2005033 #12 #12 #14]
+  [rv_li #14 #1000]
+  [rv_r $2000033 #10 #11 #14]
+  [rv_r $33 #10 #10 #12]
+  [rv_here i]
+  [rv_w $8067]
+  ; file_read and file_write(path, path length, bytes, length): the last path byte must be NUL.
+  ; Openat, one read or write, close. An invalid path or an error gives 0
+  (assign w #0)
+  (while 2 (lt w #2) (block
+   (put al at (add #12 (mul w #2)) (get st pos #0))
+   [rv_mv #28 #12]
+   [rv_mv #29 #13]
+   (assign i (call rv_b #0 #11 #0))
+   [rv_r $33 #14 #10 #11]
+   [rv_ld #0 #14 #14 (sub #0 #1)]
+   (assign j (call rv_b #1 #14 #0))
+   [rv_mv #11 #10]
+   [rv_li #10 (sub #0 #100)]
+   (if (eq w #0) (block [rv_li #12 #0]) (block [rv_li #12 #577]))
+   [rv_li #13 (mul w #420)]
+   [rv_svc #56]
+   (assign k (call rv_b #4 #10 #0))
+   [rv_mv #30 #10]
+   [rv_mv #11 #28]
+   [rv_mv #12 #29]
+   [rv_svc (add #63 w)]
+   [rv_mv #28 #10]
+   [rv_mv #10 #30]
+   [rv_svc #57]
+   ; the count, 0 for a negative one
+   [rv_mv #10 #28]
+   (assign m (call rv_b #5 #10 #0))
+   [rv_here i]
+   [rv_here j]
+   [rv_here k]
+   [rv_li #10 #0]
+   [rv_here m]
+   [rv_w $8067]
+   (assign w (add w #1))))
+  ; arg_read(index, bytes, capacity), without argv[0]: the bytes copied with the final NUL, or 0
+  ; when the argument is absent or does not fit. The cell argcell holds the first stack pointer
+  (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+   (put al at #13 (get st pos #0))
+   [rv_ld #3 #14 #20 (mul (get wp argcell #0) #8)]
+   [rv_ld #3 #13 #14 #0]
+   [rv_li #5 #4294967295]
+   (assign i (call rv_b #7 #10 #5))
+   [rv_add #10 #10 #1]
+   (assign j (call rv_b #7 #10 #13))
+   ; a4 = the argument's bytes
+   [rv_i $1013 #5 #10 #3]
+   [rv_r $33 #14 #14 #5]
+   [rv_ld #3 #14 #14 #8]
+   [rv_li #10 #0]
+   (assign loop (get st pos #0))
+   (assign k (call rv_b #7 #10 #12))
+   [rv_r $33 #5 #14 #10]
+   [rv_ld #0 #13 #5 #0]
+   [rv_add #10 #10 #1]
+   [fix (call rv_b #1 #13 #0) loop]
+   ; it fits: copied from the last byte to the first
+   [rv_mv #28 #10]
+   (assign loop (get st pos #0))
+   [rv_add #28 #28 (sub #0 #1)]
+   [rv_r $33 #5 #14 #28]
+   [rv_ld #0 #13 #5 #0]
+   [rv_r $33 #5 #11 #28]
+   [rv_st #0 #13 #5 #0]
+   [fix (call rv_b #1 #28 #0) loop]
+   [rv_w $8067]
+   [rv_here i]
+   [rv_here j]
+   [rv_here k]
+   [rv_li #10 #0]
+   [rv_w $8067]) (block))
+  (return #0)))
+
+;;; replace hmxcsr
+ (fn hmxcsr (params (ext u64) (off u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace sys
+ (fn sys (params (n u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; a system call of the growable run time: n is the x86-64 number, the arguments are in the
+  ; x86-64 registers 7, 6, 2, 10, 8, 9; the result in a0
+  (if (eq n #0) (block (assign k #63)) (block))
+  (if (eq n #1) (block (assign k #64)) (block))
+  (if (eq n #9) (block (assign k #222)) (block))
+  (if (eq n #25) (block (assign k #216)) (block))
+  (if (eq n #60) (block (assign k #94)) (block))
+  (require (not (eq k #0)) 22)
+  [rv_mv #10 #29]
+  [rv_mv #11 #28]
+  [rv_mv #13 #26]
+  [rv_mv #14 #30]
+  [rv_mv #15 #31]
+  (return (call rv_svc k))))
+
+;;; replace emit_linux_x11
+ (fn emit_linux_x11 (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emit_linux_native_exec
+ (fn emit_linux_native_exec (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace stack_probe
+ (fn stack_probe (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace binary
+ (fn binary (params (op u64) (t u64) (u u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  (require (eq t u) 15)
+  (if (or (eq op #6581857) (eq op #29295)) (block
+   (require (eq t #4) 15)) (block
+   (if (not (eq op #29029)) (block
+    (require (not (eq t #4)) 15)) (block))))
+  ; the right operand to a1, the left one from the stack to a0
+  [mov #1 #0]
+  [pop #0]
+  (if (eq t #5) (block
+   (return (call float_binary op))) (block))
+  ; udiv, urem and lshr are unsigned only; the signed operators have their own code
+  (if (or (or (eq op #1986618485) (eq op #1835364981)) (eq op #1919447916)) (block
+   (require (lt t #6) 15)) (block))
+  (if (call r6op op) (block
+   (return (call r6binary op t))) (block))
+  (if (eq op #29029) (block
+   [rv_r $40000033 #10 #10 #11]
+   [rv_i $3013 #10 #10 #1]
+   (return #4)) (block))
+  (if (eq op #29804) (block
+   ; lt: unsigned below type 6, signed from it
+   (if (lt t #6) (block [rv_r $3033 #10 #10 #11]) (block [rv_r $2033 #10 #10 #11]))
+   (return #4)) (block))
+  (if (or (eq op #1986618485) (eq op #1835364981)) (block
+   ; udiv, urem: halt 6 on a zero divisor
+   [rv_halt #0 #11 #0 #6]
+   (if (eq op #1835364981) (block [rv_r $2007033 #10 #10 #11]) (block [rv_r $2005033 #10 #10 #11]))
+   (return t)) (block))
+  (if (or (eq op #7104627) (eq op #1919447916)) (block
+   ; shl, lshr: halt 7 unless the count is below the bits of the type
+   [rv_count t]
+   (assign code $1033)
+   (if (eq op #1919447916) (block (assign code $5033)) (block))) (block
+   (if (eq op #7107949) (block (assign code $2000033)) (block))
+   (if (eq op #6579297) (block (assign code $33)) (block))
+   (if (eq op #6452595) (block (assign code $40000033)) (block))
+   (if (or (eq op #1684955490) (eq op #6581857)) (block (assign code $7033)) (block))
+   (if (or (eq op #7499618) (eq op #29295)) (block (assign code $6033)) (block))
+   (if (eq op #1919907938) (block (assign code $4033)) (block))
+   (require (not (eq code #0)) 15)))
+  [rv_r code #10 #10 #11]
+  [norm t]
+  (return t)))
+
+;;; replace r6binary
+ (fn r6binary (params (op u64) (t u64)) (locals (j u64) (discard u64)) (returns u64)
+  (block
+  (if (eq op #1919447905) (block
+   ; ashr
+   (require (not (lt t #6)) 15)
+   [rv_count t]
+   [rv_r $40005033 #10 #10 #11]
+   (return t)) (block))
+  (if (or (eq op #1986618483) (eq op #1835364979)) (block
+   ; sdiv, srem: halt 6 on a zero divisor
+   (require (not (lt t #6)) 15)
+   [rv_halt #0 #11 #0 #6]
+   (if (eq op #1835364979) (block
+    ; the least value by -1: the remainder is 0
+    [rv_r $2006033 #10 #10 #11]
+    (return t)) (block))
+   ; the one quotient that does not fit is the least value by -1 (halt 5)
+   (if (eq t #6) (block
+    [rv_r $2004033 #10 #10 #11]
+    [rv_fit #6]) (block
+    [rv_li #5 (sub #0 #1)]
+    (assign j (call rv_b #1 #11 #5))
+    [rv_li #5 $8000000000000000]
+    [rv_halt #0 #10 #5 #5]
+    [rv_here j]
+    [rv_r $2004033 #10 #10 #11]))
+   (return t)) (block))
+  ; cadd csub cmul: halt 5 when the exact result does not fit the type
+  (require (and (not (eq t #4)) (not (eq t #5))) 15)
+  (if (or (eq t #3) (eq t #7)) (block
+   (if (eq op #1819635043) (block
+    (if (eq t #3) (block
+     [rv_r $2003033 #12 #10 #11]
+     [rv_li #5 #0]) (block
+     [rv_r $2001033 #12 #10 #11]))
+    [rv_r $2000033 #10 #10 #11]
+    (if (not (eq t #3)) (block
+     [rv_i $40005013 #5 #10 #63]) (block))
+    [rv_halt #1 #12 #5 #5]
+    (return t)) (block))
+   (require (or (eq op #1684300131) (eq op #1651864419)) 15)
+   ; a2 = the left operand, a0 the result
+   [rv_mv #12 #10]
+   (if (eq op #1684300131) (block [rv_r $33 #10 #10 #11]) (block [rv_r $40000033 #10 #10 #11]))
+   (if (eq t #3) (block
+    (if (eq op #1684300131) (block [rv_halt #6 #10 #12 #5]) (block [rv_halt #6 #12 #11 #5]))
+    (return t)) (block))
+   ; signed: the operands' signs (for a difference, turned) are equal and the result's is another
+   [rv_r $4033 #5 #12 #10]
+   (if (eq op #1684300131) (block [rv_r $4033 #13 #11 #10]) (block [rv_r $4033 #13 #12 #11]))
+   [rv_r $7033 #5 #5 #13]
+   [rv_halt #4 #5 #0 #5]
+   (return t)) (block))
+  ; u8, u32 and i32: the exact result in 64 bits, then it must be a value of the type
+  (if (eq op #1684300131) (block
+   [rv_r $33 #10 #10 #11]) (block
+   (if (eq op #1651864419) (block
+    [rv_r $40000033 #10 #10 #11]) (block
+    (require (eq op #1819635043) 15)
+    [mulreg #0 #1]))))
+  [rv_fit t]
+  (return t)))
+
+;;; replace word_cells
+ (fn word_cells (params (stride u64) (store bool) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; a0 points at the field of the last of n cells. getword: a0 = sum cell[at+i] << 8i.
+  ; putword: the value is in a0 and the pointer in a1; one byte to each cell.
+  (if store (block
+   (while 8 (lt i n) (block
+    [rv_st #0 #10 #11 (sub (mul i stride) (mul (sub n #1) stride))]
+    [rv_i $5013 #10 #10 #8]
+    (assign i (add i #1))))) (block
+   [mov #1 #0]
+   [rv_li #10 #0]
+   (assign i n)
+   (while 8 (lt #0 i) (block
+    (assign i (sub i #1))
+    [rv_ld #0 #13 #11 (sub (mul i stride) (mul (sub n #1) stride))]
+    [rv_i $1013 #10 #10 #8]
+    [rv_r $6033 #10 #10 #13]))))
+  (return #0)))
+
+;;; replace pwordget
+ (fn pwordget (params (p u64) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; a0 points at the last of n bytes of a byte parameter, one byte a cell: a0 = their value, low
+  ; byte first. a1 walks down by the bytes a cell takes (a2, the high half of the bound word).
+  [mov #1 #0]
+  [rv_ld #2 #12 #8 (call rv_sext (add (get vr offset (call pv p)) #4))]
+  [rv_li #10 #0]
+  (while 8 (lt i n) (block
+   [rv_ld #0 #13 #11 #0]
+   [rv_i $1013 #10 #10 #8]
+   [rv_r $6033 #10 #10 #13]
+   [rv_r $40000033 #11 #11 #12]
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace pwordput
+ (fn pwordput (params (p u64) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the value is in a0 and a1 points at the last of n bytes of a byte parameter: one byte to each
+  ; cell, the highest first
+  [rv_ld #2 #12 #8 (call rv_sext (add (get vr offset (call pv p)) #4))]
+  (assign i n)
+  (while 8 (lt #0 i) (block
+   (assign i (sub i #1))
+   [rv_i $5013 #13 #10 (mul i #8)]
+   [rv_st #0 #13 #11 #0]
+   [rv_r $40000033 #11 #11 #12]))
+  (return #0)))
+
+;;; replace cbytes
+ (fn cbytes (params (ref u64) (step u64) (to u64)) (locals (v u64) (s u64) (discard u64)) (returns u64)
+  (block
+  ; a copy of bytes: a0 is the index of the first byte in the byte region ref and a2 the count.
+  ; The count must not pass the bound, nor the index the bound less the count: halt 4. Then
+  ; register to holds the address of the first byte and register step (t5 or t6) the bytes from
+  ; one byte of the region to the next, 8 in a stream and 1 in a byte arena or constant.
+  (if (lt #4611686018427387903 ref) (block
+   (assign v (call pv ref))
+   [rv_ld #2 #11 #8 (call rv_sext (get vr offset v))]
+   [rv_ld #2 step #8 (call rv_sext (add (get vr offset v) #4))]) (block
+   (if (eq ref #1) (block
+    [mov #1 #13]) (block
+    [rv_li #11 (get rg capacityv ref)]))
+   (assign s #8)
+   (if (eq (get rg packed ref) #1) (block
+    (assign s #1)) (block))
+   [rv_li step s]))
+  [rv_halt #6 #11 #12 #4]
+  [rv_r $40000033 #11 #11 #12]
+  [rv_halt #6 #11 #10 #4]
+  [rv_r $2000033 #10 #10 step]
+  (if (lt #4611686018427387903 ref) (block
+   [rv_ld #3 #13 #8 (call rv_sext (get vr offset (add v #1)))]
+   [rv_r $33 to #10 #13]) (block
+   (if (not (eq (get wrd node ref) #0)) (block
+    [rv_data #13 ref]
+    [rv_r $33 to #10 #13]) (block
+    [rv_r $33 to #10 #20]
+    (if (not (eq (get rg base ref) #0)) (block
+     [rv_add to to (get rg base ref)]) (block))))))
+  (return #0)))
+
+;;; replace lcopy
+ (fn lcopy (params (n u64)) (locals (c u64) (d u64) (s u64) (x u64) (fwd u64) (loop u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; (copy DST DI SRC SI), a whole record, and (copy DST DI SRC SI COUNT), COUNT bytes.
+  ; The operands are evaluated left to right, then both places are checked (halt 4), then the
+  ; fuel beyond the statement's 1 is taken (1 for every full 64 bytes; halt 8), then the bytes
+  ; move. Not in the compiler itself, whose cells are not addressed from s4.
+  (put st diag #0 (get src at n))
+  (assign c (call count n))
+  (require (and (or (eq c #5) (eq c #6)) (eq (get dyn enabled #0) #0)) 16)
+  (assign d (call cregion (call nth n #1) (eq c #5) true))
+  (assign s (call cregion (call nth n #3) (eq c #5) false))
+  (if (eq c #5) (block
+   (put st diag #0 (get src at (call nth n #3)))
+   (require (call csame d s) 15)) (block))
+  (require (eq (call expression (call nth n #2)) #3) 15)
+  [push #0]
+  (require (eq (call expression (call nth n #4)) #3) 15)
+  (if (eq c #5) (block
+   ; the source record's address to t3, the destination's to t4; a1 cells
+   [caddr s]
+   [mov #6 #0]
+   [pop #0]
+   [caddr d]
+   [mov #7 #0]
+   (assign c (call ccells d))
+   (assign x (lshr c #3))
+   (if (lt #0 x) (block
+    [imm #7 #14 x]
+    [halt #130 #8]
+    [rv_add #19 #19 (sub #0 x)]) (block))
+   [rv_li #11 c]
+   (assign loop (get st pos #0))
+   [rv_ld #3 #13 #28 #0]
+   [rv_st #3 #13 #29 #0]
+   [rv_add #28 #28 #8]
+   [rv_add #29 #29 #8]
+   [rv_add #11 #11 (sub #0 #1)]
+   [fix (call rv_b #1 #11 #0) loop]
+   (return #0)) (block))
+  [push #0]
+  (require (eq (call expression (call nth n #5)) #3) 15)
+  ; a2 the count; the source to t3 with its step in t5, the destination to t4 with t6
+  [mov #2 #0]
+  [pop #0]
+  [cbytes s #30 #28]
+  [pop #0]
+  [cbytes d #31 #29]
+  ; the fuel: 1 for every full 64 bytes
+  [rv_i $5013 #10 #12 #6]
+  [rv_halt #6 #19 #10 #8]
+  [rv_r $40000033 #19 #19 #10]
+  ; as if through a buffer: when the destination lies above the source the bytes go from the
+  ; last to the first
+  (assign fwd (call rv_b #7 #28 #29))
+  [rv_add #10 #12 (sub #0 #1)]
+  [rv_r $2000033 #5 #10 #30]
+  [rv_r $33 #28 #28 #5]
+  [rv_r $2000033 #5 #10 #31]
+  [rv_r $33 #29 #29 #5]
+  [rv_r $40000033 #30 #0 #30]
+  [rv_r $40000033 #31 #0 #31]
+  [rv_here fwd]
+  (assign loop (get st pos #0))
+  (assign done (call rv_b #0 #12 #0))
+  [rv_ld #0 #10 #28 #0]
+  [rv_st #0 #10 #29 #0]
+  [rv_r $33 #28 #28 #30]
+  [rv_r $33 #29 #29 #31]
+  [rv_add #12 #12 (sub #0 #1)]
+  [fix (call rv_go) loop]
+  [rv_here done]
+  (return #0)))
+
+;;; replace callfin
+ (fn callfin (params (f u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the arguments are on the stack, 16 bytes each (a region parameter is two words); the callee
+  ; reads them there, and they are dropped after the call
+  (assign i (get funs words f))
+  [dcall f]
+  (if (lt #0 i) (block
+   [rv_add #2 #2 (mul #16 i)]) (block))
+  (return #0)))
+
+;;; replace epilogue
+ (fn epilogue (params ) (locals (discard u64)) (returns u64)
+  (block
+  [rv_mv #2 #8]
+  [rv_ld #3 #8 #2 #0]
+  [rv_ld #3 #1 #2 #8]
+  [rv_add #2 #2 #16]
+  [rv_w $8067]
+  (return #0)))
+
+;;; replace frame
+ (fn frame (params ) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; ra and s0 on the stack; s0 = sp; sp less the bytes of the locals (lui and addi t0, fixed later)
+  [rv_add #2 #2 (sub #0 #16)]
+  [rv_st #3 #8 #2 #0]
+  [rv_st #3 #1 #2 #8]
+  [rv_mv #8 #2]
+  (assign at (get st pos #0))
+  [le #0 #8]
+  [rv_r $40000033 #2 #2 #5]
+  (return at)))
+
+;;; replace resolve_relocs
+ (fn resolve_relocs (params ) (locals (i u64) (f u64) (at u64) (rd u64) (discard u64)) (returns u64)
+  (block
+  (assign i #1)
+  (while 150000000 (not (lt (get st relocs #0) i)) (block
+   (assign f (get rl target i))
+   (assign at (get rl at i))
+   (if (lt #131072 f) (block
+    (assign rd (lshr at #40))
+    (assign at (band at #1099511627775))
+    [rv_far at rd (bor $13 (shl rd #7)) (sub (get wda at (sub f #131072)) at)]) (block
+    (if (lt #65536 f) (block
+     (require (lt f #65552) 22)
+     [fix at (get al at (sub f #65536))]) (block
+     (require (lt #0 f) 22)
+     (require (lt #0 (get funs offset f)))
+     [fix at (get funs offset f)]))))
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (initial u64) (k u64) (arena_size u64) (raw_size u64) (total u64) (loop u64) (j u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; The program: the halts (exit with the reason), then the start: an anonymous zeroed mapping for
+  ; the cells and the raw bytes, all of stdin read into the raw bytes (one byte more than
+  ; (input N): exit 2), each byte to a cell, the fuel, the entry function, its result checked
+  ; against (output N) (halt 11), each output cell to a raw byte, written to stdout, exit 0.
+  ; System calls: read 63, write 64, exit_group 94, mmap 222.
+  (put st pos #0 #4096)
+  (assign initial (call branch #233))
+  (while 33 (lt k #33) (block
+   (put halts offset k (get st pos #0))
+   [rv_li #10 k]
+   [rv_svc #94]
+   (assign k (add k #1))))
+  (if (eq (get wp system #0) #1) (block
+   ; a window and the execution of x86-64 code are not in this target
+   (require (and (eq (get wp window #0) #0) (eq (get wp nativeexec #0) #0)) 22)
+   (assign discard (call sysfns))) (block))
+  [rv_here initial]
+  (assign arena_size (mul (get st cells #0) #8))
+  (assign raw_size (add (get st ni #0) #1))
+  (if (lt raw_size (get st no #0)) (block
+   (assign raw_size (get st no #0))) (block))
+  (assign total (mul (udiv (add (add arena_size raw_size) #15) #16) #16))
+  (require (not (lt #40000000 total)))
+  ; s4 = mmap(0, total, read|write, private|anonymous, -1, 0); an address above -4096 is an error
+  [rv_li #10 #0]
+  [rv_li #11 total]
+  [rv_li #12 #3]
+  [rv_li #13 #34]
+  [rv_li #14 (sub #0 #1)]
+  [rv_li #15 #0]
+  [rv_svc #222]
+  [rv_li #5 (sub #0 #4096)]
+  [rv_halt #6 #5 #10 #3]
+  [mov #12 #0]
+  [rv_li #18 #0]
+  (if (eq (get wp system #0) #1) (block
+   ; a system program reads its input itself. The first stack pointer goes to its cell, then the
+   ; table of the bindings to the cells after hostcell
+   (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+    [rv_st #3 #2 #20 (mul (get wp argcell #0) #8)]) (block))
+   [rv_add #11 #20 (mul (add (get wp hostcell #0) #1) #8)]
+   [rv_st #3 #11 #20 (mul (get wp hostcell #0) #8)]
+   (assign k #1)
+   (while 256 (not (lt (get wp binds #0) k)) (block
+    (assign j k)
+    (if (and (lt #2 k) (eq (get wp system2 #0) #1)) (block
+     (assign j (get wbd syskind k))) (block))
+    (require (and (lt #0 j) (lt j #7)) 22)
+    (assign done (get st pos #0))
+    [le #0 #8]
+    [rv_far done #10 $513 (sub (get al at (add #8 j)) done)]
+    [rv_st #3 #10 #11 (mul (sub k #1) #8)]
+    (assign k (add k #1))))) (block
+   ; s6 = the raw bytes
+   [rv_add #22 #20 arena_size]
+   [rv_li #21 (add (get st ni #0) #1)]
+   (assign loop (get st pos #0))
+   [rv_li #10 #0]
+   [rv_r $33 #11 #22 #18]
+   [rv_r $40000033 #12 #21 #18]
+   [rv_svc #63]
+   [rv_halt #4 #10 #0 #3]
+   (assign done (call rv_b #0 #10 #0))
+   [rv_r $33 #18 #18 #10]
+   [rv_halt #0 #18 #21 #2]
+   [fix (call rv_go) loop]
+   [rv_here done]
+   ; each input byte to its cell
+   [rv_li #14 #0]
+   [rv_mv #15 #20]
+   (assign loop (get st pos #0))
+   (assign done (call rv_b #7 #14 #18))
+   [rv_r $33 #5 #22 #14]
+   [rv_ld #0 #13 #5 #0]
+   [rv_st #3 #13 #15 #0]
+   [rv_add #15 #15 #8]
+   [rv_add #14 #14 #1]
+   [fix (call rv_go) loop]
+   [rv_here done]))
+  [rv_li #19 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11
+  [rv_li #7 (get st no #0)]
+  [rv_halt #6 #7 #10 #11]
+  [mov #11 #0]
+  [rv_add #22 #20 arena_size]
+  [rv_add #21 #20 (get rg base #2)]
+  [rv_li #14 #0]
+  (assign loop (get st pos #0))
+  (assign done (call rv_b #7 #14 #27))
+  [rv_ld #3 #13 #21 #0]
+  [rv_r $33 #5 #22 #14]
+  [rv_st #0 #13 #5 #0]
+  [rv_add #21 #21 #8]
+  [rv_add #14 #14 #1]
+  [fix (call rv_go) loop]
+  [rv_here done]
+  [rv_li #21 #0]
+  (assign loop (get st pos #0))
+  [rv_halt #7 #21 #27 #0]
+  [rv_li #10 #1]
+  [rv_r $33 #11 #22 #21]
+  [rv_r $40000033 #12 #27 #21]
+  [rv_svc #64]
+  [rv_halt #5 #0 #10 #3]
+  [rv_r $33 #21 #21 #10]
+  [fix (call rv_go) loop]
+  (return #0)))
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; ELF64, little-endian, EM_RISCV, the LP64D ABI; one read+execute segment, the whole file, loaded at
+  ; 4 MiB (the code starts at file offset 4096); PT_GNU_STACK read+write
+  [patch #0 $00010102464C457F #8]
+  [patch #16 #2 #2]
+  [patch #18 #243 #2]
+  [patch #20 #1 #4]
+  [patch #24 #4198400 #8]
+  [patch #32 #64 #8]
+  [patch #48 #4 #4]
+  [patch #52 #64 #2]
+  [patch #54 #56 #2]
+  [patch #56 #2 #2]
+  [patch #58 #64 #2]
+  [patch #64 #1 #4]
+  [patch #68 #5 #4]
+  [patch #80 #4194304 #8]
+  [patch #88 #4194304 #8]
+  [patch #96 (get st pos #0) #8]
+  [patch #104 (get st pos #0) #8]
+  [patch #112 #4096 #8]
+  [patch #120 #1685382481 #4]
+  [patch #124 #6 #4]
+  [patch #168 #16 #8]
+  (return (get st pos #0))))
+
+;;; patch emitgrow
+;;; old
+  (assign discard (call b (u64 195)))
+;;; new
+  [rv_w $8067]
+;;; end
+
+;;; patch runtime_dynamic
+;;; old
+   (assign discard (call b (u64 15)))
+   (assign discard (call b (u64 11)))
+;;; new
+;;; end
+
+;;; patch lowerfn
+;;; old
+   (if (lt (u64 6) argc) (block
+;;; new
+   (if (lt (u64 0) argc) (block
+;;; end
+
+;;; patch lowerfn
+;;; old
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 16) (mul (u64 8) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; new
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 16) (mul (u64 16) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; end
+
+;;; patch lowerfn
+;;; old
+  (assign discard (call patch framefix size (u64 8)))
+;;; new
+  (assign discard (call rv_framesize framefix size))
+;;; end
+
+;;; patch expression
+;;; old
+       (assign discard (call b (u64 72)))
+       (assign discard (call b (u64 247)))
+       (assign discard (call b (u64 208)))) (block
+;;; new
+       [rv_i $4013 #10 #10 (sub #0 #1)]) (block
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 3238300488) (u64 4)))
+;;; new
+         ; a0 = the cell a0 of those at a1
+         [rv_i $1013 #10 #10 #3]
+         [rv_r $33 #10 #10 #11]
+         [rv_ld #3 #10 #10 #0]
+;;; end
+
+;;; patch lputa
+;;; old
+  (assign discard (call le (u64 3238301000) (u64 4)))
+;;; new
+  ; a0 = a1 + 8 * a0
+  [rv_i $1013 #10 #10 #3]
+  [rv_r $33 #10 #10 #11]
+;;; end
+
+;;; patch paddress
+;;; old
+   (assign discard (call le (u64 552190280) (u64 4)))
+;;; new
+   ; the high half of a1
+   [rv_i $5013 #11 #11 #32]
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 1101243094148270182) (u64 8)))
+   (assign discard (call le (u64 14181956238507952494) (u64 8)))
+   (assign discard (call le (u64 9083558579872070114) (u64 8)))
+   (assign discard (call b (u64 208)))
+;;; new
+         ; a1 = b, a2 = a, a0 = c: f0 = c + a * b with one rounding: fmadd.d f0, f2, f1, f0
+         [rv_fx #0 #10]
+         [rv_fx #1 #11]
+         [rv_fx #2 #12]
+         [rv_w $2110043]
+         [rv_fresult #2]
+;;; end

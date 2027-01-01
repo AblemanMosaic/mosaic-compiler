@@ -1,5 +1,13 @@
 # Mosaic Compiler changelog
 
+## r038
+
+- New target `riscv64-linux`: static 64-bit RISC-V Linux programs from the whole language, `f64`, system
+  programs and host calls included. The compiler itself runs on RISC-V and compiles its own source to
+  the same bytes. Tested under `qemu-riscv64`, not yet on a processor. See
+  [RISCV64-TARGET.md](RISCV64-TARGET.md).
+- On RISC-V Linux the command line builds for it by default; `--refusal-exit N` covers it.
+
 ## r037
 
 - New target `arm64-windows`: PE programs for Windows on ARM, system programs included, with imports of

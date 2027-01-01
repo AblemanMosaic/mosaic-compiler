@@ -9,13 +9,14 @@ import {wasmCompiler, compileWith, SOURCE} from "./bootstrap.mjs";
 
 const sha256 = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 export const ENGINES = Object.freeze(["native", "hosted", "compare"]);
-export const TARGETS = Object.freeze(["win64", "linux", "armv7-linux", "riscv32-linux", "xtensa-linux", "esp32", "pico2", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows", "wasm"]);
+export const TARGETS = Object.freeze(["win64", "linux", "armv7-linux", "riscv32-linux", "riscv64-linux", "xtensa-linux", "esp32", "pico2", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows", "wasm"]);
 // The compiler source that writes each target. All but the one of win64 and linux are generated, by
-// tools/make-armv7.mjs, make-riscv32.mjs, make-xtensa.mjs, make-esp32.mjs, make-pico2.mjs and
-// make-arm64.mjs.
+// tools/make-armv7.mjs, make-riscv32.mjs, make-riscv64.mjs, make-xtensa.mjs, make-esp32.mjs,
+// make-pico2.mjs and make-arm64.mjs.
 const writerSource = target => target === "linux" ? "source/growable-compiler-v1.hlir" :
   target === "armv7-linux" ? "source/armv7-growable-compiler-v1.hlir" :
   target === "riscv32-linux" ? "source/riscv32-growable-compiler-v1.hlir" :
+  target === "riscv64-linux" ? "source/riscv64-growable-compiler-v1.hlir" :
   target === "xtensa-linux" ? "source/xtensa-growable-compiler-v1.hlir" :
   target === "esp32" ? "source/esp32-growable-compiler-v1.hlir" :
   target === "pico2" ? "source/pico2-growable-compiler-v1.hlir" :
@@ -26,7 +27,8 @@ const writerSource = target => target === "linux" ? "source/growable-compiler-v1
 // The target of the programs this computer runs, and so of the native compiler in build/.
 export const nativeHostTarget = () => process.platform === "win32" ? process.arch === "arm64" ? "arm64-windows" : "win64" :
   process.platform === "darwin" && process.arch === "arm64" ? "arm64-macos" :
-  process.platform !== "linux" ? null : process.arch === "arm64" ? "arm64-linux" : "linux";
+  process.platform !== "linux" ? null : process.arch === "arm64" ? "arm64-linux" :
+  process.arch === "riscv64" ? "riscv64-linux" : "linux";
 
 export function defaultNativeCompiler(root) {
   const name = process.platform === "win32" ? "mosaic-compiler.exe" : process.platform === "darwin" ? "mosaic-compiler-macos" : "mosaic-compiler-linux";
@@ -76,6 +78,8 @@ function outputMagic(input, target) {
 const HALT_ENTRIES = {
   "armv7-linux": {load: code => 0xe3a00000 + code, rest: [0xe3a070f8, 0xef000000]},
   "riscv32-linux": {load: code => 0x00000513 + code * 0x100000, rest: [0x05e00893, 0x00000073]},
+  // after a jump of two instructions
+  "riscv64-linux": {first: 4104, load: code => 0x00000513 + code * 0x100000, rest: [0x05e00893, 0x00000073]},
   // movi a6, code; movi a2, 119; syscall; three bytes each, and three to align the next entry
   "xtensa-linux": {load: code => (0x2200a062 + code * 0x10000) >>> 0, rest: [0x500077a0, 0x00000000]},
   "arm64-linux": {load: code => 0xd2800000 + code * 32, rest: [0xd2800bc8, 0xd4000001]},
@@ -83,9 +87,9 @@ const HALT_ENTRIES = {
 export const hasRefusalExit = target => Object.hasOwn(HALT_ENTRIES, target);
 export function refusalExit(program, status, target) {
   if (!Number.isInteger(status) || status < 1 || status > 255) throw new Error("--refusal-exit takes 1..255");
-  const out = Buffer.from(program), {load, rest} = HALT_ENTRIES[target];
+  const out = Buffer.from(program), {load, rest, first = 4100} = HALT_ENTRIES[target];
   for (let code = 0; code < 33; code++) {
-    const at = 4100 + 12 * code;
+    const at = first + 12 * code;
     if (out.length < at + 12 || out.readUInt32LE(at) !== load(code) || out.readUInt32LE(at + 4) !== rest[0] ||
         out.readUInt32LE(at + 8) !== rest[1]) throw new Error(`not a program of the ${target} target: halt entry ${code}`);
     if (code >= 12 && code <= 31) out.writeUInt32LE(load(status), at);
@@ -114,7 +118,7 @@ export function compilerEngine(root, target, mode = "hosted", compilerPath = nul
   const hosted = mode === "native" ? null : wasmCompiler(root, writerSource(target));
   let native = null, dispose = () => {};
   if (mode !== "hosted") {
-    if (!nativeHostTarget()) throw new Error("native engine needs Windows or Linux, x64 or ARM64, or a Mac with Apple silicon");
+    if (!nativeHostTarget()) throw new Error("native engine needs Windows or Linux, x64 or ARM64, RISC-V Linux, or a Mac with Apple silicon");
     const hostCompiler = compilerPath ? path.resolve(compilerPath) : defaultNativeCompiler(root);
     if (!fs.existsSync(hostCompiler))
       throw new Error(`native compiler missing at ${hostCompiler}; build it explicitly or pass --compiler PATH`);

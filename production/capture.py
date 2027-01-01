@@ -88,7 +88,7 @@ def capture(path,values,src=None):
 if __name__=='__main__':
     stats=collections.Counter();hits=collections.Counter()
     vals=json.loads((ROOT/'build/projection.json').read_bytes())
-    paths=sorted(p.relative_to(ROOT).as_posix() for folder in ('source','native','production') for p in (ROOT/folder).glob('*.hlir') if not p.name.startswith(('armv7-','riscv32-','xtensa-','esp32-','pico2-','thumb-','arm64-','softfloat-','f64-library')))
+    paths=sorted(p.relative_to(ROOT).as_posix() for folder in ('source','native','production') for p in (ROOT/folder).glob('*.hlir') if not p.name.startswith(('armv7-','riscv32-','riscv64-','xtensa-','esp32-','pico2-','thumb-','arm64-','softfloat-','f64-library')))
     paths+=['native/mosaic-loader.h','native/mosaic.sh','native/mosaic.ps1','tools/mosaic.mjs']
     model={p:capture(p,vals) for p in paths}
     assert sum(hits.values())==73 and all(hits[k] for k in vals if '.' in k),hits

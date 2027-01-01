@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r037 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r038 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -18,6 +18,8 @@ For production changes follow [the recovery checks](production/README.md). Prese
   change to `source/growable-compiler-v1.hlir`.
 - `--target riscv32-linux` writes RV32IM Linux programs (`RISCV32-TARGET.md`), stream modules
   only. In the same way: `source/riscv32-backend.hlir`, `node tools/make-riscv32.mjs`.
+- `--target riscv64-linux` writes 64-bit RISC-V Linux programs from the whole language
+  (`RISCV64-TARGET.md`): `source/riscv64-backend.hlir`, `node tools/make-riscv64.mjs`.
 - `--target xtensa-linux` writes Xtensa LX6 Linux programs (`XTENSA-TARGET.md`), stream modules
   only. In the same way: `source/xtensa-backend.hlir`, `node tools/make-xtensa.mjs`.
 - `--target esp32` writes ESP32 firmware images (`ESP32-TARGET.md`), stream modules only:

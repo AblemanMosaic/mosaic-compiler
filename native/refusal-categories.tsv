@@ -9,4 +9,4 @@
 19	duplicate name or define cycle	A name is declared twice in the same namespace, or defines expand into each other without end.
 20	unknown operator or statement	The head word of this form is not an operator the compiler knows in this place.
 21	missing return, function or required part	A function body does not end with return, or the module lacks something it must have.
-22	not in this target	The compiler for armv7-linux, riscv32-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets.
+22	not in this target	The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets.

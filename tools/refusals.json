@@ -165,7 +165,7 @@
     },
     "22": {
       "title": "not in this target",
-      "message": "The compiler for armv7-linux, riscv32-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets.",
+      "message": "The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets.",
       "causes": [
         "(bind window_io ...): only win64 and linux have a window",
         "(effects system) or (effects platform): riscv32-linux, xtensa-linux, esp32 and pico2 have programs over standard input and output only",
