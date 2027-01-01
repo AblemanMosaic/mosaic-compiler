@@ -160,6 +160,15 @@
         "(target wasm) without (profile sh2)",
         "(effects platform) without a bind form (reported at offset 0)"
       ]
+    },
+    "22": {
+      "title": "not in this target",
+      "message": "The armv7-linux compiler does not write this. The source may be valid Tessera for the other targets.",
+      "causes": [
+        "the type f64, or an f64 operation: the armv7-linux target is integer only",
+        "(effects platform) or (effects system): an armv7-linux program is (effects bounded_stream), stdin to stdout",
+        "bind, host or another form that needs a host"
+      ]
     }
   },
   "compiler_halts": {

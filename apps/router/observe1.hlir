@@ -1,0 +1,139 @@
+; observe1: the router's status record from the facts its shell collects.
+; Written for the ARMv7 Linux target (tools: --target armv7-linux --refusal-exit 2); it is plain
+; Tessera and gives the same bytes on every target.
+;
+; Input: exactly one ASCII line of at most 64 bytes, its line feed included:
+;     observe1 <mode> <lan> <wan> <leases>\n
+;   five fields, one space between them; mode json or packed; lan and wan one of
+;   up down absent unreadable; leases 1 to 5 decimal digits with no leading zero except "0"
+;   itself, or the word unreadable.
+; Output:
+;   link codes: unreadable 0, down 1, up 2, absent 3.
+;   leases: 0 to 4096 is kept; above 4096, or unreadable, is null.
+;   json:   {"schema":"mosaic.router.observe.v1","lan":L,"wan":W,"leases":N|null}\n
+;   packed: {"schema":"mosaic.router.semcrys-u63.v1","hex":"LLWWDD[DD]"}\n
+;           LL WW the link codes and DD the leases as lowercase hex; null is 4097; a value
+;           below 128 is one byte, else two: 128 + v mod 128, then v / 128.
+; Anything else is refused: halt 12, nothing written. (More than 64 bytes never starts: exit 2.)
+(module observe1 (profile sh2) (entry main) (fuel 4000) (effects bounded_stream) (input 64) (output 96)
+ (define refused (u64 12))
+ (define no_count (u64 4097))
+ (data w_observe1 (bytes "observe1"))
+ (data w_json (bytes "json"))
+ (data w_packed (bytes "packed"))
+ (data w_unreadable (bytes "unreadable"))
+ (data w_down (bytes "down"))
+ (data w_up (bytes "up"))
+ (data w_absent (bytes "absent"))
+ (data j_head (bytes "{\"schema\":\"mosaic.router.observe.v1\",\"lan\":"))
+ (data j_wan (bytes ",\"wan\":"))
+ (data j_leases (bytes ",\"leases\":"))
+ (data j_null (bytes "null"))
+ (data j_tail (bytes "}\n"))
+ (data p_head (bytes "{\"schema\":\"mosaic.router.semcrys-u63.v1\",\"hex\":\""))
+ (data p_tail (bytes "\"}\n"))
+ (data hexdigits (bytes "0123456789abcdef"))
+
+ ; the end of the field that starts at `from`: the index of the next space or line feed
+ (fn field_end (params (from u64)) (locals (i u64) (c u8)) (returns u64)
+  (block
+   (assign i from)
+   (while 65 (lt i (len input)) (block
+    (assign c (get input byte i))
+    (if (or (eq c (u8 32)) (eq c (u8 10))) (block (return i)) (block))
+    (assign i (add i (u64 1)))))
+   (require false refused)
+   (return i)))
+
+ ; is the field [from, to) exactly the word w (n bytes)?
+ (fn is_word (params (w (bytes read)) (n u64) (from u64) (to u64)) (locals (i u64)) (returns bool)
+  (block
+   (if (not (eq (sub to from) n)) (block (return false)) (block))
+   (for 16 i (u64 0) n (block
+    (if (not (eq (get input byte (add from i)) (get w byte i))) (block (return false)) (block))))
+   (return true)))
+
+ (fn link_code (params (from u64) (to u64)) (locals) (returns u64)
+  (block
+   (if (call is_word w_unreadable (len w_unreadable) from to) (block (return (u64 0))) (block))
+   (if (call is_word w_down (len w_down) from to) (block (return (u64 1))) (block))
+   (if (call is_word w_up (len w_up) from to) (block (return (u64 2))) (block))
+   (require (call is_word w_absent (len w_absent) from to) refused)
+   (return (u64 3))))
+
+ ; the lease count, or no_count for unreadable and for a count above 4096
+ (fn lease_count (params (from u64) (to u64)) (locals (i u64) (v u64) (c u8)) (returns u64)
+  (block
+   (if (call is_word w_unreadable (len w_unreadable) from to) (block (return no_count)) (block))
+   (require (and (lt from to) (not (lt (u64 5) (sub to from)))) refused)
+   (require (or (eq (sub to from) (u64 1)) (not (eq (get input byte from) (u8 48)))) refused)
+   (for 5 i from to (block
+    (assign c (get input byte i))
+    (require (and (not (lt c (u8 48))) (lt c (u8 58))) refused)
+    (assign v (add (mul v (u64 10)) (sub (cast u64 c) (u64 48))))))
+   (if (lt (u64 4096) v) (block (return no_count)) (block))
+   (return v)))
+
+ ; the writers return the next free place in the output
+ (fn text (params (w (bytes read)) (n u64) (at u64)) (locals (i u64)) (returns u64)
+  (block
+   (for 64 i (u64 0) n (block (put output byte (add at i) (get w byte i))))
+   (return (add at n))))
+
+ (fn decimal (params (v u64) (at u64)) (locals (d u64) (started bool) (q u64)) (returns u64)
+  (block
+   (assign d (u64 1000))
+   (while 4 (lt (u64 0) d) (block
+    (assign q (urem (udiv v d) (u64 10)))
+    (if (or started (or (lt (u64 0) q) (eq d (u64 1)))) (block
+     (put output byte at (get hexdigits byte q))
+     (assign at (add at (u64 1)))
+     (assign started true)) (block))
+    (assign d (udiv d (u64 10)))))
+   (return at)))
+
+ (fn hex2 (params (v u64) (at u64)) (locals) (returns u64)
+  (block
+   (put output byte at (get hexdigits byte (band (lshr v (u64 4)) (u64 15))))
+   (put output byte (add at (u64 1)) (get hexdigits byte (band v (u64 15))))
+   (return (add at (u64 2)))))
+
+ (fn main (params) (locals (n u64) (a u64) (b u64) (c u64) (d u64) (e u64) (packed bool) (lan u64) (wan u64) (leases u64) (at u64)) (returns u64)
+  (block
+   (assign n (len input))
+   (require (lt (u64 0) n) refused)
+   ; five fields: a space after each of the first four, the only line feed after the fifth
+   (assign a (call field_end (u64 0)))
+   (require (eq (get input byte a) (u8 32)) refused)
+   (assign b (call field_end (add a (u64 1))))
+   (require (eq (get input byte b) (u8 32)) refused)
+   (assign c (call field_end (add b (u64 1))))
+   (require (eq (get input byte c) (u8 32)) refused)
+   (assign d (call field_end (add c (u64 1))))
+   (require (eq (get input byte d) (u8 32)) refused)
+   (assign e (call field_end (add d (u64 1))))
+   (require (and (eq (get input byte e) (u8 10)) (eq (add e (u64 1)) n)) refused)
+   (require (call is_word w_observe1 (len w_observe1) (u64 0) a) refused)
+   (assign packed (call is_word w_packed (len w_packed) (add a (u64 1)) b))
+   (require (or packed (call is_word w_json (len w_json) (add a (u64 1)) b)) refused)
+   (assign lan (call link_code (add b (u64 1)) c))
+   (assign wan (call link_code (add c (u64 1)) d))
+   (assign leases (call lease_count (add d (u64 1)) e))
+   (if packed (block
+    (assign at (call text p_head (len p_head) (u64 0)))
+    (assign at (call hex2 lan at))
+    (assign at (call hex2 wan at))
+    (if (lt leases (u64 128)) (block
+     (assign at (call hex2 leases at))) (block
+     (assign at (call hex2 (add (u64 128) (urem leases (u64 128))) at))
+     (assign at (call hex2 (udiv leases (u64 128)) at))))
+    (return (call text p_tail (len p_tail) at))) (block))
+   (assign at (call text j_head (len j_head) (u64 0)))
+   (assign at (call decimal lan at))
+   (assign at (call text j_wan (len j_wan) at))
+   (assign at (call decimal wan at))
+   (assign at (call text j_leases (len j_leases) at))
+   (if (eq leases no_count) (block
+    (assign at (call text j_null (len j_null) at))) (block
+    (assign at (call decimal leases at))))
+   (return (call text j_tail (len j_tail) at)))))

@@ -1,0 +1,1362 @@
+; ARMv7-A (A32, Linux EABI) code generation for the Mosaic Compiler.
+;
+; This file is not a module. tools/make-armv7.mjs joins it with source/growable-compiler-v1.hlir
+; (the Linux x86-64 compiler) into source/armv7-growable-compiler-v1.hlir: the front end, the type
+; rules and the refusals are that source unchanged; only the functions that write machine code are
+; replaced or patched here. Sections:
+;   ;;; arena            one arena line to add
+;   ;;; add              new functions
+;   ;;; replace NAME     a whole function of the base source, replaced
+;   ;;; patch NAME       inside function NAME: the text after ";;; old" becomes the text after ";;; new"
+; Shorthand, in this file only: #N is (u64 N); $E92D4800 is that hexadecimal word as (u64 ...);
+; [f a b] is (assign discard (call f a b)).
+;
+; Machine model. Every value is 64 bits, as in the x86-64 compiler, held in a pair of registers:
+;   A = r0 (low), r1 (high)    the result of an expression   (x86 rax, register 0 below)
+;   C = r2, r3                 the second operand            (x86 rcx, register 1)
+;   D = r4, r5                 a third value                 (x86 rdx, register 2)
+;   r6, r7, r12, lr            scratch inside one operation  (lr is saved by every frame)
+;   r8  bytes of input read (x86 r13, register 13)    r9  fuel (x86 r14, register 14)
+;   r10 first cell of the arenas (x86 r12, register 12)  r11 frame (x86 rbp, register 5)
+; u8, u32 and bool are kept zero-extended, i32 sign-extended, exactly as on x86-64, so every
+; operation, bound and halt is the same rule on the same 64-bit value.
+; The helpers rr, mem, imm, const, push, pop, branch keep the names and arguments the base source
+; calls them with (an x86 opcode and x86 register numbers) and write the ARM code of that
+; operation; a shape the base source never uses is refused with category 22.
+; A comparison is written when its branch is: cmp only records its operands (arena af).
+;
+; Stage A: integer programs with (effects bounded_stream). f64, (effects platform|system) and the
+; compiler's own growable module are refused (category 22).
+;
+; Frame: push {r11, lr}; mov r11, sp; locals are 8 bytes each below r11; arguments are pushed by
+; the caller, 8 bytes each, the first deepest, and removed by the caller.
+
+;;; arena
+ (arena af 1 (record (cnd u64) (kind u64) (d u64) (s u64) (imm u64) (eak u64) (udm u64) (sdm u64) (umo u64) (smo u64)))
+
+;;; add
+ (fn arm_if (params (c u64)) (locals ) (returns u64)
+  (block
+  ; the next instruction is conditional: 0 eq 1 ne 2 hs 3 lo 6 vs 10 ge 11 lt
+  (put af cnd #0 (add c #1))
+  (return #0)))
+ (fn arm_w (params (v u64)) (locals (c u64) (discard u64)) (returns u64)
+  (block
+  (assign c (get af cnd #0))
+  (if (not (eq c #0)) (block
+   (assign v (bor (band v #268435455) (shl (sub c #1) #28)))
+   (put af cnd #0 #0)) (block))
+  [le v #4]
+  (return #0)))
+ ; data processing: op 0 and 1 eor 2 sub 3 rsb 4 add 5 adc 6 sbc 7 rsc 8 tst 10 cmp 11 cmn 12 orr 13 mov 15 mvn
+ (fn arm_dp (params (op u64) (s u64) (rd u64) (rn u64) (rm u64)) (locals (discard u64)) (returns u64)
+  (block
+  (require (and (lt rd #16) (and (lt rn #16) (lt rm #16))) 22)
+  [arm_w (bor (bor (bor #3758096384 (shl op #21)) (bor (shl s #20) (shl rn #16))) (bor (shl rd #12) rm))]
+  (return #0)))
+ (fn arm_dpi (params (op u64) (s u64) (rd u64) (rn u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  (require (and (lt rd #16) (and (lt rn #16) (lt v #256))) 22)
+  [arm_w (bor (bor (bor #3791650816 (shl op #21)) (bor (shl s #20) (shl rn #16))) (bor (shl rd #12) v))]
+  (return #0)))
+ ; the second operand is rm shifted by the constant k: ty 0 lsl 1 lsr 2 asr
+ (fn arm_shi (params (op u64) (s u64) (rd u64) (rn u64) (rm u64) (ty u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  (require (and (lt k #32) (lt rm #16)) 22)
+  [arm_w (bor (bor (bor (bor #3758096384 (shl op #21)) (bor (shl s #20) (shl rn #16))) (bor (shl rd #12) rm)) (bor (shl k #7) (shl ty #5)))]
+  (return #0)))
+ ; the second operand is rm shifted by register rs
+ (fn arm_sh (params (op u64) (s u64) (rd u64) (rn u64) (rm u64) (ty u64) (rs u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_w (bor (bor (bor (bor #3758096400 (shl op #21)) (bor (shl s #20) (shl rn #16))) (bor (shl rd #12) rm)) (bor (shl rs #8) (shl ty #5)))]
+  (return #0)))
+ (fn arm_mov (params (rd u64) (rm u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (not (eq rd rm)) (block
+   [arm_dp #13 #0 rd #0 rm]) (block))
+  (return #0)))
+ ; rd = the 32-bit constant v: movw, and movt when the high half is not zero
+ (fn arm_movi (params (rd u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  (assign v (band v #4294967295))
+  [arm_w (bor (bor #3808428032 (shl (band (lshr v #12) #15) #16)) (bor (shl rd #12) (band v #4095)))]
+  (if (not (eq (lshr v #16) #0)) (block
+   [arm_w (bor (bor #3812622336 (shl (lshr v #28) #16)) (bor (shl rd #12) (band (lshr v #16) #4095)))]) (block))
+  (return #0)))
+ ; load or store with a small displacement: kind 0 ldr 1 str 2 ldrb 3 strb; k is a 32-bit two's complement
+ (fn arm_ls (params (kind u64) (rt u64) (rn u64) (k u64)) (locals (up u64) (down u64) (discard u64)) (returns u64)
+  (block
+  (assign k (band k #4294967295))
+  (assign up #3851419648)
+  (assign down #3843031040)
+  (if (eq kind #1) (block
+   (assign up #3850371072)
+   (assign down #3841982464)) (block))
+  (if (eq kind #2) (block
+   (assign up #3855613952)
+   (assign down #3847225344)) (block))
+  (if (eq kind #3) (block
+   (assign up #3854565376)
+   (assign down #3846176768)) (block))
+  (if (lt k #4096) (block
+   [arm_w (bor (bor up (shl rn #16)) (bor (shl rt #12) k))]) (block
+   (require (lt #4294963200 k) 22)
+   [arm_w (bor (bor down (shl rn #16)) (bor (shl rt #12) (sub #4294967296 k)))]))
+  (return #0)))
+ ; the register to address [rn + k] and [rn + k + 4] from; the displacement to use with it is left in af eak
+ (fn arm_ea (params (rn u64) (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  (assign k (band k #4294967295))
+  (if (or (lt k #4089) (lt #4294963203 k)) (block
+   (put af eak #0 k)
+   (return rn)) (block))
+  [arm_movi #12 k]
+  [arm_dp #4 #0 #12 rn #12]
+  (put af eak #0 #0)
+  (return #12)))
+ (fn vlo (params (r u64)) (locals ) (returns u64)
+  (block
+  ; the register (the low one of a pair) of an x86 register number of the base source; 100 is r6, r7
+  (if (eq r #0) (block (return #0)) (block))
+  (if (eq r #1) (block (return #2)) (block))
+  (if (eq r #2) (block (return #4)) (block))
+  (if (eq r #4) (block (return #13)) (block))
+  (if (eq r #5) (block (return #11)) (block))
+  (if (eq r #12) (block (return #10)) (block))
+  (if (eq r #13) (block (return #8)) (block))
+  (if (eq r #14) (block (return #9)) (block))
+  (require (eq r #100) 22)
+  (return #6)))
+ (fn vhi (params (r u64)) (locals ) (returns u64)
+  (block
+  ; the high register of a pair; 16 for a register that holds one word (its high half is zero)
+  (if (eq r #0) (block (return #1)) (block))
+  (if (eq r #1) (block (return #3)) (block))
+  (if (eq r #2) (block (return #5)) (block))
+  (if (eq r #100) (block (return #7)) (block))
+  (return #16)))
+ ; d = d op s on pairs: kind 0 add 1 or 4 and 5 sub 6 xor; shi 16: the source's high half is zero
+ (fn arm_pairop (params (kind u64) (d u64) (slo u64) (shi u64)) (locals (dlo u64) (dhi u64) (op u64) (oph u64) (s u64) (discard u64)) (returns u64)
+  (block
+  (assign dlo (call vlo d))
+  (assign dhi (call vhi d))
+  (assign op #4)
+  (assign oph #5)
+  (assign s #1)
+  (put af kind #0 #2)
+  (if (eq kind #5) (block
+   (assign op #2)
+   (assign oph #6)
+   (put af kind #0 #3)) (block))
+  (if (eq kind #1) (block
+   (assign op #12)
+   (assign oph #12)
+   (assign s #0)
+   (put af kind #0 #0)) (block))
+  (if (eq kind #4) (block
+   (assign op #0)
+   (assign oph #0)
+   (assign s #0)
+   (put af kind #0 #0)) (block))
+  (if (eq kind #6) (block
+   (assign op #1)
+   (assign oph #1)
+   (assign s #0)
+   (put af kind #0 #0)) (block))
+  (require (or (lt kind #2) (and (lt #3 kind) (lt kind #7))) 22)
+  [arm_dp op s dlo dlo slo]
+  (if (not (eq dhi #16)) (block
+   (if (not (eq shi #16)) (block
+    [arm_dp oph s dhi dhi shi]) (block
+    ; a zero high half: add and sub still carry; and clears; or and xor change nothing
+    (if (eq s #1) (block
+     [arm_dpi oph #1 dhi dhi #0]) (block
+     (if (eq kind #4) (block
+      [arm_dpi #13 #0 dhi #0 #0]) (block))))))) (block))
+  (return #0)))
+ ; the condition of the x86 jump op after the last flag-setting operation; writes a recorded comparison
+ (fn arm_cc (params (op u64)) (locals (k u64) (dlo u64) (dhi u64) (slo u64) (shi u64) (v u64) (discard u64)) (returns u64)
+  (block
+  (assign k (get af kind #0))
+  (if (eq k #1) (block
+   (require (or (eq op #132) (eq op #133)) 22)
+   (return (sub op #132))) (block))
+  (if (eq k #2) (block
+   (if (eq op #130) (block (return #2)) (block))
+   (if (eq op #131) (block (return #3)) (block))
+   (require (eq op #128) 22)
+   (return #6)) (block))
+  (if (eq k #3) (block
+   (if (eq op #130) (block (return #3)) (block))
+   (if (eq op #131) (block (return #2)) (block))
+   (require (eq op #128) 22)
+   (return #6)) (block))
+  (require (and (lt #3 k) (lt k #7)) 22)
+  (assign dlo (call vlo (get af d #0)))
+  (assign dhi (call vhi (get af d #0)))
+  (assign slo #6)
+  (assign shi #7)
+  (if (eq k #4) (block
+   (assign slo (call vlo (get af s #0)))
+   (assign shi (call vhi (get af s #0)))) (block))
+  (if (eq k #5) (block
+   ; an x86 imm32, sign-extended
+   (assign v (band (get af imm #0) #4294967295))
+   [arm_movi #6 v]
+   (if (lt v #2147483648) (block
+    [arm_dpi #13 #0 #7 #0 #0]) (block
+    [arm_dpi #15 #0 #7 #0 #0]))) (block))
+  (if (or (eq op #132) (eq op #133)) (block
+   [arm_dp #1 #1 #12 dlo slo]
+   (if (and (not (eq dhi #16)) (not (eq shi #16))) (block
+    [arm_dp #1 #0 #14 dhi shi]
+    [arm_dp #12 #1 #12 #12 #14]) (block
+    (if (not (eq dhi #16)) (block
+     [arm_dp #12 #1 #12 #12 dhi]) (block
+     (if (not (eq shi #16)) (block
+      [arm_dp #12 #1 #12 #12 shi]) (block))))))
+   (return (sub op #132))) (block))
+  ; an ordering: the flags of X - Y, where ja and jbe swap the operands
+  (if (eq dhi #16) (block
+   [arm_dpi #13 #0 #12 #0 #0]
+   (assign dhi #12)) (block))
+  (if (eq shi #16) (block
+   [arm_dpi #13 #0 #14 #0 #0]
+   (assign shi #14)) (block))
+  (if (or (eq op #134) (eq op #135)) (block
+   [arm_dp #10 #1 #0 slo dlo]
+   [arm_dp #6 #1 #12 shi dhi]
+   (if (eq op #135) (block (return #3)) (block))
+   (return #2)) (block))
+  [arm_dp #10 #1 #0 dlo slo]
+  [arm_dp #6 #1 #12 dhi shi]
+  (if (eq op #130) (block (return #3)) (block))
+  (if (eq op #131) (block (return #2)) (block))
+  (if (eq op #140) (block (return #11)) (block))
+  (require (eq op #141) 22)
+  (return #10)))
+ ; a conditional jump to halt reason: c is the ARM condition
+ (fn arm_halt (params (c u64) (reason u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  (assign at (get st pos #0))
+  [arm_w (bor (shl c #28) #167772160)]
+  [fix at (get halts offset reason)]
+  (return #0)))
+ (fn arm_jcc (params (c u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; a conditional branch forward, to be fixed: returns its place
+  (assign at (get st pos #0))
+  [arm_w (bor (shl c #28) #167772160)]
+  (return at)))
+ (fn arm_bl (params (dest u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  (assign at (get st pos #0))
+  [arm_w #3942645760]
+  [fix at dest]
+  (return #0)))
+ (fn arm_framesize (params (at u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the movw r12 of frame: the bytes of the function's locals
+  (require (lt size #65536) 18)
+  [patch at (bor (bor #3808428032 (shl (band (lshr size #12) #15) #16)) (bor #49152 (band size #4095))) #4]
+  (return #0)))
+ (fn arm_shl8 (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; A = A << 8
+  [arm_shi #13 #0 #1 #0 #1 #0 #8]
+  [arm_shi #12 #0 #1 #1 #0 #1 #24]
+  [arm_shi #13 #0 #0 #0 #0 #0 #8]
+  (return #0)))
+ (fn arm_shr8 (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; A = A >> 8
+  [arm_shi #13 #0 #0 #0 #0 #1 #8]
+  [arm_shi #12 #0 #0 #0 #1 #0 #24]
+  [arm_shi #13 #0 #1 #0 #1 #1 #8]
+  (return #0)))
+ (fn arm_fit (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; halt 5 unless the 64-bit value in A is a value of the type t (1 u8, 2 u32, 6 i32)
+  (if (eq t #1) (block
+   [arm_shi #12 #1 #12 #1 #0 #1 #8]) (block
+   (if (eq t #2) (block
+    [arm_dpi #10 #1 #0 #1 #0]) (block
+    (require (eq t #6) 22)
+    [arm_shi #10 #1 #0 #1 #0 #2 #31]))))
+  [arm_halt #1 #5]
+  (return #0)))
+ (fn arm_neg (params (lo u64) (hi u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the pair = 0 - the pair; the flags are those of the subtraction
+  [arm_dpi #3 #1 lo lo #0]
+  [arm_dpi #7 #1 hi hi #0]
+  (return #0)))
+ (fn arm_lib (params ) (locals (j u64) (k u64) (loop u64) (discard u64)) (returns u64)
+  (block
+  ; The arithmetic routines, once, before the program's functions. They are called with bl.
+  ; udivmod: A / C unsigned (C is not zero): quotient in A, remainder in D. Uses r6, r12.
+  (put af udm #0 (get st pos #0))
+  [arm_dpi #13 #0 #4 #0 #0]
+  [arm_dpi #13 #0 #5 #0 #0]
+  [arm_dpi #13 #0 #12 #0 #64]
+  (assign loop (get st pos #0))
+  [arm_dp #4 #1 #0 #0 #0]
+  [arm_dp #5 #1 #1 #1 #1]
+  [arm_dp #5 #1 #4 #4 #4]
+  [arm_dp #5 #1 #5 #5 #5]
+  (assign j (call arm_jcc #2))
+  [arm_dp #10 #1 #0 #4 #2]
+  [arm_dp #6 #1 #6 #5 #3]
+  (assign k (call arm_jcc #3))
+  [fix j (get st pos #0)]
+  [arm_dp #2 #1 #4 #4 #2]
+  [arm_dp #6 #0 #5 #5 #3]
+  [arm_dpi #12 #0 #0 #0 #1]
+  [fix k (get st pos #0)]
+  [arm_dpi #2 #1 #12 #12 #1]
+  (assign j (call arm_jcc #1))
+  [fix j loop]
+  [arm_w $E12FFF1E]
+  ; sdivmod: A / C signed, truncating (C is not zero): quotient in A, remainder in D
+  (put af sdm #0 (get st pos #0))
+  [arm_w $E92D4080]
+  [arm_dpi #13 #0 #7 #0 #0]
+  [arm_dpi #10 #1 #0 #1 #0]
+  (assign j (call arm_jcc #10))
+  [arm_neg #0 #1]
+  [arm_dpi #12 #0 #7 #7 #3]
+  [fix j (get st pos #0)]
+  [arm_dpi #10 #1 #0 #3 #0]
+  (assign j (call arm_jcc #10))
+  [arm_neg #2 #3]
+  [arm_dpi #1 #0 #7 #7 #1]
+  [fix j (get st pos #0)]
+  [arm_bl (get af udm #0)]
+  [arm_dpi #8 #1 #0 #7 #1]
+  (assign j (call arm_jcc #0))
+  [arm_neg #0 #1]
+  [fix j (get st pos #0)]
+  [arm_dpi #8 #1 #0 #7 #2]
+  (assign j (call arm_jcc #0))
+  [arm_neg #4 #5]
+  [fix j (get st pos #0)]
+  [arm_w $E8BD8080]
+  ; umulo: A = A * C unsigned; r6 is not zero when the exact product does not fit 64 bits
+  (put af umo #0 (get st pos #0))
+  [arm_w $E92D4700]
+  [arm_w (bor #3766485136 (bor (bor (shl #5 #16) (shl #4 #12)) (bor (shl #2 #8) #0)))]
+  [arm_w (bor #3766485136 (bor (bor (shl #7 #16) (shl #6 #12)) (bor (shl #2 #8) #1)))]
+  [arm_w (bor #3766485136 (bor (bor (shl #9 #16) (shl #8 #12)) (bor (shl #3 #8) #0)))]
+  [arm_dpi #13 #0 #12 #0 #0]
+  [arm_dpi #10 #1 #0 #1 #0]
+  [arm_if #1]
+  [arm_dpi #10 #1 #0 #3 #0]
+  [arm_if #1]
+  [arm_dpi #13 #0 #12 #0 #1]
+  [arm_dp #12 #0 #12 #12 #7]
+  [arm_dp #12 #0 #12 #12 #9]
+  [arm_dp #4 #1 #5 #5 #6]
+  [arm_if #2]
+  [arm_dpi #12 #0 #12 #12 #1]
+  [arm_dp #4 #1 #5 #5 #8]
+  [arm_if #2]
+  [arm_dpi #12 #0 #12 #12 #1]
+  [arm_mov #0 #4]
+  [arm_mov #1 #5]
+  [arm_mov #6 #12]
+  [arm_w $E8BD8700]
+  ; smulo: A = A * C signed; r6 is not zero when the exact product does not fit 64 bits
+  (put af smo #0 (get st pos #0))
+  [arm_w $E92D4100]
+  [arm_dp #1 #0 #8 #1 #3]
+  [arm_dpi #10 #1 #0 #1 #0]
+  (assign j (call arm_jcc #10))
+  [arm_neg #0 #1]
+  [fix j (get st pos #0)]
+  [arm_dpi #10 #1 #0 #3 #0]
+  (assign j (call arm_jcc #10))
+  [arm_neg #2 #3]
+  [fix j (get st pos #0)]
+  [arm_bl (get af umo #0)]
+  [arm_dpi #10 #1 #0 #8 #0]
+  (assign j (call arm_jcc #11))
+  ; not negative: the magnitude must be below 2^63
+  [arm_shi #12 #0 #6 #6 #1 #1 #31]
+  [arm_w $E8BD8100]
+  [fix j (get st pos #0)]
+  ; negative: the negated magnitude must be zero or negative
+  [arm_neg #0 #1]
+  [arm_dp #12 #1 #12 #0 #1]
+  (assign j (call arm_jcc #0))
+  [arm_dp #15 #0 #12 #0 #1]
+  [arm_shi #12 #0 #6 #6 #12 #1 #31]
+  [fix j (get st pos #0)]
+  [arm_w $E8BD8100]
+  (return #0)))
+ (fn arm_shift (params (kind u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; A = A shifted by the count in r2, 0 to 63: kind 0 left, 1 right, 2 right keeping the sign
+  [arm_dpi #3 #0 #12 #2 #32]
+  [arm_dpi #2 #1 #14 #2 #32]
+  (if (eq kind #0) (block
+   [arm_sh #13 #0 #1 #0 #1 #0 #2]
+   [arm_sh #12 #0 #1 #1 #0 #1 #12]
+   [arm_if #5]
+   [arm_sh #12 #0 #1 #1 #0 #0 #14]
+   [arm_sh #13 #0 #0 #0 #0 #0 #2]) (block
+   [arm_sh #13 #0 #0 #0 #0 #1 #2]
+   [arm_sh #12 #0 #0 #0 #1 #0 #12]
+   [arm_if #5]
+   [arm_sh #12 #0 #0 #0 #1 kind #14]
+   [arm_sh #13 #0 #1 #0 #1 kind #2]))
+  (return #0)))
+ (fn arm_count (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; halt 7 unless the shift count in C is below the bits of the type
+  [arm_dpi #10 #1 #0 #3 #0]
+  [arm_if #0]
+  [arm_dpi #10 #1 #0 #2 (call width t)]
+  [arm_halt #2 #7]
+  (return #0)))
+
+;;; replace rr
+ (fn rr (params (op u64) (d u64) (s u64) (w u64)) (locals (dlo u64) (dhi u64) (discard u64)) (returns u64)
+  (block
+  (assign dlo (call vlo d))
+  (assign dhi (call vhi d))
+  (if (eq op #137) (block
+   ; mov d, s; with w 0 the low word alone, the high half cleared
+   [arm_mov dlo (call vlo s)]
+   (if (not (eq dhi #16)) (block
+    (if (and (eq w #1) (not (eq (call vhi s) #16))) (block
+     [arm_mov dhi (call vhi s)]) (block
+     [arm_dpi #13 #0 dhi #0 #0]))) (block))
+   (return #0)) (block))
+  (if (eq op #49) (block
+   (require (eq d s) 22)
+   [arm_dpi #13 #0 dlo #0 #0]
+   (if (not (eq dhi #16)) (block
+    [arm_dpi #13 #0 dhi #0 #0]) (block))
+   (return #0)) (block))
+  (if (eq op #133) (block
+   (require (eq d s) 22)
+   (if (eq dhi #16) (block
+    [arm_dpi #10 #1 #0 dlo #0]) (block
+    [arm_dp #12 #1 #12 dlo dhi]))
+   (put af kind #0 #1)
+   (return #0)) (block))
+  (if (eq op #57) (block
+   (put af kind #0 #4)
+   (put af d #0 d)
+   (put af s #0 s)
+   (return #0)) (block))
+  (if (eq op #1) (block
+   (return (call arm_pairop #0 d (call vlo s) (call vhi s)))) (block))
+  (if (eq op #41) (block
+   (return (call arm_pairop #5 d (call vlo s) (call vhi s)))) (block))
+  (if (eq op #33) (block
+   (return (call arm_pairop #4 d (call vlo s) (call vhi s)))) (block))
+  (if (eq op #9) (block
+   (return (call arm_pairop #1 d (call vlo s) (call vhi s)))) (block))
+  (require false 22)
+  (return #0)))
+
+;;; replace mulreg
+ (fn mulreg (params (d u64) (s u64)) (locals (dlo u64) (dhi u64) (slo u64) (shi u64) (discard u64)) (returns u64)
+  (block
+  ; d = d * s, the low 64 bits
+  (assign dlo (call vlo d))
+  (assign dhi (call vhi d))
+  (assign slo (call vlo s))
+  (assign shi (call vhi s))
+  (require (and (not (eq dhi #16)) (not (eq shi #16))) 22)
+  [arm_w (bor #3766485136 (bor (bor (shl #7 #16) (shl #12 #12)) (bor (shl slo #8) dlo)))]
+  [arm_w (bor #3760193680 (bor (bor (shl #7 #16) (shl #7 #12)) (bor (shl shi #8) dlo)))]
+  [arm_w (bor #3760193680 (bor (bor (shl #7 #16) (shl #7 #12)) (bor (shl slo #8) dhi)))]
+  [arm_mov dlo #12]
+  [arm_mov dhi #7]
+  (return #0)))
+
+;;; replace imm
+ (fn imm (params (ext u64) (d u64) (v u64)) (locals (hi u64) (discard u64)) (returns u64)
+  (block
+  ; d = d op the x86 imm32 v, sign-extended; ext 7 is a comparison
+  (assign v (band v #4294967295))
+  (if (eq ext #7) (block
+   (put af kind #0 #5)
+   (put af d #0 d)
+   (put af imm #0 v)
+   (return #0)) (block))
+  [arm_movi #6 v]
+  (assign hi #16)
+  (if (not (eq (call vhi d) #16)) (block
+   (assign hi #7)
+   (if (lt v #2147483648) (block
+    [arm_dpi #13 #0 #7 #0 #0]) (block
+    [arm_dpi #15 #0 #7 #0 #0]))) (block))
+  (return (call arm_pairop ext d #6 hi))))
+
+;;; replace const
+ (fn const (params (d u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [arm_movi (call vlo d) v]
+  (if (not (eq (call vhi d) #16)) (block
+   [arm_movi (call vhi d) (lshr v #32)]) (block))
+  (return #0)))
+
+;;; replace mem
+ (fn mem (params (op u64) (r u64) (base u64) (k u64) (w u64)) (locals (rb u64) (o u64) (lo u64) (hi u64) (discard u64)) (returns u64)
+  (block
+  (assign lo (call vlo r))
+  (assign hi (call vhi r))
+  (if (eq op #141) (block
+   ; lea
+   [arm_movi #14 k]
+   [arm_dp #4 #0 lo (call vlo base) #14]
+   (if (not (eq hi #16)) (block
+    [arm_dpi #13 #0 hi #0 #0]) (block))
+   (return #0)) (block))
+  (assign rb (call arm_ea (call vlo base) k))
+  (assign o (get af eak #0))
+  (if (eq op #139) (block
+   (if (eq w #0) (block
+    [arm_ls #0 lo rb o]
+    (if (not (eq hi #16)) (block
+     [arm_dpi #13 #0 hi #0 #0]) (block))
+    (return #0)) (block))
+   (if (eq hi #16) (block
+    [arm_ls #0 lo rb o]
+    (return #0)) (block))
+   ; the base may be the low register: then the high word is read first
+   (if (eq lo rb) (block
+    [arm_ls #0 hi rb (add o #4)]
+    [arm_ls #0 lo rb o]) (block
+    [arm_ls #0 lo rb o]
+    [arm_ls #0 hi rb (add o #4)]))
+   (return #0)) (block))
+  (if (eq op #137) (block
+   [arm_ls #1 lo rb o]
+   (if (eq w #1) (block
+    (if (eq hi #16) (block
+     [arm_dpi #13 #0 #14 #0 #0]
+     [arm_ls #1 #14 rb (add o #4)]) (block
+     [arm_ls #1 hi rb (add o #4)]))) (block))
+   (return #0)) (block))
+  (if (eq op #136) (block
+   [arm_ls #3 lo rb o]
+   (return #0)) (block))
+  ; add r, [mem] and cmp r, [mem]: the word goes to r6, r7
+  (require (and (or (eq op #3) (eq op #59)) (eq w #1)) 22)
+  [arm_ls #0 #6 rb o]
+  [arm_ls #0 #7 rb (add o #4)]
+  (if (eq op #3) (block
+   (return (call arm_pairop #0 r #6 #7))) (block))
+  (put af kind #0 #6)
+  (put af d #0 r)
+  (return #0)))
+
+;;; replace load8
+ (fn load8 (params (d u64) (base u64) (k u64)) (locals (rb u64) (discard u64)) (returns u64)
+  (block
+  (assign rb (call arm_ea (call vlo base) k))
+  [arm_ls #2 (call vlo d) rb (get af eak #0)]
+  (if (not (eq (call vhi d) #16)) (block
+   [arm_dpi #13 #0 (call vhi d) #0 #0]) (block))
+  (return #0)))
+
+;;; replace scale
+ (fn scale (params (r u64) (k u64)) (locals (lo u64) (hi u64) (discard u64)) (returns u64)
+  (block
+  ; r = r * the constant k, the low 64 bits
+  (assign lo (call vlo r))
+  (assign hi (call vhi r))
+  (require (and (not (eq hi #16)) (lt k #4294967296)) 22)
+  [arm_movi #6 k]
+  [arm_w (bor #3766485136 (bor (bor (shl #7 #16) (shl #12 #12)) (bor (shl #6 #8) lo)))]
+  [arm_w (bor #3760193680 (bor (bor (shl #7 #16) (shl #7 #12)) (bor (shl #6 #8) hi)))]
+  [arm_mov lo #12]
+  [arm_mov hi #7]
+  (return #0)))
+
+;;; replace push
+ (fn push (params (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  (require (not (eq (call vhi r) #16)) 22)
+  [arm_w (bor #3912040448 (bor (shl #1 (call vlo r)) (shl #1 (call vhi r))))]
+  (return #0)))
+
+;;; replace pop
+ (fn pop (params (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  (require (not (eq (call vhi r) #16)) 22)
+  [arm_w (bor #3904700416 (bor (shl #1 (call vlo r)) (shl #1 (call vhi r))))]
+  (return #0)))
+
+;;; replace branch
+ (fn branch (params (op u64)) (locals (at u64) (c u64) (discard u64)) (returns u64)
+  (block
+  ; 233 a jump, 232 a call, else the x86 condition of a conditional jump; returns the place to fix
+  (if (eq op #233) (block
+   (assign at (get st pos #0))
+   [arm_w #3925868544]
+   (return at)) (block))
+  (if (eq op #232) (block
+   (assign at (get st pos #0))
+   [arm_w #3942645760]
+   (return at)) (block))
+  (assign c (call arm_cc op))
+  (assign at (get st pos #0))
+  [arm_w (bor (shl c #28) #167772160)]
+  (return at)))
+
+;;; replace fix
+ (fn fix (params (at u64) (dest u64)) (locals (v u64) (discard u64)) (returns u64)
+  (block
+  ; the 24-bit word offset of a branch at `at` to dest
+  (if (not (lt dest (add at #8))) (block
+   (assign v (lshr (sub dest (add at #8)) #2))
+   (require (lt v #8388608) 18)) (block
+   (assign v (lshr (sub (add at #8) dest) #2))
+   (require (not (lt #8388608 v)) 18)
+   (assign v (sub #16777216 v))))
+  [patch at v #3]
+  (return #0)))
+
+;;; replace dcall
+ (fn dcall (params (f u64)) (locals (off u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  ; a call of one of the module's functions. With (depth N) the count of active calls is a cell
+  ; after the arenas: halt 32 when it is N already; one more during the call.
+  (if (eq (get wp depthn #0) #0) (block
+   (return (call reloc_call f))) (block))
+  (assign off (mul (get wp depthcell #0) #8))
+  (assign rb (call arm_ea #10 off))
+  [arm_ls #0 #6 rb (get af eak #0)]
+  [arm_movi #7 (get wp depthn #0)]
+  [arm_dp #10 #1 #0 #6 #7]
+  [arm_halt #2 #32]
+  [arm_dpi #4 #0 #6 #6 #1]
+  [arm_ls #1 #6 rb (get af eak #0)]
+  [reloc_call f]
+  (assign rb (call arm_ea #10 off))
+  [arm_ls #0 #6 rb (get af eak #0)]
+  [arm_dpi #2 #0 #6 #6 #1]
+  [arm_ls #1 #6 rb (get af eak #0)]
+  (return #0)))
+
+;;; replace reloc_data
+ (fn reloc_data (params (d u64) (r u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; d = the address of the constant bytes of region r
+  [arm_data (call vlo d) r]
+  (if (not (eq (call vhi d) #16)) (block
+   [arm_dpi #13 #0 (call vhi d) #0 #0]) (block))
+  (return #0)))
+
+;;; add
+ (fn arm_data (params (lo u64) (r u64)) (locals (i u64) (at u64) (discard u64)) (returns u64)
+  (block
+  ; register lo = the address of the constant bytes of region r: movw and movt, fixed when the
+  ; bytes are placed
+  (assign at (get st pos #0))
+  [arm_w (bor #3808428032 (shl lo #12))]
+  [arm_w (bor #3812622336 (shl lo #12))]
+  (assign i (add (get st relocs #0) #1))
+  (put rl at i (add at (shl lo #40)))
+  (put rl target i (add #131072 r))
+  (put st relocs #0 i)
+  (return #0)))
+
+;;; replace norm
+ (fn norm (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (eq t #1) (block
+   [arm_dpi #0 #0 #0 #0 #255]
+   [arm_dpi #13 #0 #1 #0 #0]) (block))
+  (if (eq t #2) (block
+   [arm_dpi #13 #0 #1 #0 #0]) (block))
+  (if (eq t #6) (block
+   ; an i32 is kept sign-extended
+   [arm_shi #13 #0 #1 #0 #0 #2 #31]) (block))
+  (return #0)))
+
+;;; replace tick
+ (fn tick (params ) (locals (discard u64)) (returns u64)
+  (block
+  [arm_dpi #10 #1 #0 #9 #0]
+  [arm_halt #0 #8]
+  [arm_dpi #2 #0 #9 #9 #1]
+  (return #0)))
+
+;;; replace float_binary
+ (fn float_binary (params (op u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace unary_math
+ (fn unary_math (params (op u64) (t u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emitlib
+ (fn emitlib (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace hslot
+ (fn hslot (params (f u64) (i u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace hcall
+ (fn hcall (params (f u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace hmxcsr
+ (fn hmxcsr (params (ext u64) (off u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace sys
+ (fn sys (params (n u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace mapdesc
+ (fn mapdesc (params (r u64) (capv u64) (stride u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emitgrow
+ (fn emitgrow (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace runtime_dynamic
+ (fn runtime_dynamic (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emit_linux_x11
+ (fn emit_linux_x11 (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emit_linux_native_exec
+ (fn emit_linux_native_exec (params) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace stack_probe
+ (fn stack_probe (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace binary
+ (fn binary (params (op u64) (t u64) (u u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  (require (eq t u) 15)
+  (if (or (eq op #6581857) (eq op #29295)) (block
+   (require (eq t #4) 15)) (block
+   (if (not (eq op #29029)) (block
+    (require (not (eq t #4)) 15)) (block))))
+  ; the right operand to C, the left one from the stack to A
+  [mov #1 #0]
+  [pop #0]
+  (if (eq t #5) (block
+   (return (call float_binary op))) (block))
+  ; udiv, urem and lshr are unsigned only; the signed operators have their own code
+  (if (or (or (eq op #1986618485) (eq op #1835364981)) (eq op #1919447916)) (block
+   (require (lt t #6) 15)) (block))
+  (if (call r6op op) (block
+   (return (call r6binary op t))) (block))
+  (if (eq op #29029) (block
+   ; eq
+   [arm_dp #1 #0 #0 #0 #2]
+   [arm_dp #1 #0 #1 #1 #3]
+   [arm_dp #12 #1 #0 #0 #1]
+   [arm_if #0]
+   [arm_dpi #13 #0 #0 #0 #1]
+   [arm_if #1]
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_dpi #13 #0 #1 #0 #0]
+   (return #4)) (block))
+  (if (eq op #29804) (block
+   ; lt: unsigned (lo, hs) below type 6, signed (lt, ge) from it
+   (assign code #3)
+   (if (not (lt t #6)) (block
+    (assign code #11)) (block))
+   [arm_dp #10 #1 #0 #0 #2]
+   [arm_dp #6 #1 #12 #1 #3]
+   [arm_if code]
+   [arm_dpi #13 #0 #0 #0 #1]
+   [arm_if (sub code #1)]
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_dpi #13 #0 #1 #0 #0]
+   (return #4)) (block))
+  (if (or (eq op #1986618485) (eq op #1835364981)) (block
+   ; udiv, urem: halt 6 on a zero divisor
+   [arm_dp #12 #1 #12 #2 #3]
+   [arm_halt #0 #6]
+   [arm_bl (get af udm #0)]
+   (if (eq op #1835364981) (block
+    [arm_mov #0 #4]
+    [arm_mov #1 #5]) (block))) (block
+   (if (or (eq op #7104627) (eq op #1919447916)) (block
+    ; shl, lshr: halt 7 unless the count is below the bits of the type
+    [arm_count t]
+    (if (eq op #7104627) (block
+     [arm_shift #0]) (block
+     [arm_shift #1]))) (block
+    (if (eq op #7107949) (block
+     [mulreg #0 #1]) (block
+     (assign code #99)
+     (if (eq op #6579297) (block
+      (assign code #0)) (block))
+     (if (eq op #6452595) (block
+      (assign code #5)) (block))
+     (if (or (eq op #1684955490) (eq op #6581857)) (block
+      (assign code #4)) (block))
+     (if (or (eq op #7499618) (eq op #29295)) (block
+      (assign code #1)) (block))
+     (if (eq op #1919907938) (block
+      (assign code #6)) (block))
+     (require (not (eq code #99)) 15)
+     [arm_pairop code #0 #2 #3]))))))
+  [norm t]
+  (return t)))
+
+;;; replace r6binary
+ (fn r6binary (params (op u64) (t u64)) (locals (j u64) (k u64) (discard u64)) (returns u64)
+  (block
+  (if (eq op #1919447905) (block
+   ; ashr
+   (require (not (lt t #6)) 15)
+   [arm_count t]
+   [arm_shift #2]
+   (return t)) (block))
+  (if (or (eq op #1986618483) (eq op #1835364979)) (block
+   ; sdiv, srem: halt 6 on a zero divisor
+   (require (not (lt t #6)) 15)
+   [arm_dp #12 #1 #12 #2 #3]
+   [arm_halt #0 #6]
+   ; a divisor of -1 apart: the quotient is the negation, and the least value has none (halt 5)
+   [arm_dp #0 #0 #12 #2 #3]
+   [arm_dpi #11 #1 #0 #12 #1]
+   (assign j (call arm_jcc #1))
+   (if (eq op #1986618483) (block
+    [arm_neg #0 #1]
+    (if (eq t #7) (block
+     [arm_halt #6 #5]) (block
+     [arm_fit #6]))) (block
+    [arm_dpi #13 #0 #0 #0 #0]
+    [arm_dpi #13 #0 #1 #0 #0]))
+   (assign k (call branch #233))
+   [fix j (get st pos #0)]
+   [arm_bl (get af sdm #0)]
+   (if (eq op #1835364979) (block
+    [arm_mov #0 #4]
+    [arm_mov #1 #5]) (block))
+   [fix k (get st pos #0)]
+   (return t)) (block))
+  ; cadd csub cmul: halt 5 when the exact result does not fit the type
+  (require (and (not (eq t #4)) (not (eq t #5))) 15)
+  (if (or (eq t #3) (eq t #7)) (block
+   (if (eq op #1819635043) (block
+    (if (eq t #3) (block
+     [arm_bl (get af umo #0)]) (block
+     [arm_bl (get af smo #0)]))
+    [arm_dpi #10 #1 #0 #6 #0]
+    [arm_halt #1 #5]
+    (return t)) (block))
+   (if (eq op #1684300131) (block
+    [arm_pairop #0 #0 #2 #3]
+    (if (eq t #3) (block
+     [arm_halt #2 #5]) (block
+     [arm_halt #6 #5]))) (block
+    (require (eq op #1651864419) 15)
+    [arm_pairop #5 #0 #2 #3]
+    (if (eq t #3) (block
+     [arm_halt #3 #5]) (block
+     [arm_halt #6 #5]))))
+   (return t)) (block))
+  ; u8, u32 and i32: the exact result in 64 bits, then it must be a value of the type
+  (if (eq op #1684300131) (block
+   [arm_pairop #0 #0 #2 #3]) (block
+   (if (eq op #1651864419) (block
+    [arm_pairop #5 #0 #2 #3]) (block
+    (require (eq op #1819635043) 15)
+    [mulreg #0 #1]))))
+  [arm_fit t]
+  (return t)))
+
+;;; replace word_cells
+ (fn word_cells (params (stride u64) (store bool) (n u64)) (locals (i u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  ; A points at the field of the last of n cells. getword: A = sum cell[at+i] << 8i.
+  ; putword: the value is in A and the pointer in C; one byte to each cell.
+  (if store (block
+   (assign i #0)
+   (while 8 (lt i n) (block
+    (assign rb (call arm_ea #2 (sub (mul i stride) (mul (sub n #1) stride))))
+    [arm_ls #3 #0 rb (get af eak #0)]
+    [arm_shr8]
+    (assign i (add i #1))))) (block
+   [arm_mov #2 #0]
+   [arm_dpi #13 #0 #0 #0 #0]
+   [arm_dpi #13 #0 #1 #0 #0]
+   (assign i n)
+   (while 8 (lt #0 i) (block
+    (assign i (sub i #1))
+    [arm_shl8]
+    (assign rb (call arm_ea #2 (sub (mul i stride) (mul (sub n #1) stride))))
+    [arm_ls #2 #14 rb (get af eak #0)]
+    [arm_dp #12 #0 #0 #0 #14]))))
+  (return #0)))
+
+;;; replace pwordget
+ (fn pwordget (params (p u64) (n u64)) (locals (i u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  ; A points at the last of n bytes of a byte parameter, one byte a cell: A = their value, low
+  ; byte first. r2 walks down by the bytes a cell takes (r4, the high half of the bound word).
+  [arm_mov #2 #0]
+  (assign rb (call arm_ea #11 (add (get vr offset (call pv p)) #4)))
+  [arm_ls #0 #4 rb (get af eak #0)]
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dpi #13 #0 #1 #0 #0]
+  (assign i #0)
+  (while 8 (lt i n) (block
+   [arm_shl8]
+   [arm_ls #2 #12 #2 #0]
+   [arm_dp #12 #0 #0 #0 #12]
+   [arm_dp #2 #0 #2 #2 #4]
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace pwordput
+ (fn pwordput (params (p u64) (n u64)) (locals (i u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  ; the value is in A and r2 points at the last of n bytes of a byte parameter: one byte to each
+  ; cell, the highest first
+  (assign rb (call arm_ea #11 (add (get vr offset (call pv p)) #4)))
+  [arm_ls #0 #4 rb (get af eak #0)]
+  (assign i n)
+  (while 8 (lt #0 i) (block
+   (assign i (sub i #1))
+   (if (lt i #4) (block
+    [arm_shi #13 #0 #12 #0 #0 #1 (mul i #8)]) (block
+    [arm_shi #13 #0 #12 #0 #1 #1 (mul (sub i #4) #8)]))
+   [arm_ls #3 #12 #2 #0]
+   [arm_dp #2 #0 #2 #2 #4]))
+  (return #0)))
+
+;;; replace cbytes
+ (fn cbytes (params (ref u64) (step u64) (to u64)) (locals (v u64) (s u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  ; a copy of bytes: A is the index of the first byte in the byte region ref and D the count.
+  ; The count must not pass the bound, nor the index the bound less the count: halt 4.
+  ; Then r0 holds the address of the first byte and r1 the bytes from one byte of the region to
+  ; the next, 8 in a stream and 1 in a byte arena or constant. (step and to are not used here.)
+  (if (lt #4611686018427387903 ref) (block
+   (assign v (call pv ref))
+   (assign rb (call arm_ea #11 (get vr offset v)))
+   [arm_ls #0 #2 rb (get af eak #0)]
+   [arm_ls #0 #3 rb (add (get af eak #0) #4)]) (block
+   (if (eq ref #1) (block
+    [arm_mov #2 #8]) (block
+    [arm_movi #2 (get rg capacityv ref)]))
+   (assign s #8)
+   (if (eq (get rg packed ref) #1) (block
+    (assign s #1)) (block))
+   [arm_dpi #13 #0 #3 #0 s]))
+  ; bound - count: halt 4 below zero; then index > bound - count: halt 4
+  [arm_dpi #13 #0 #12 #0 #0]
+  [arm_dp #10 #1 #0 #2 #4]
+  [arm_dp #6 #1 #12 #12 #5]
+  [arm_halt #3 #4]
+  [arm_dp #2 #0 #2 #2 #4]
+  [arm_dpi #13 #0 #12 #0 #0]
+  [arm_dp #10 #1 #0 #2 #0]
+  [arm_dp #6 #1 #12 #12 #1]
+  [arm_halt #3 #4]
+  [arm_w (bor #3758096528 (bor (shl #0 #16) (bor (shl #3 #8) #0)))]
+  (if (lt #4611686018427387903 ref) (block
+   (assign rb (call arm_ea #11 (get vr offset (add v #1))))
+   [arm_ls #0 #12 rb (get af eak #0)]
+   [arm_dp #4 #0 #0 #0 #12]) (block
+   (if (not (eq (get wrd node ref) #0)) (block
+    [arm_data #12 ref]
+    [arm_dp #4 #0 #0 #0 #12]) (block
+    [arm_dp #4 #0 #0 #0 #10]
+    (if (not (eq (get rg base ref) #0)) (block
+     [arm_movi #12 (get rg base ref)]
+     [arm_dp #4 #0 #0 #0 #12]) (block))))))
+  [arm_mov #1 #3]
+  (return #0)))
+
+;;; replace lcopy
+ (fn lcopy (params (n u64)) (locals (c u64) (d u64) (s u64) (x u64) (fwd u64) (loop u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; (copy DST DI SRC SI), a whole record, and (copy DST DI SRC SI COUNT), COUNT bytes.
+  ; The operands are evaluated left to right, then both places are checked (halt 4), then the
+  ; fuel beyond the statement's 1 is taken (1 for every full 64 bytes; halt 8), then the bytes
+  ; move. Not in the compiler itself, whose cells are not addressed from r10.
+  (put st diag #0 (get src at n))
+  (assign c (call count n))
+  (require (and (or (eq c #5) (eq c #6)) (eq (get dyn enabled #0) #0)) 16)
+  (assign d (call cregion (call nth n #1) (eq c #5) true))
+  (assign s (call cregion (call nth n #3) (eq c #5) false))
+  (if (eq c #5) (block
+   (put st diag #0 (get src at (call nth n #3)))
+   (require (call csame d s) 15)) (block))
+  (require (eq (call expression (call nth n #2)) #3) 15)
+  [push #0]
+  (require (eq (call expression (call nth n #4)) #3) 15)
+  (if (eq c #5) (block
+   ; the source record's address waits on the stack while the destination's is found; then
+   ; r2 the source, r0 the destination; two words a cell
+   [caddr s]
+   [pop #1]
+   [push #0]
+   [mov #0 #1]
+   [caddr d]
+   [pop #1]
+   (assign c (call ccells d))
+   (assign x (lshr c #3))
+   (if (lt #0 x) (block
+    [imm #7 #14 x]
+    [halt #130 #8]
+    [imm #5 #14 x]) (block))
+   [arm_movi #12 (mul c #2)]
+   (assign loop (get st pos #0))
+   [arm_w $E492E004]
+   [arm_w $E480E004]
+   [arm_dpi #2 #1 #12 #12 #1]
+   (assign done (call arm_jcc #1))
+   [fix done loop]
+   (return #0)) (block))
+  [push #0]
+  (require (eq (call expression (call nth n #5)) #3) 15)
+  ; D the count; the source's address and step wait on the stack while the destination's are found
+  [mov #2 #0]
+  [pop #0]
+  [cbytes s #0 #0]
+  [pop #1]
+  [push #0]
+  [mov #0 #1]
+  [cbytes d #0 #0]
+  [arm_w $E8BD00C0]
+  ; the fuel: 1 for every full 64 bytes
+  [arm_shi #13 #0 #12 #0 #4 #1 #6]
+  [arm_dp #10 #1 #0 #9 #12]
+  [arm_halt #3 #8]
+  [arm_dp #2 #0 #9 #9 #12]
+  ; as if through a buffer: when the destination lies above the source the bytes go from the
+  ; last to the first
+  [arm_dp #10 #1 #0 #0 #6]
+  (assign fwd (call arm_jcc #9))
+  [arm_dpi #2 #0 #12 #4 #1]
+  [arm_w (bor #3760193680 (bor (bor (shl #6 #16) (shl #6 #12)) (bor (shl #7 #8) #12)))]
+  [arm_w (bor #3760193680 (bor (bor (shl #0 #16) (shl #0 #12)) (bor (shl #1 #8) #12)))]
+  [arm_dpi #3 #0 #7 #7 #0]
+  [arm_dpi #3 #0 #1 #1 #0]
+  [fix fwd (get st pos #0)]
+  (assign loop (get st pos #0))
+  [arm_dpi #10 #1 #0 #4 #0]
+  (assign done (call arm_jcc #0))
+  [arm_ls #2 #12 #6 #0]
+  [arm_ls #3 #12 #0 #0]
+  [arm_dp #4 #0 #6 #6 #7]
+  [arm_dp #4 #0 #0 #0 #1]
+  [arm_dpi #2 #0 #4 #4 #1]
+  (assign fwd (call branch #233))
+  [fix fwd loop]
+  [fix done (get st pos #0)]
+  (return #0)))
+
+;;; replace callfin
+ (fn callfin (params (f u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the arguments are on the stack, a word each (a region parameter is two words); the callee
+  ; reads them there, and they are dropped after the call
+  (assign i (get funs words f))
+  [dcall f]
+  (if (lt #0 i) (block
+   [arm_dpi #4 #0 #13 #13 (mul #8 i)]) (block))
+  (return #0)))
+
+;;; replace epilogue
+ (fn epilogue (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; mov sp, r11; pop {r11, pc}
+  [arm_dp #13 #0 #13 #0 #11]
+  [arm_w $E8BD8800]
+  (return #0)))
+
+;;; replace frame
+ (fn frame (params ) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; push {r11, lr}; mov r11, sp; sub sp, sp, the bytes of the locals (movw r12, fixed later)
+  [arm_w $E92D4800]
+  [arm_dp #13 #0 #11 #0 #13]
+  (assign at (get st pos #0))
+  [arm_w $E300C000]
+  [arm_dp #2 #0 #13 #13 #12]
+  (return at)))
+
+;;; replace resolve_relocs
+ (fn resolve_relocs (params ) (locals (i u64) (f u64) (at u64) (lo u64) (v u64) (discard u64)) (returns u64)
+  (block
+  (assign i #1)
+  (while 150000000 (not (lt (get st relocs #0) i)) (block
+   (assign f (get rl target i))
+   (assign at (band (get rl at i) #1099511627775))
+   (if (lt #131072 f) (block
+    ; the address of constant bytes: the file is loaded at 65536
+    (assign lo (lshr (get rl at i) #40))
+    (assign v (add #65536 (get wda at (sub f #131072))))
+    [patch at (bor (bor #3808428032 (shl (band (lshr v #12) #15) #16)) (bor (shl lo #12) (band v #4095))) #4]
+    [patch (add at #4) (bor (bor #3812622336 (shl (lshr v #28) #16)) (bor (shl lo #12) (band (lshr v #16) #4095))) #4]) (block
+    (require (and (lt #0 f) (lt f #65537)) 22)
+    (require (lt #0 (get funs offset f)))
+    [fix at (get funs offset f)]))
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (initial u64) (k u64) (arena_size u64) (raw_size u64) (total u64) (loop u64) (j u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; The program: the halts (exit with the reason), the arithmetic routines, then the start:
+  ; an anonymous zeroed mapping for the cells and the raw bytes (mmap2), all of stdin read into
+  ; the raw bytes (one byte more than (input N): exit 2), each byte to a cell, the fuel, the
+  ; entry function, its result checked against (output N) (halt 11), each output cell to a raw
+  ; byte, written to stdout, exit 0. System calls: read 3, write 4, mmap2 192, exit_group 248.
+  (put st pos #0 #4096)
+  (assign initial (call branch #233))
+  (assign k #0)
+  (while 150000000 (lt k #33) (block
+   (put halts offset k (get st pos #0))
+   [arm_dpi #13 #0 #0 #0 k]
+   [arm_dpi #13 #0 #7 #0 #248]
+   [arm_w $EF000000]
+   (assign k (add k #1))))
+  [arm_lib]
+  [fix initial (get st pos #0)]
+  (assign arena_size (mul (get st cells #0) #8))
+  (assign raw_size (add (get st ni #0) #1))
+  (if (lt raw_size (get st no #0)) (block
+   (assign raw_size (get st no #0))) (block))
+  (assign total (mul (udiv (add (add arena_size raw_size) #15) #16) #16))
+  (require (not (lt #40000000 total)))
+  ; r10 = mmap2(0, total, read|write, private|anonymous, -1, 0); an address above -4096 is an error
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_movi #1 total]
+  [arm_dpi #13 #0 #2 #0 #3]
+  [arm_dpi #13 #0 #3 #0 #34]
+  [arm_dpi #15 #0 #4 #0 #0]
+  [arm_dpi #13 #0 #5 #0 #0]
+  [arm_dpi #13 #0 #7 #0 #192]
+  [arm_w $EF000000]
+  [arm_w $E3700A01]
+  [arm_halt #8 #3]
+  [arm_mov #10 #0]
+  ; r6 = the raw bytes
+  [arm_movi #12 arena_size]
+  [arm_dp #4 #0 #6 #10 #12]
+  [arm_dpi #13 #0 #8 #0 #0]
+  (assign loop (get st pos #0))
+  [arm_dpi #13 #0 #0 #0 #0]
+  [arm_dp #4 #0 #1 #6 #8]
+  [arm_movi #2 (add (get st ni #0) #1)]
+  [arm_dp #2 #0 #2 #2 #8]
+  [arm_dpi #13 #0 #7 #0 #3]
+  [arm_w $EF000000]
+  [arm_dpi #10 #1 #0 #0 #0]
+  [arm_halt #11 #3]
+  (assign done (call arm_jcc #0))
+  [arm_dp #4 #0 #8 #8 #0]
+  [arm_movi #12 (add (get st ni #0) #1)]
+  [arm_dp #10 #1 #0 #8 #12]
+  [arm_halt #0 #2]
+  (assign j (call branch #233))
+  [fix j loop]
+  [fix done (get st pos #0)]
+  ; each input byte to the low word of its cell
+  [arm_dpi #13 #0 #4 #0 #0]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #4 #8]
+  (assign done (call arm_jcc #2))
+  [arm_w $E7D6C004]
+  [arm_w $E78AC184]
+  [arm_dpi #4 #0 #4 #4 #1]
+  (assign j (call branch #233))
+  [fix j loop]
+  [fix done (get st pos #0)]
+  [arm_movi #9 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11
+  [arm_movi #12 (get st no #0)]
+  [arm_dpi #13 #0 #14 #0 #0]
+  [arm_dp #10 #1 #0 #12 #0]
+  [arm_dp #6 #1 #14 #14 #1]
+  [arm_halt #3 #11]
+  [arm_mov #5 #0]
+  [arm_movi #12 arena_size]
+  [arm_dp #4 #0 #6 #10 #12]
+  [arm_movi #12 (get rg base #2)]
+  [arm_dp #4 #0 #7 #10 #12]
+  [arm_dpi #13 #0 #4 #0 #0]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #4 #5]
+  (assign done (call arm_jcc #2))
+  [arm_w $E797C184]
+  [arm_w $E7C6C004]
+  [arm_dpi #4 #0 #4 #4 #1]
+  (assign j (call branch #233))
+  [fix j loop]
+  [fix done (get st pos #0)]
+  [arm_dpi #13 #0 #4 #0 #0]
+  (assign loop (get st pos #0))
+  [arm_dp #10 #1 #0 #4 #5]
+  [arm_halt #2 #0]
+  [arm_dpi #13 #0 #0 #0 #1]
+  [arm_dp #4 #0 #1 #6 #4]
+  [arm_dp #2 #0 #2 #5 #4]
+  [arm_dpi #13 #0 #7 #0 #4]
+  [arm_w $EF000000]
+  [arm_dpi #10 #1 #0 #0 #0]
+  [arm_halt #13 #3]
+  [arm_dp #4 #0 #4 #4 #0]
+  (assign j (call branch #233))
+  [fix j loop]
+  (return #0)))
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; ELF32, little-endian, EM_ARM, EABI5 hard-float; one read+execute segment, the whole file,
+  ; loaded at 65536 (the code starts at file offset 4096); PT_GNU_STACK read+write
+  [patch #0 $00010101464C457F #8]
+  [patch #16 #2 #2]
+  [patch #18 #40 #2]
+  [patch #20 #1 #4]
+  [patch #24 #69632 #4]
+  [patch #28 #52 #4]
+  [patch #36 #83887104 #4]
+  [patch #40 #52 #2]
+  [patch #42 #32 #2]
+  [patch #44 #2 #2]
+  [patch #46 #40 #2]
+  [patch #52 #1 #4]
+  [patch #60 #65536 #4]
+  [patch #64 #65536 #4]
+  [patch #68 (get st pos #0) #4]
+  [patch #72 (get st pos #0) #4]
+  [patch #76 #5 #4]
+  [patch #80 #4096 #4]
+  [patch #84 #1685382481 #4]
+  [patch #108 #6 #4]
+  [patch #112 #16 #4]
+  (return (get st pos #0))))
+
+;;; patch typ
+;;; old
+   (return (u64 5))) (block))
+;;; new
+   (require false 22)) (block))
+;;; end
+
+;;; patch main
+;;; old
+   (put dyn enabled (u64 0) (u64 1))) (block))
+;;; new
+   (require false 22)) (block))
+;;; end
+
+;;; patch main
+;;; old
+   (put wp platform (u64 0) (u64 1))
+   (put wp system (u64 0) (u64 1))) (block
+;;; new
+   (require false 22)) (block
+;;; end
+
+;;; patch main
+;;; old
+   (put wp platform (u64 0) (u64 1))) (block
+;;; new
+   (require false 22)) (block
+;;; end
+
+;;; patch lowerfn
+;;; old
+   (if (lt (u64 6) argc) (block
+;;; new
+   (if (lt (u64 0) argc) (block
+;;; end
+
+;;; patch lowerfn
+;;; old
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 16) (mul (u64 8) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; new
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 8) (mul (u64 8) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; end
+
+;;; patch lowerfn
+;;; old
+  (assign discard (call patch framefix size (u64 8)))
+;;; new
+  (assign discard (call arm_framesize framefix size))
+;;; end
+
+;;; patch expression
+;;; old
+       (assign discard (call b (u64 72)))
+       (assign discard (call b (u64 247)))
+       (assign discard (call b (u64 208)))) (block
+;;; new
+       [arm_dp #15 #0 #0 #0 #0]
+       [arm_dp #15 #0 #1 #0 #1]) (block
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 3238300488) (u64 4)))
+;;; new
+         ; the cell at [C + A * 8]: add r12, r2, r0, lsl #3; then its two words
+         [arm_shi #4 #0 #12 #2 #0 #0 #3]
+         [arm_ls #0 #0 #12 #0]
+         [arm_ls #0 #1 #12 #4]
+;;; end
+
+;;; patch lputa
+;;; old
+  (assign discard (call le (u64 3238301000) (u64 4)))
+;;; new
+  ; A = C + A * 8
+  [arm_shi #4 #0 #0 #2 #0 #0 #3]
+  [arm_dpi #13 #0 #1 #0 #0]
+;;; end
+
+;;; patch paddress
+;;; old
+   (assign discard (call le (u64 552190280) (u64 4)))
+;;; new
+   ; C = the bytes a cell takes, the high half of the bound word
+   [arm_mov #2 #3]
+   [arm_dpi #13 #0 #3 #0 #0]
+;;; end

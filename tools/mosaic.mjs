@@ -5,7 +5,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
-import {compilerEngine, ENGINES} from "./compiler-engine.mjs";
+import {compilerEngine, ENGINES, TARGETS, armv7RefusalExit} from "./compiler-engine.mjs";
 import {checkProfile, declaresNativeExec, hasSh2Profile, profiles} from "./profile.mjs";
 import {compileFrontend, languageFor, originAt} from "./frontend.mjs";
 import {sourceLocations} from "./source-locations.mjs";
@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -49,16 +49,17 @@ async function main() {
   }
   if (!["build", "check", "run", "inspect", "explain"].includes(command)) return usage();
   let file, output, inputFile, profile, languageOption, compilerPath, stackMiB, engineMode = "hosted", target = defaultTarget,
-    fine = false, json = false, trustedNativeExec = false;
+    fine = false, json = false, trustedNativeExec = false, refusalExit;
   const values = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (["--target", "--language", "--profile", "--engine", "--compiler", "--pe-stack-mib", "-o", "--output", "--input", "--arg"].includes(a) &&
+    if (["--target", "--language", "--profile", "--engine", "--compiler", "--pe-stack-mib", "--refusal-exit", "-o", "--output", "--input", "--arg"].includes(a) &&
         (i + 1 >= args.length || args[i + 1].startsWith("--"))) return usage();
     if (a === "--target") target = args[++i];
     else if (a === "--engine") engineMode = args[++i];
     else if (a === "--compiler") compilerPath = args[++i];
     else if (a === "--pe-stack-mib") stackMiB = Number(args[++i]);
+    else if (a === "--refusal-exit") refusalExit = Number(args[++i]);
     else if (a === "--language") languageOption = args[++i];
     else if (a === "--profile") profile = args[++i];
     else if (a === "-o" || a === "--output") output = args[++i];
@@ -70,7 +71,8 @@ async function main() {
     else if (!file && !a.startsWith("-")) file = a;
     else return usage();
   }
-  if (!file || !["win64", "linux", "wasm"].includes(target) || !ENGINES.includes(engineMode) ||
+  if (!file || !TARGETS.includes(target) || !ENGINES.includes(engineMode) ||
+      (refusalExit !== undefined && (target !== "armv7-linux" || !["build", "run"].includes(command))) ||
       (profile && !profiles[profile]) || (compilerPath && engineMode === "hosted") ||
       (stackMiB !== undefined && (target !== "win64" || !["build", "run"].includes(command)))) return usage();
   let language;
@@ -174,6 +176,10 @@ async function main() {
     path.join(root, "build", "mosaic-cli-run" + extension) :
     stem + extension));
   fs.mkdirSync(path.dirname(destination), {recursive: true});
+  if (refusalExit !== undefined) {
+    try { result.output = armv7RefusalExit(result.output, refusalExit); }
+    catch (error) { return fail(error.message); }
+  }
   fs.writeFileSync(destination, stackMiB === undefined ? result.output : withPeStackReserve(result.output, stackMiB));
   if (command === "build") {
     console.log(`${destination}: ${result.output.length} bytes (${target})`);
@@ -195,10 +201,14 @@ async function main() {
     return ran.halt;
   }
   if ((target === "win64" && process.platform !== "win32") ||
-      (target === "linux" && process.platform !== "linux"))
+      (target !== "win64" && process.platform !== "linux"))
     return fail(`cannot run ${target} on ${process.platform}`, 2);
   if (process.platform !== "win32") fs.chmodSync(destination, 0o755);
-  const ran = spawnSync(destination, [], {input: runInput, maxBuffer: 64 * 1024 * 1024});
+  // an ARMv7 program runs under qemu-arm (user mode), as the Cortex-A15 the target names
+  const ran = target === "armv7-linux" ?
+    spawnSync("qemu-arm", ["-cpu", "cortex-a15", destination], {input: runInput, maxBuffer: 64 * 1024 * 1024}) :
+    spawnSync(destination, [], {input: runInput, maxBuffer: 64 * 1024 * 1024});
+  if (ran.error && target === "armv7-linux") return fail("running an armv7-linux program needs qemu-arm on the PATH", 2);
   if (ran.error) throw ran.error;
   process.stdout.write(ran.stdout);
   process.stderr.write(ran.stderr);

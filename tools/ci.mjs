@@ -94,6 +94,7 @@ const LISTS = {
     [["tests/r009_finemap.mjs"], "result"],
     [["tests/playground_test.mjs", "--no-browser"], "result"],
     [["tools/make_playground.mjs", "--check"], "exit"],
+    [["tools/make-armv7.mjs", "--check"], "exit"],
   ],
   windows: [
     [["tests/profile.mjs"], "result"],
@@ -158,6 +159,7 @@ const LISTS = {
     [["tests/native_basic_pipeline.mjs"], "result"],
     [["tests/explain_test.mjs", "node"], "result"],
     [["tools/make_playground.mjs", "--check"], "exit"],
+    [["tools/make-armv7.mjs", "--check"], "exit"],
   ],
 };
 

@@ -1151,6 +1151,7 @@ compiled inside the statement at fault). Read the full 32-bit exit status (`%err
 | 19 | duplicate name or define cycle |
 | 20 | unknown operator or statement |
 | 21 | missing return, function or required part |
+| 22 | not in this target (only `armv7-linux`, [ARMV7-TARGET.md](ARMV7-TARGET.md)) |
 
 A category of 4 to 9 or 11 is not a refusal: the compiler program itself halted (in practice 8,
 its own fuel, on a source of several megabytes).

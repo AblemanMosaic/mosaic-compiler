@@ -1542,6 +1542,11 @@
     "category": 21,
     "title": "missing return, function or required part",
     "message": "A function body does not end with return, or the module lacks something it must have."
+   },
+   {
+    "category": 22,
+    "title": "not in this target",
+    "message": "The armv7-linux compiler does not write this. The source may be valid Tessera for the other targets."
    }
   ]
  },

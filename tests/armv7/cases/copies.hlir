@@ -1,0 +1,48 @@
+; byte copies between every kind of region, overlapping both ways, through parameters; word access
+(module copies (profile sh2) (entry main) (fuel 100000) (effects bounded_stream) (input 300) (output 1200)
+ (arena ba 400 (bytes))
+ (arena rc 6 (record (k u64) (v i64) (t u8) (w u64 9)))
+ (data text (bytes "The quick brown fox jumps over the lazy dog. 0123456789 abcdefghijklmnopqrstuvwxyz"))
+ (fn move (params (dst (bytes)) (di u64) (src (bytes read)) (si u64) (n u64)) (locals) (returns u64)
+  (block
+   (copy dst di src si n)
+   (return n)))
+ (fn sum (params (src (bytes read)) (at u64)) (locals) (returns u64)
+  (block
+   (return (add (getword src byte at) (cast u64 (get32 src byte (add at (u64 3))))))))
+ (fn main (params) (locals (n u64) (at u64) (i u64) (z u64)) (returns u64)
+  (block
+   (assign n (len input))
+   (copy ba (u64 0) text (u64 0) (len text))
+   (copy ba (u64 100) input (u64 0) n)
+   ; overlapping, destination above and below the source
+   (copy ba (u64 7) ba (u64 0) (u64 60))
+   (copy ba (u64 100) ba (u64 103) (u64 90))
+   (copy ba (u64 200) ba (u64 200) (u64 64))
+   (assign z (call move ba (u64 300) text (u64 4) (u64 70)))
+   (assign z (call move ba (u64 310) ba (u64 300) (u64 65)))
+   (putword ba byte (u64 390) (call sum text (u64 5)))
+   (put32 ba byte (u64 380) (get32 input byte (u64 1)))
+   (copy output (u64 0) ba (u64 0) (u64 400))
+   (assign at (u64 400))
+   (assign z (call move output at input (u64 0) n))
+   (assign at (add at n))
+   (copy output at output (u64 3) (u64 129))
+   (assign at (add at (u64 129)))
+   ; records
+   (for 6 i (u64 0) (u64 6) (block
+    (put rc k i (mul i (u64 1000003)))
+    (put rc v i (sub (i64 0) (cast i64 i)))
+    (put rc t i (cast u8 (add i (u64 65))))
+    (puta rc w i (urem i (u64 9)) (getword text byte i))))
+   (copy rc (u64 5) rc (u64 2))
+   (copy rc (u64 0) rc (u64 5))
+   (for 6 i (u64 0) (u64 6) (block
+    (putword output byte at (get rc k i))
+    (putword output byte (add at (u64 8)) (cast u64 (get rc v i)))
+    (put output byte (add at (u64 16)) (get rc t i))
+    (putword output byte (add at (u64 17)) (geta rc w i (urem i (u64 9))))
+    (putword output byte (add at (u64 25)) (geta rc w i (u64 2)))
+    (assign at (add at (u64 33)))))
+   (putword output byte at (call sum output (u64 9)))
+   (return (add at (u64 8))))))

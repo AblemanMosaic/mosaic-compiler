@@ -37,4 +37,6 @@ The compressed model retains the residual algorithms and formatting. Even for ma
 
 For an intentional model migration only, run python -B production/project.py ../mosaic-meta-compiler SEED, then python -B production/capture.py. This imports original syntax and checks the template matches. Normal recovery reads model.gz directly. Reassess any model change independently before replacing the baseline. The evidence file records SHA-256 of production inputs and grouped results. Each machine row lists decoder, VM and the digest of ordered recipe-name to frame and reply hash pairs.
 
+In r027 the model was captured again because `tools/mosaic.mjs` gained the `armv7-linux` target. That file's entry is the only one of the 29 that changed, and the `sources` digest is the only result that changed, to the same value on both hosts. The ARMv7 files (`source/armv7-*`) are generated or assembled by `tools/make-armv7.mjs` and are outside this model.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

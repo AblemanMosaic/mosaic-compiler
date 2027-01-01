@@ -5,6 +5,7 @@
 #   linux:   the Linux kit built by Node, tools/linux-check.sh run natively (fixed point, the way to the
 #            Windows compiler, the cases, the host path with gcc), the bootstrap in Node, and the suites
 #            for the Linux host and WebAssembly;
+#   armv7:   the ARMv7 Linux target against the x86-64 one under qemu-arm (tests/armv7);
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
 # No secrets. Go, GHC and Guile are pinned for independent reference tests.
 name: CI
@@ -244,6 +245,29 @@ jobs:
             qualification/results.json
             build/differential-failure-*
           if-no-files-found: warn
+
+  armv7:
+    name: ARMv7 Linux target (qemu-arm against x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install qemu-arm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          qemu-arm --version | head -1
+      - name: The ARMv7 compiler source is what its two sources give
+        run: node tools/make-armv7.mjs --check
+      - name: Build the x86-64 Linux compiler and prepare the cases
+        run: |
+          node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit"
+          node tests/armv7/prepare.mjs "$RUNNER_TEMP/armv7"
+      - name: Cross-target tests
+        run: bash tests/armv7/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/armv7"
 
   language-references:
     name: GHC and Guile defined-input references

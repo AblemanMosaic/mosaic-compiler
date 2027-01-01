@@ -8,11 +8,16 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r026 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r027 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
   of the compiler comes from the same source (`tools/make-linux.mjs`).
+- `--target armv7-linux` writes ARMv7 Linux programs (`ARMV7-TARGET.md`). Its compiler source is
+  generated: edit `source/armv7-backend.hlir`, then run `node tools/make-armv7.mjs`, also after any
+  change to `source/growable-compiler-v1.hlir`.
+- A new refusal category goes in `tools/refusals.json`, `native/refusal-categories.tsv`,
+  `LANGUAGE.json` and `LANGUAGE.md`; then run `node tools/make_playground.mjs`.
 - `polyglot/` holds a front end for a bounded subset of C, through Mosaic Polyglot's typed model
   (MCIR).
 - The compiler is written in Tessera (`source/growable-compiler-v1.hlir`) and can be rebuilt

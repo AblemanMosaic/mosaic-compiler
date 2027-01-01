@@ -1,5 +1,13 @@
 # Mosaic Compiler changelog
 
+## r027
+
+- Add the `armv7-linux` target, Stage A: static ARMv7-A Linux programs from integer Tessera modules
+  that read standard input and write standard output. See [ARMV7-TARGET.md](ARMV7-TARGET.md).
+- Add `--refusal-exit N` for that target, refusal category 22 (not in this target), and the
+  cross-target tests in `tests/armv7/`.
+- The Windows and Linux x86-64 compiler sources are unchanged.
+
 ## r026
 
 - Rebuild the compiler and two MoMeCom machine editions from public source inputs on Windows and Linux x64.
