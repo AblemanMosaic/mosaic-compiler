@@ -1,5 +1,11 @@
 # Mosaic Compiler changelog
 
+## r041
+
+- Fix: x64 Windows programs with a window read the number of a message as the 32 bits it is, without the padding
+  after it, which can hold anything. Console programs are unchanged. Compile window programs again to get this.
+- `tests/win64_returns.mjs --windows` gives the program each kind of message, with the padding clear and not.
+
 ## r040
 
 - New command `mxw2`: unsigned native modules for a runtime on the ESP32 (windowed Xtensa LX6), from

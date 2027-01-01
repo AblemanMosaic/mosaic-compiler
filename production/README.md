@@ -63,4 +63,6 @@ In r039 it was captured again for the checks of Windows results in `source/win64
 
 In r040 it was captured again for the `mxw2` command in `tools/mosaic.mjs`. The emitter (`source/esp32-mxw2.hlir`) is outside this model.
 
+In r041 it was captured again for the message number in `source/win64-growable-compiler-v1.hlir`; the Windows pins in `edge.py` and `check.py` changed with it.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

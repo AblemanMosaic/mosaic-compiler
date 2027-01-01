@@ -53,7 +53,8 @@ function imports(pe) {
 
 // faults: {function: {high, result, skip, most, arg, site}}. high: set the upper half of rax. result:
 // what the function gives. skip: do not call it. most: at most so many bytes (r8d). arg: only when
-// ecx is this. site: only its n-th call in the program.
+// ecx is this. site: only its n-th call in the program. message: [number, padding, wParam, lParam] to
+// put in the MSG at rcx.
 function withFaults(program, faults) {
   const pe = Buffer.from(program), {sites, slot, text, opt, table, count} = imports(pe);
   const rva = align(pe.readUInt32LE(opt + 56), 0x1000), raw = align(pe.length, 0x200), code = [Buffer.alloc(8)];
@@ -69,6 +70,12 @@ function withFaults(program, faults) {
       real(); back();
     }
     if (f.most) { put([0x41, 0x81, 0xf8]); put(le(f.most, 4)); put([0x76, 6, 0x41, 0xb8]); put(le(f.most, 4)); }
+    if (f.message) {
+      const [number, padding, w, l] = f.message;
+      put([0xc7, 0x41, 8]); put(le(number, 4)); put([0xc7, 0x41, 12]); put(le(padding, 4));  // mov dword [rcx+8], ...
+      put([0x48, 0xb8]); put(le(w, 8)); put([0x48, 0x89, 0x41, 16]);                          // mov [rcx+16], rax
+      put([0x48, 0xb8]); put(le(l, 8)); put([0x48, 0x89, 0x41, 24]);
+    }
     if (!f.skip) real();
     if (f.result !== undefined) { put([0x48, 0xb8]); put(le(f.result, 8)); }
     if (f.high) { put([0x49, 0xbb]); put(le(HIGH, 8)); put([0x4c, 0x09, 0xd8]); }
@@ -167,8 +174,9 @@ function files() {
 }
 
 function windowCalls() {
-  // Opens a hidden window, gives one command (word 0 and the words 1 to 6) and writes its result.
-  const one = words => compiled(`(module one (profile sh2) (entry main) (fuel 10000) (effects system) (input 1) (output 8)
+  // Opens a hidden window, gives one command (word 0 and the words 1 to 6) and writes its result
+  // and the first three words of the event.
+  const one = words => compiled(`(module one (profile sh2) (entry main) (fuel 10000) (effects system) (input 1) (output 32)
  (arena incoming 1 (bytes)) (arena outgoing 1 (bytes)) (arena window_command 2608 (bytes)) (arena window_event 48 (bytes))
  (bind console_read (class source) (params) (returns u64) (writes incoming))
  (bind console_write (class source) (params) (returns u64) (reads outgoing))
@@ -180,12 +188,25 @@ function windowCalls() {
 ${words.map((w, i) => `   (putword window_command byte (u64 ${8 * i}) (u64 ${w}))`).join("\n")}
    (assign n (host window_io))
    (putword output byte (u64 0) n)
-   (return (u64 8)))))`, "window command " + words[0]);
-  const result = n => ({status: 0, output: le(n, 8).toString("latin1")});
+${[0, 1, 2].map(i => `   (putword output byte (u64 ${8 * i + 8}) (getword window_event byte (u64 ${8 * i})))`).join("\n")}
+   (return (u64 32)))))`, "window command " + words[0]);
+  const result = (n, event = [0, 0, 0]) => ({status: 0, output: Buffer.concat([n, ...event].map(v => le(v, 8))).toString("latin1")});
   const run = (label, program, faults, n) => expect("window: " + label, program, faults, result(n));
+  const poll = one([101, 0, 0]);
+  // Each message, with its padding clear and not. A call that gives 0 has no message, whatever is there.
+  for (const [name, message, event] of [["key", [0x100, 13, 0], [1, 13, 0]], ["character", [0x102, 65, 0], [1, 0, 65]],
+    ["left button", [0x201, 0, 0], [2, 0, 0]], ["right button", [0x205, 0, 0], [3, 0, 0]], ["paint", [15, 0, 0], [4, 0, 0]],
+    ["close", [16, 0, 0], [6, 0, 0]], ["other", [0x200, 0, 0], null]])
+    for (const padding of [0, 0xA5A5A5A5]) for (const high of [false, true]) {
+      const [number, w, l] = message, peek = {skip: true, high, message: [number, padding, w, l]};
+      const valid = name === "paint" ? {ValidateRect: {skip: true, result: 1}} : {};
+      const how = name + (padding ? ", padding not clear" : "") + (high ? ", with upper bits" : "");
+      expect("window: " + how, poll, {PeekMessageW: {...peek, result: 1}, ...valid}, event ? result(48, event) : result(0));
+      expect("window: no message but " + how, poll, {PeekMessageW: {...peek, result: 0}, ...valid}, result(0));
+    }
   // A hidden window may have nothing to draw on (GetClipBox 1); 2 is an area.
   const area = {skip: true, result: 2, high: true}, fill = one([2, 0, 0, 20, 20, 0, 255]), frame = one([3, 0, 0, 20, 20, 0, 255]);
-  const label = one([1, 655370, 0, 0xffffff, 0, 1, 65]), close = one([102, 0, 0]), poll = one([101, 0, 0]), wait = one([104, 0, 0]);
+  const label = one([1, 655370, 0, 0xffffff, 0, 1, 65]), close = one([102, 0, 0]), wait = one([104, 0, 0]);
   for (const high of [false, true]) {
     const how = high ? " with upper bits" : "", fails = {skip: true, result: 0, high}, works = {skip: true, result: 1, high};
     run("close fails" + how, close, {DestroyWindow: fails}, 0);

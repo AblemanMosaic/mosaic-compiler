@@ -10,7 +10,7 @@ WIN = os.name=='nt'
 HOST = 'win64' if WIN else 'linux'
 EXT = '.exe' if WIN else ''
 SOURCE = 'source/'+('win64-' if WIN else '')+'growable-compiler-v1.hlir'
-PRODUCT = {'win64':'b514054002d7ff1f0e8e1691438a322b04c63811dc0f442266b929d141fd9529',
+PRODUCT = {'win64':'cfb5e6558c8dc3e379d88806bfb09846206cfda9bb010a835e703175f06db8cf',
            'linux':'f8c75e0a452455ee6a98fb98cb825bed4d20e849ec08d04edae029476b5d09e6'}
 def sha(data):
     return hashlib.sha256(data).hexdigest()

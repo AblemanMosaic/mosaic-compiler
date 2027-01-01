@@ -3795,7 +3795,8 @@
   (assign discard (call test32 (u64 0)))
   (assign wnopoll (call branch (u64 132)))
   (assign discard (call winlea (u64 7) (u64 3840)))
-  (assign discard (call mem (u64 139) (u64 0) (u64 7) (u64 8) (u64 1)))
+  ; MSG.message has 32 bits; the next four bytes are padding and can hold anything
+  (assign discard (call mem (u64 139) (u64 0) (u64 7) (u64 8) (u64 0)))
   (assign discard (call zero (u64 3)))
   (assign discard (call zero (u64 5)))
   (assign discard (call zero (u64 8)))
