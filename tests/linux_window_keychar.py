@@ -66,6 +66,18 @@ def main() -> None:
                 binary.write_bytes(built.stdout)
                 binary.chmod(0o700)
 
+                def wait_closed():
+                    """The server removes a window some time after its program ended; an event for
+                    the next program must not go to that window."""
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        sock.sendall(struct.pack("<BBHI", 15, 0, 2, root))
+                        head, _ = reply(sock)
+                        if not struct.unpack_from("<H", head, 16)[0]:
+                            return
+                        time.sleep(0.02)
+                    raise AssertionError("the window of an ended program is still there")
+
                 def find_child(process):
                     deadline = time.monotonic() + 5
                     while time.monotonic() < deadline and process.poll() is None:
@@ -73,11 +85,32 @@ def main() -> None:
                         head, extra = reply(sock)
                         found = struct.unpack_from("<H", head, 16)[0]
                         if found:
-                            return struct.unpack_from("<I", extra, (found - 1) * 4)[0]
+                            # The window exists before the program has finished setting it up, and an
+                            # event now would be read as the reply to a setup request. Setting
+                            # WM_PROTOCOLS follows the last such reply: wait for a property.
+                            child = struct.unpack_from("<I", extra, (found - 1) * 4)[0]
+                            sock.sendall(struct.pack("<BBHI", 21, 0, 2, child))
+                            head, _ = reply(sock)
+                            if struct.unpack_from("<H", head, 8)[0]:
+                                return child
                         time.sleep(0.02)
-                    raise AssertionError(f"window not found, exit={process.poll()}")
+                    raise AssertionError(f"window not ready, exit={process.poll()}")
+
+                def send_event(child, mask, packet):
+                    """Send an event and return once the server has delivered it.
+
+                    The program polls a bounded number of times after the barrier, so the event
+                    must be there first. The server handles this connection's requests in order:
+                    the first reply shows that SendEvent was done, the second that the output
+                    of that round, the event included, was written.
+                    """
+                    sock.sendall(struct.pack("<BBHII", 25, 0, 11, child, mask) + packet)
+                    for _ in range(2):
+                        sock.sendall(struct.pack("<BBH", 43, 0, 1))  # GetInputFocus
+                        reply(sock)
 
                 for shift, character in ((0, 97), (1, 65)):
+                    wait_closed()
                     process = subprocess.Popen([str(binary)], stdin=subprocess.PIPE,
                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                                env=dict(os.environ, DISPLAY=f":{display}"))
@@ -85,7 +118,7 @@ def main() -> None:
                         child = find_child(process)
                         key = struct.pack("<BBHIIIIhhhhHBB", 2, keycode, 0, 0,
                                           root, child, 0, 0, 0, 0, 0, shift, 1, 0)
-                        sock.sendall(struct.pack("<BBHII", 25, 0, 11, child, 1) + key)
+                        send_event(child, 1, key)
                         output, error = process.communicate(input=b"x", timeout=5)
                         assert (process.returncode, error, len(output)) == (0, b"", 96), (
                             process.returncode, error, output.hex())
@@ -100,6 +133,7 @@ def main() -> None:
                 pointer.write_bytes(pointer_built.stdout)
                 pointer.chmod(0o700)
                 for button, x, y, operation in ((1, -1, -2, 2), (3, -32768, 32767, 3)):
+                    wait_closed()
                     process = subprocess.Popen([str(pointer)], stdin=subprocess.PIPE,
                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                                env=dict(os.environ, DISPLAY=f":{display}"))
@@ -107,7 +141,7 @@ def main() -> None:
                         child = find_child(process)
                         packet = struct.pack("<BBHIIIIhhhhHBB", 4, button, 0, 0,
                                              root, child, 0, 0, 0, x, y, 0, 1, 0)
-                        sock.sendall(struct.pack("<BBHII", 25, 0, 11, child, 4) + packet)
+                        send_event(child, 4, packet)
                         output, error = process.communicate(input=b"x", timeout=5)
                         assert (process.returncode, error, len(output)) == (0, b"", 48), (
                             process.returncode, error, output.hex())
