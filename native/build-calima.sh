@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Node-free pipeline for the admitted Native Calima slice on Linux.
+# Node-free pipeline for Native Calima on Linux. The front end reads the whole file.
 set -euo pipefail
 profile=0
 if [ "${1:-}" = --checked-profile ]; then profile=1; shift; fi
@@ -18,7 +18,7 @@ mode=${3:-native}
 compiler=${MOSAIC_NATIVE_COMPILER:-$root/build/mosaic-compiler-linux}
 if [ ! -x "$compiler" ]; then echo "native compiler missing: $compiler" >&2; exit 2; fi
 if [ ! -f "$source_file" ]; then echo "Calima source missing: $source_file" >&2; exit 2; fi
-# Dispatch, lowering, diagnostics and maps must see the same bytes.
+# Lowering, diagnostics and maps must see the same bytes.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/mosaic-calima-native.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 source_file="$scratch/input.calima"
@@ -32,14 +32,11 @@ case "$(LC_ALL=C od -An -tu1 -N1 -- "$source_file" | tr -d ' ')" in
     fi
     exit 1 ;;
 esac
-headers=$(LC_ALL=C tr '\r' '\n' < "$source_file" | LC_ALL=C grep -c '^function ' || true)
 if [ "$(wc -c < "$source_file")" -gt 65536 ]; then
   if [ "$mode" = --explain ]; then
     echo '{"schema":"mosaic.calima-native-diagnostic.v1","code":1,"line":1,"column":1}' >&2
-  elif [ "$headers" -gt 1 ]; then
-    echo 'multi-function Calima slice exceeds 65536 source bytes' >&2
   else
-    echo 'single-function Calima slice exceeds 65536 source bytes' >&2
+    echo 'Calima source exceeds 65536 bytes' >&2
   fi
   exit 1
 fi
@@ -49,15 +46,6 @@ if [ "$mode" = --explain ]; then
   chmod 700 "$scratch/diagnostic"
   "$scratch/diagnostic" < "$source_file" > "$scratch/diagnostic.json"
   if [ -s "$scratch/diagnostic.json" ]; then cat "$scratch/diagnostic.json" >&2; exit 1; fi
-fi
-if [ "$headers" -gt 1 ]; then
-  if [ "$mode" = --check ]; then
-    bash "$root/native/build-calima-multi.sh" "$source_file" "$output_file" "$mode" >/dev/null
-    echo "Native Calima accepted: $1"
-    exit 0
-  fi
-  bash "$root/native/build-calima-multi.sh" "$source_file" "$output_file" "$mode"
-  exit $?
 fi
 "$compiler" < "$root/native/calima_pilot.hlir" > "$scratch/frontend"
 chmod 700 "$scratch/frontend"
@@ -81,6 +69,11 @@ else
   if [ "$mode" = --explain ]; then
     # Refused here and not by the locator: there is no location to give.
     echo '{"schema":"mosaic.calima-native-diagnostic.v1","code":8,"line":0,"column":0}' >&2
+  else
+    case "$status" in
+      15) echo 'Calima file exceeds 4000000 cells' >&2 ;;
+      16) echo 'Calima file lowers to more than 1048576 bytes' >&2 ;;
+    esac
   fi
   exit 1
 fi

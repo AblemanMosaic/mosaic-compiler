@@ -2,7 +2,8 @@
 //   node tools/calima-diagnostic-differential.mjs [SEED] [CASES]
 // Sources are random programs and the examples with random edits and line ends, and the limits
 // of the language, one below, at and one above. Both must accept the same files and give the
-// same line and column for every refusal. For a file of one function the front end must agree too.
+// same line and column for every refusal. The front end must accept the same files and give the
+// same text, and the same line map for a file that it accepts.
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -24,8 +25,8 @@ let accepted = 0, refused = 0, front = 0;
 function one(source, label) {
   const input = Buffer.from(source);
   if (input.length > 65536) throw new Error(label + ": the case is too large");
-  let expected = null, text;
-  try { text = Calima.toTessera(Calima.parse(source)); }
+  let expected = null, program;
+  try { program = Calima.toTesseraWithMap(Calima.parse(source)); }
   catch (error) {
     if (error.name !== "CalimaError") throw error;
     expected = [error.line, error.column];
@@ -47,13 +48,18 @@ function one(source, label) {
         line !== expected[0] || column !== expected[1]) fail(output);
     refused++;
   }
-  const functions = source.replaceAll("\r", "\n").match(/^function /gm)?.length ?? 0;
   // A first byte below 31 selects a mode of the front end: the scripts refuse it themselves.
-  if (functions > 1 || input.length && input[0] < 31 && ![9, 10, 13].includes(input[0])) return;
+  if (input.length && input[0] < 31 && ![9, 10, 13].includes(input[0])) return;
+  // 13 is the general refusal, 15 the cells of a file and 16 the size of its text.
   const lowered = pilot.run(input);
-  if (expected ? lowered.halt !== 13 || lowered.output.length :
-      lowered.halt || Buffer.from(lowered.output).toString() !== text)
+  if (expected ? ![13, 15, 16].includes(lowered.halt) || lowered.output.length :
+      lowered.halt || Buffer.from(lowered.output).toString() !== program.tessera)
     fail("front end halt " + lowered.halt);
+  if (!expected) {
+    const map = pilot.run(Buffer.concat([Buffer.from([1]), input]));
+    if (map.halt || JSON.stringify(JSON.parse(Buffer.from(map.output)).lineMap) !== JSON.stringify(program.lineMap))
+      fail("line map halt " + map.halt);
+  }
   front++;
 }
 
@@ -112,6 +118,25 @@ for (const text of ["", "\n", "#x", "function", "\ufeff" + block(""), block("").
 const sign = H() + N + "    return " + "-".repeat(65000) + "a\n";
 if (JSON.parse(Buffer.from(locator.run(Buffer.from(sign)).output)).code !== 7)
   throw new Error("a deep expression must be refused as a limit");
+// Every edit of one character of a file with two functions and nested blocks.
+const nested = `function f(a: u64) -> u64:
+    effects none
+    var x: u64[2] = 0
+    if a < 1:
+        if a < 2:
+            x[0] = 1
+        else:
+            x[0] = 2
+    else:
+        for a1 from 0 to 3 limit 4:
+            x[1] = a
+    return x[0]
+function main(a: u64) -> u64:
+    effects none
+    return f(a) + 1
+`.replace("    if a < 1:", "    var a1: u64 = 0\n    if a < 1:");
+for (let i = 0; i <= nested.length; i++) for (const ch of ["", ..." a0(:#-\n"]) for (const skip of [0, 1])
+  one(nested.slice(0, i) + ch + nested.slice(i + skip), "one character");
 const limits = accepted + refused;
 
 // ---- random edits ----
@@ -168,6 +193,6 @@ for (let i = 0; i < cases; i++) {
   const kind = rng.below(10);
   one(lineEnds(kind === 0 ? source : kind < 8 ? editTokens(source) : editLines(source)), "edit " + i);
 }
-console.log(`Calima refusals, seed ${seed}: ${limits} cases at the limits, ` +
+console.log(`Calima refusals, seed ${seed}: ${limits} limits and one-character edits, ` +
   `${accepted + refused - limits} random files, ${front} also through the front end`);
 console.log(`RESULT PASS ${accepted} accepted files and ${refused} refusal locations equal the reference on ${process.platform}`);

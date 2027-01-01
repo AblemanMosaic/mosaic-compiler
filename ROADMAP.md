@@ -59,15 +59,13 @@ x64 gives on the whole test set, its CI passes, and its programs have run on a r
 The [Native qualification guide](NATIVE-CLOSURE.md) separates the working
 compiler from the remaining parity and execution questions.
 
-1. Move the joining of several Calima functions from the host scripts into
-   Tessera. The Native front end itself reads the whole language since r044.
-2. Close source-location gaps in the Native CLI. Preserve the distinction
+1. Close source-location gaps in the Native CLI. Preserve the distinction
    between a direct source expression and a generated wrapper. Check all
    three output formats from both hosts.
-3. Finish admission and diagnostic parity for the five checked-integer
+2. Finish admission and diagnostic parity for the five checked-integer
    profiles against their declared subsets. Retain independent execution
    comparisons for all nine routes. Keep the C-to-MCIR frontend separate.
-4. Keep the [ordinary runtime checks](SECURITY.md#ordinary-module-checks)
+3. Keep the [ordinary runtime checks](SECURITY.md#ordinary-module-checks)
    and [portable window checks](WINDOW-ABI.md#portable-window-qualification)
    independent. Raw native bindings still require an explicit trust decision.
 
@@ -97,7 +95,7 @@ execution-safety boundary below.
   and `f64` now have runnable examples. A bounded Base64 stream adds a larger program checked
   against an independent encoder on both native hosts and WebAssembly. Richer records remain
   open. The Tessera-authored Native Calima front end matches the reference in lowering and
-  refusal positions since r044. It covers the
+  refusal positions since r044, and joins the functions of a file itself since r045. It covers the
   one-integer-width `u64`, `u32`, `u8`, `i32` and `i64` subset with optional `f64` values,
   conversions, fixed arrays, comments, blank lines, CRLF and bounded raw input and output,
   plus `f64` arithmetic, maths forms and control flow across the normal decimal exponent

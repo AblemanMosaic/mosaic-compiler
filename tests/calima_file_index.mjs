@@ -1,4 +1,4 @@
-// Compare the Native file index and checked signatures to the retained AST.
+// Compare whole files and the check of their declarations with the retained Calima front end.
 // Reuse one Mosaic-built WebAssembly instance across refusals and programs.
 import assert from "node:assert/strict";
 import * as Calima from "../calima/calima.mjs";
@@ -6,66 +6,27 @@ import {prng, randomProgram9, write} from "../calima/generate.mjs";
 import {calimaStage} from "../tools/calima-native-web.mjs";
 
 const web = calimaStage("calima_pilot");
-const typeId = type => [null, "u64", "u32", "u8", "i32", "i64", "f64"].indexOf(type);
 function run(input, halt = 0) {
   const r = web.run(input);
   assert.equal(r.halt, halt, input.subarray(0, 140).toString());
   if (halt) assert.equal(r.output.length, 0);
   return Buffer.from(r.output);
 }
-function index(text) { return run(Buffer.from("\x1d" + text)).toString(); }
-function calls(fn) {
-  const found = [];
-  function visit(item) {
-    if (!item || typeof item !== "object") return;
-    if (item.kind === "call") found.push(item);
-    for (const child of Object.values(item)) visit(child);
-  }
-  visit(fn);
-  found.sort((a, b) => a.line - b.line || a.column - b.column);
-  return [...new Set(found.map(e => e.name))];
-}
-let programs = 0, signatures = 0;
+function index(text) { return run(Buffer.from("\x0f" + text)).toString(); }
+let programs = 0, functions = 0;
 function check(text, ast = Calima.check(Calima.parse(text))) {
-  const rows = index(text).trimEnd().split("\n");
-  const entry = Number(rows.shift());
-  assert.equal(entry, ast.functions.indexOf(Calima.entryOf(ast)));
-  assert.equal(rows.length, ast.functions.length);
-  const offsets = [0];
-  for (const line of text.split("\n")) offsets.push(offsets.at(-1) + line.length + 1);
-  const frames = [];
-  const blocks = [];
-  let arenaCount = 0;
-  for (const [i, fn] of ast.functions.entries()) {
-    const [start, line, ...refs] = rows[i].split(" ").map(Number);
-    assert.equal(line, fn.line);
-    assert.equal(start, offsets[line - 1]);
-    assert.deepEqual(refs, calls(fn).map(n => ast.functions.findIndex(f => f.name === n)));
-    const end = i + 1 < rows.length ? offsets[ast.functions[i + 1].line - 1] : text.length;
-    const source = Buffer.from(text.slice(i ? start : 0, end));
-    const role = i === entry ? (refs.length ? 28 : 27) : (refs.length ? 21 : 17);
-    const header = Buffer.from(refs.length ? [30, role, refs.length] : [30, role]);
-    const result = run(Buffer.concat([header, ...refs.map(id => frames[id]), source]));
-    const size = result.at(-9);
-    const signature = result.subarray(-9 - size, -9);
-    assert.deepEqual(signature, Buffer.from([fn.name.length, ...Buffer.from(fn.name),
-      typeId(fn.type), typeId(Calima.integerTypeOf(fn)), fn.params.length,
-      ...fn.params.map(p => typeId(p.type))]));
-    frames.push(signature);
-    signatures++;
-    const lowered = result.subarray(0, -9 - size).toString();
-    const body = lowered.slice(lowered.indexOf("\n  (fn c_"), lowered.indexOf("\n  (fn main "));
-    blocks.push(body.replace(/\ba([0-9]+)_/g, (_, n) => "a" + (Number(n) + arenaCount) + "_"));
-    arenaCount += fn.locals.filter(v => v.size !== undefined).length;
-  }
-  const expected = Calima.toTessera(ast);
-  assert.equal(blocks.join(""), expected.slice(expected.indexOf("\n  (fn c_"), expected.indexOf("\n  (fn main ")));
+  const expected = Calima.toTesseraWithMap(ast);
+  assert.deepEqual(run(Buffer.from("\x0f" + text)), Buffer.from([1]));
+  assert.equal(run(Buffer.from(text)).toString(), expected.tessera);
+  assert.deepEqual(JSON.parse(run(Buffer.from("\x01" + text))).lineMap, expected.lineMap);
+  functions += ast.functions.length;
   programs++;
 }
 const helper = "function f(x: u64) -> u64:\n    effects none\n    return x\n";
 const entry = "function main() -> u64:\n    effects none\n    return f(f(42))\n";
 let declarationFaults = 0;
 function malformedEffects(text) {
+  run(Buffer.from(text), 13);
   assert.throws(() => Calima.check(Calima.parse(text)), error => {
     assert.equal(error.name, "CalimaError");
     assert.deepEqual(JSON.parse(index(text)), {schema: "mosaic.calima-native-diagnostic.v1",
@@ -142,14 +103,11 @@ for (const text of [entry + helper, helper + entry.replace("main()", "main(f: u6
     return true;
   });
 }
-for (const bytes of [[30], [30, 0], [30, 4], [30, 21, 1], [30, 28, 0, 0, 0]])
-  run(Buffer.from(bytes), 13);
-// Entry and helper type retries must skip the tag before reading signatures.
-for (const tag of [16, 26]) {
-  const input = Buffer.concat([Buffer.from([tag, 1, 1, 102, 1, 1, 1, 1]),
-    Buffer.from(entry.replace("f(f(42))", "f(1.0)"))]);
-  assert.deepEqual(JSON.parse(run(input)), {schema: "mosaic.calima-native-diagnostic.v1",
-    code: 5, line: 3, column: 14});
+// These bytes once selected parts of a join made by the host scripts.
+for (const tag of [4, 5, 6, 7, 9, 10, 13, 14, ...Array.from({length: 15}, (_, i) => 16 + i)]) {
+  const text = Buffer.concat([Buffer.from([tag]), Buffer.from(helper + entry)]);
+  if (tag === 10 || tag === 13) assert.equal(run(text).toString(), Calima.toTessera(Calima.parse(helper + entry)));
+  else run(text, 13);
 }
 check(("# preamble\n\n" + helper + entry + helper.replace("f(", "last(")
   .replace("return x", "return main() # last(x)")).replaceAll("\n", "\r\n"));
@@ -158,7 +116,6 @@ check("function " + "a".repeat(48) + "(" +
   ") -> f64:\n    effects none\n    return x0\n" + helper);
 const rng = prng(20270106);
 for (let i = 0; i < 120; i++) check(write(randomProgram9(rng, 4), rng, "loose"));
-console.log("RESULT PASS", programs, "Calima file indexes,", signatures,
-  "signatures and function bodies,", declarationFaults,
-  "declaration locations, four binding locations and five malformed frames,",
+console.log("RESULT PASS", programs, "Calima files with", functions, "functions: text and line maps,",
+  declarationFaults, "declaration locations, four binding locations,",
   edits.size, "edits including", admittedEffects, "accepted declarations");

@@ -1,23 +1,24 @@
-; A deliberately bounded Native Calima frontend pilot.
-; Input has one function, optional Boolean requirements, bounded effects, typed
-; initializers, arrays, assignments and nested control with returns. LF, CRLF, CR,
-; comments, blank lines and a final line without a line ending are accepted.
-; A leading byte 1 selects the line-map sidecar; byte 2 selects direct expression
-; origins, and byte 3 adds each direct expression's original source span.
-; Bytes 4 through 7 select those four modes with an earlier-function signature
-; prefix, enabling checked calls from the second function in the composition lane.
-; Byte 8 checks the Polyglot step budget before lowering a canonical profile.
-; Byte 11 reports the location of that budget refusal on an Explain retry.
-; Byte 12 (16 with signatures) requests a parsed type failure location.
-; The composer uses 17..24 for helper modes 0..7, 25/26 for helper type
-; retries and 27/28 for entry lowering without/with signatures. Lowering
-; appends one cell count word only for these private composition requests.
-; Byte 15 checks composed files. Byte 29 also returns the function index.
-; Byte 30 before 17, 21, 27 or 28 appends the checked signature and
-; its byte length before the cell count. Other input formats are unchanged.
-; Byte 14 checks the concatenated words against the file-wide cell limit.
-; The text output is byte-identical to calima/calima.mjs for admitted inputs.
-(module calima_pilot (profile sh2) (entry main) (fuel 150000000) (effects bounded_stream) (input 131072) (output 262217) (depth 156)
+; The Native Calima front end: the whole file in, one Tessera module out.
+; The input has one or more functions with Boolean requirements, bounded
+; effects, typed initializers, arrays, assignments and nested control with
+; returns. LF, CRLF, CR, comments, blank lines and a final line without a line
+; ending are accepted.
+; The bytes alone ask for the Tessera text. It is byte-identical to the text of
+; calima/calima.mjs for admitted inputs. A first byte selects another product:
+;   1   the line map
+;   2   the origin of each direct expression
+;   3   the same, with the source span of each expression
+;   8   the text, after a check of the Polyglot step budget of a canonical profile
+;   11  the location of a refusal by that budget
+;   12  the location of a refused type or limit (one function)
+;   15  a check of the declarations of a file
+; A file of several functions is checked once for its names, streams and calls.
+; Then its functions are lowered in order, each with the signatures of the
+; earlier functions it calls, into one output. Modes 8, 11 and 12 take one
+; function.
+; Refusals: 13 in general, 14 the step budget, 15 more than 4000000 cells in the
+; file, 16 more than 1048576 bytes of text for several functions.
+(module calima_pilot (profile sh2) (entry main) (fuel 150000000) (effects bounded_stream) (input 131072) (output 2097168) (depth 156)
  (arena parse_state 1 (record (cursor u64) (end u64) (count u64) (bool_count u64) (nesting u64) (calls u64) (bool_ops_count u64) (bool_values_count u64) (param_count u64) (local_count u64) (uses_input u64) (output_bound u64)))
  (arena type_state 1 (record (id u64) (return_id u64) (bad_float u64)))
  (arena expressions 2001 (record (kind u64) (left u64) (right u64) (third u64) (start u64) (extent u64) (height u64) (type_id u64) (origin u64) (span_start u64) (span_end u64)))
@@ -34,13 +35,14 @@
  (arena assignments 2001 (record (local u64) (root u64) (start u64) (end u64)))
  (arena output_writes 2001 (record (index u64) (value u64)))
  (arena array_writes 2001 (record (local u64) (index u64) (value u64)))
- (arena body_state 1 (record (count u64) (head u64) (tail u64) (assignment_count u64) (branch_count u64) (for_count u64) (output_count u64) (array_count u64) (array_write_count u64) (array_item_count u64)))
+ (arena body_state 1 (record (count u64) (head u64) (tail u64) (assignment_count u64) (branch_count u64) (for_count u64) (output_count u64) (array_count u64) (array_write_count u64) (array_item_count u64) (array_base u64)))
  (arena body_nodes 2001 (record (kind u64) (payload u64) (next u64) (first u64) (second u64) (source u64)))
  (arena branch_blocks 2001 (record (head u64) (tail u64) (terminal u64)))
  (arena for_loops 2001 (record (local u64) (from u64) (to u64) (limit u64)))
  (arena for_parse 1 (record (local u64) (from u64) (to u64) (limit u64)))
  (arena while_parse 1 (record (condition u64) (limit u64)))
- (arena map_state 1 (record (line u64) (mode u64) (expr_count u64) (source_start u64) (role u64) (cells u64)))
+ (arena map_state 1 (record (line u64) (mode u64) (expr_count u64) (source_start u64) (role u64) (cells u64) (line_base u64) (line_shift u64) (scan_at u64) (scan_line u64)))
+ (arena unit 1 (record (end u64) (name_at u64) (name_length u64) (arity u64) (input_bound u64) (output_bound u64) (has_var u64) (has_req u64) (req_count u64) (tail u64)))
  (arena map_task_state 1 (record (top u64)))
  (arena map_tasks 128 (record (kind u64) (node u64)))
  (arena text_task_state 1 (record (top u64)))
@@ -50,7 +52,7 @@
  (arena boolean_tasks 145 (record (kind u64) (index u64)))
  (arena expression_map 4001 (record (generated u64) (source u64) (span_start u64) (span_end u64)))
  (arena callee_state 1 (record (count u64)))
- (arena callees 2048 (record (name_at u64) (name_length u64) (return_id u64) (integer_id u64) (arity u64)))
+ (arena callees 2048 (record (name_at u64) (name_length u64) (return_id u64) (integer_id u64) (arity u64) (owner u64)))
  (arena callee_params 24576 (record (type_id u64)))
  (arena call_state 1 (record (count u64)))
  (arena call_arguments 2001 (record (root u64) (next u64)))
@@ -58,7 +60,9 @@
  (arena header_state 1 (record (name_at u64) (name_length u64) (arity u64)))
  (arena digits 20 (record (byte u8)))
  (arena file_index 4096 (record (head u64)))
- (arena streams 2048 (record (header u64) (previous u64) (seen u64) (name_at u64) (length u64) (effect_at u64) (reads u64) (writes u64)))
+ (arena streams 2048 (record (header u64) (previous u64) (seen u64) (name_at u64) (length u64) (effect_at u64) (reads u64) (writes u64) (line u64) (refs u64) (ref_count u64) (return_id u64) (integer_id u64) (arity u64) (text_at u64) (text_line u64) (arrays u64)))
+ (arena file_refs 16384 (record (owner u64)))
+ (arena file_state 1 (record (count u64) (entry_slot u64)))
  (data entry_name (bytes "main"))
  (arena bounds 1 (record (bad u64) (syntax u64) (effect_at u64)))
  (arena profile_limit 1 (record (at u64)))
@@ -109,11 +113,9 @@
  (data p2_output (bytes ".\n; Input: one 8-byte little-endian word per argument. Output: the bytes written; the result is their number.\n(module calima_"))
  (data p2_input_output_after (bytes ". Output: the bytes written; the result is their number.\n(module calima_"))
  (data p4_before (bytes " (profile sh2) (entry main) (fuel 10000000) (effects bounded_stream) (input "))
- (data p4_after (bytes ") (output 8)\n  (fn c_"))
  (data p4_output_before (bytes ") (output "))
- (data p4_output_after (bytes ")\n  (fn c_"))
- (data p4_array_line (bytes ")\n"))
- (data p4_array_no_output (bytes ") (output 8)\n"))
+ (data p4_output_after (bytes ")\n"))
+ (data p4_after (bytes ") (output 8)\n"))
  (data arena_prefix (bytes "  (arena a"))
  (data arena_name (bytes "_"))
  (data arena_size (bytes " "))
@@ -170,7 +172,8 @@
   (data comparison_float_reverse (bytes "(fnegate "))
  (data comparison_end (bytes ")"))
  (data comparison_not_end (bytes "))"))
- (data p8_open (bytes "))\n  (fn main (params) (locals"))
+ (data p8_close (bytes "))\n"))
+ (data p8_open (bytes "  (fn main (params) (locals"))
  (data statement_if (bytes "(if "))
  (data statement_while (bytes "(while "))
  (data statement_for (bytes "(for "))
@@ -276,7 +279,7 @@
  (data bool_not (bytes "(not "))
  (fn same (params (at u64) (piece (bytes read)) (piece_length u64)) (locals (i u64)) (returns bool)
   (block
-   (if (lt (len input) (add at piece_length)) (block (return false)) (block))
+   (if (lt (get unit end (u64 0)) (add at piece_length)) (block (return false)) (block))
    (assign i (u64 0))
    (while 131072 (lt i piece_length) (block
     (if (not (eq (get input byte (add at i)) (get piece byte i)))
@@ -289,7 +292,7 @@
    (if (not (call same at piece piece_length))
     (block (return false)) (block))
    (assign next (add at piece_length))
-   (if (not (lt next (len input)))
+   (if (not (lt next (get unit end (u64 0))))
     (block (return false)) (block))
    (assign ch (get input byte next))
    (return (or (eq ch (u8 32)) (or (eq ch (u8 40)) (eq ch (u8 45)))))))
@@ -310,12 +313,12 @@
   (block
    (if (eq (get input byte at) (u8 10)) (block (return true)) (block))
    (return (andthen (eq (get input byte at) (u8 13))
-    (orelse (eq (add at (u64 1)) (len input))
+    (orelse (eq (add at (u64 1)) (get unit end (u64 0)))
      (not (eq (get input byte (add at (u64 1))) (u8 10))))))))
  (fn physical_end (params (at u64)) (locals (i u64)) (returns u64)
   (block
    (assign i at)
-   (while 131072 (andthen (lt i (len input))
+   (while 131072 (andthen (lt i (get unit end (u64 0)))
     (not (call line_break i))) (block
     (assign i (add i (u64 1)))))
    (return i)))
@@ -337,7 +340,7 @@
    (return end)))
  (fn next_code_line (params (at u64)) (locals (i u64) (line_end u64) (end u64)) (returns u64)
   (block
-   (while 131072 (lt at (len input)) (block
+   (while 131072 (lt at (get unit end (u64 0))) (block
     (assign line_end (call physical_end at))
     (assign end (call code_end at line_end))
     (assign i at)
@@ -345,7 +348,7 @@
      (assign i (add i (u64 1)))))
     (if (lt i end) (block (return at)) (block))
     (assign at (add line_end (u64 1)))))
-   (return (len input))))
+   (return (get unit end (u64 0)))))
  (fn valid_name (params (at u64) (count u64))
   (locals (i u64) (j u64) (word_end u64) (matches bool) (ch u8)) (returns bool)
   (block
@@ -431,7 +434,7 @@
   (locals (end u64) (count u64) (prior u64) (type_at u64) (type_id u64)) (returns u64)
   (block
    (assign end at)
-   (while 49 (andthen (lt end (len input))
+   (while 49 (andthen (lt end (get unit end (u64 0)))
      (and (not (eq (get input byte end) (u8 58)))
       (not (eq (get input byte end) (u8 32))))) (block
     (assign end (add end (u64 1)))
@@ -439,7 +442,7 @@
    (assign count (sub end at))
    (require (call valid_name at count) 13)
    (assign end (call source_spaces end))
-   (require (andthen (lt end (len input)) (eq (get input byte end) (u8 58))) 13)
+   (require (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 58))) 13)
    (assign type_at (call source_spaces (add end (u64 1))))
    (assign type_id (call read_type type_at))
    (assign prior (call use_type type_id))
@@ -456,7 +459,7 @@
  (fn source_spaces (params (at u64)) (locals (cursor u64)) (returns u64)
   (block
    (assign cursor at)
-   (while 65536 (andthen (lt cursor (len input))
+   (while 65536 (andthen (lt cursor (get unit end (u64 0)))
      (eq (get input byte cursor) (u8 32)))
     (block (assign cursor (add cursor (u64 1)))))
    (return cursor)))
@@ -466,7 +469,7 @@
    (require (call same at src_var (len src_var)) 13)
    (assign name_at (call source_spaces (add at (len src_var))))
    (assign end name_at)
-   (while 49 (andthen (lt end (len input))
+   (while 49 (andthen (lt end (get unit end (u64 0)))
      (and (not (eq (get input byte end) (u8 58)))
           (not (eq (get input byte end) (u8 32))))) (block
     (assign end (add end (u64 1)))
@@ -474,25 +477,25 @@
    (assign count (sub end name_at))
    (require (call valid_name name_at count) 13)
    (assign end (call source_spaces end))
-   (require (andthen (lt end (len input)) (eq (get input byte end) (u8 58))) 13)
+   (require (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 58))) 13)
    (assign size_at (call source_spaces (add end (u64 1))))
    (assign type_id (call read_type size_at))
    (assign prior (call use_type type_id))
    (assign end (call source_spaces (add size_at (call type_length type_id))))
    (assign size (u64 0))
    (assign size_end end)
-   (if (andthen (lt end (len input)) (eq (get input byte end) (u8 91))) (block
+   (if (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 91))) (block
     (assign size_at (call source_spaces (add end (u64 1))))
     (assign size_end size_at)
-    (while 131072 (andthen (lt size_end (len input))
+    (while 131072 (andthen (lt size_end (get unit end (u64 0)))
      (and (not (eq (get input byte size_end) (u8 93)))
           (not (eq (get input byte size_end) (u8 32))))) (block
      (assign size_end (add size_end (u64 1)))))
     (assign size (call parse_count size_at size_end (u64 10000) false))
     (assign end (call source_spaces size_end))
-    (require (andthen (lt end (len input)) (eq (get input byte end) (u8 93))) 13)
+    (require (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 93))) 13)
     (assign end (call source_spaces (add end (u64 1))))) (block))
-   (require (andthen (lt end (len input)) (eq (get input byte end) (u8 61))) 13)
+   (require (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 61))) 13)
    (assign end (call source_spaces (add end (u64 1))))
    (if (lt (u64 0) (get parse_state output_bound (u64 0))) (block
     (require (not (and (eq count (len word_output))
@@ -517,7 +520,7 @@
    (if (lt (u64 0) size) (block
     (assign arena_id (add (get body_state array_count (u64 0)) (u64 1)))
     (put body_state array_count (u64 0) arena_id)
-    (put local_names arena_id slot arena_id)
+    (put local_names arena_id slot (add arena_id (get body_state array_base (u64 0))))
     (return end)) (block))
    (put local_names arena_id slot (u64 0))
    (return end)))
@@ -526,18 +529,18 @@
   (block
    (assign name_at (add at indent))
    (assign end name_at)
-   (while 49 (andthen (lt end (len input))
+   (while 49 (andthen (lt end (get unit end (u64 0)))
      (and (not (eq (get input byte end) (u8 32)))
           (not (eq (get input byte end) (u8 61))))) (block
     (assign end (add end (u64 1)))
     (require (not (lt (u64 48) (sub end name_at))) 13)))
    (assign count (sub end name_at))
    (require (call valid_name name_at count) 13)
-   (while 65536 (andthen (lt end (len input)) (eq (get input byte end) (u8 32)))
+   (while 65536 (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 32)))
     (block (assign end (add end (u64 1)))))
-   (require (andthen (lt end (len input)) (eq (get input byte end) (u8 61))) 13)
+   (require (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 61))) 13)
    (assign end (add end (u64 1)))
-   (while 65536 (andthen (lt end (len input)) (eq (get input byte end) (u8 32)))
+   (while 65536 (andthen (lt end (get unit end (u64 0))) (eq (get input byte end) (u8 32)))
     (block (assign end (add end (u64 1)))))
    (assign prior (u64 0))
    (while 32 (lt prior local_count) (block
@@ -836,7 +839,7 @@
       (while 131072 (andthen (lt i (get parse_state end (u64 0)))
        (eq (get input byte i) (u8 32))) (block
        (assign i (add i (u64 1)))))
-      (if (or (not (lt i (get parse_state end (u64 0))))
+      (if (orelse (not (lt i (get parse_state end (u64 0))))
        (not (eq (get input byte i) (u8 41))))
        (block (return (u64 1))) (block))
       (assign closes (add closes (u64 1)))
@@ -1940,7 +1943,7 @@
   (locals) (returns u64)
   (block
    (assign at (call part map_entry_open (u64 0) (len map_entry_open) at))
-   (assign at (call decimal generated at))
+   (assign at (call decimal (add generated (get map_state line_shift (u64 0))) at))
    (assign at (call part map_entry_source (u64 0) (len map_entry_source) at))
    (assign at (call decimal source_line at))
    (assign at (call part map_entry_column (u64 0) (len map_entry_column) at))
@@ -1979,13 +1982,13 @@
    (return index)))
  (fn has_indent (params (at u64) (spaces u64)) (locals (i u64)) (returns bool)
   (block
-   (if (lt (len input) (add at spaces)) (block (return false)) (block))
+   (if (lt (get unit end (u64 0)) (add at spaces)) (block (return false)) (block))
    (assign i (u64 0))
    (while 64 (lt i spaces) (block
     (if (not (eq (get input byte (add at i)) (u8 32)))
      (block (return false)) (block))
     (assign i (add i (u64 1)))))
-   (if (lt (add at spaces) (len input)) (block
+   (if (lt (add at spaces) (get unit end (u64 0))) (block
     (if (eq (get input byte (add at spaces)) (u8 32))
      (block (return false)) (block))) (block))
    (return true)))
@@ -1996,7 +1999,7 @@
     (block (return false)) (block))
    (assign bracket (call source_spaces
      (add at (sub (len word_output_open) (u64 1)))))
-   (return (andthen (lt bracket (len input))
+   (return (andthen (lt bracket (get unit end (u64 0)))
      (eq (get input byte bracket) (u8 91))))))
  (fn parse_output (params (at u64) (local_count u64) (parent u64) (indent u64))
   (locals (expr_at u64) (bracket u64) (line_end u64) (content_end u64) (index u64) (value u64) (slot u64) (node u64)) (returns u64)
@@ -2033,7 +2036,7 @@
     (if (lt (u64 0) (get local_names size slot)) (block
      (assign next (call source_spaces
        (add name_at (get local_names length slot))))
-     (if (andthen (lt next (len input))
+     (if (andthen (lt next (get unit end (u64 0)))
       (and (eq (get input byte next) (u8 91))
        (call same_names name_at (get local_names length slot)
         (get local_names start slot) (get local_names length slot))))
@@ -2122,7 +2125,7 @@
   (locals (line_end u64) (content_end u64) (condition u64)) (returns u64)
   (block
    (assign line_end (call physical_end condition_at))
-   (require (lt line_end (len input)) 13)
+   (require (lt line_end (get unit end (u64 0))) 13)
    (assign content_end (call code_end condition_at line_end))
    (require (lt condition_at content_end) 13)
    (require (eq (get input byte (sub content_end (u64 1))) (u8 58)) 13)
@@ -2144,17 +2147,17 @@
           (eq (get branch_blocks terminal no) (u64 1))))
     (block
      (if (eq parent (u64 0))
-      (block (require (eq i (len input)) 13))
+      (block (require (eq i (get unit end (u64 0))) 13))
       (block (put branch_blocks terminal parent (u64 1))))) (block))
    (return i)))
  (fn parse_else_line (params (i u64) (keyword_at u64))
   (locals (colon_at u64) (line_end u64)) (returns u64)
   (block
    (assign colon_at (call source_spaces (add keyword_at (len src_else_head))))
-   (require (andthen (lt colon_at (len input))
+   (require (andthen (lt colon_at (get unit end (u64 0)))
     (eq (get input byte colon_at) (u8 58))) 13)
    (assign line_end (call physical_end i))
-   (require (lt line_end (len input)) 13)
+   (require (lt line_end (get unit end (u64 0))) 13)
    (require (eq (call code_end i line_end)
     (add colon_at (u64 1))) 13)
    (return line_end)))
@@ -2169,7 +2172,7 @@
    (assign i (call parse_branch yes (add line_end (u64 1)) local_count (add indent (u64 4))))
    (assign no (u64 0))
    (assign keyword_at (add i (sub indent (u64 4))))
-   (if (call same keyword_at src_else_head (len src_else_head)) (block
+   (if (andthen (call has_indent i indent) (call same keyword_at src_else_head (len src_else_head))) (block
     (assign line_end (call parse_else_line i keyword_at))
     (assign no (call new_branch))
     (assign i (call parse_branch no (add line_end (u64 1)) local_count (add indent (u64 4))))) (block))
@@ -2232,13 +2235,13 @@
   (block
    (assign keyword_at (add at (sub indent (u64 4))))
    (assign condition_at (add keyword_at (len src_while)))
-   (require (andthen (lt condition_at (len input))
+   (require (andthen (lt condition_at (get unit end (u64 0)))
     (or (eq (get input byte condition_at) (u8 32))
      (or (eq (get input byte condition_at) (u8 40))
       (eq (get input byte condition_at) (u8 45))))) 13)
    (assign condition_at (call source_spaces condition_at))
    (assign line_end (call physical_end condition_at))
-   (require (lt line_end (len input)) 13)
+   (require (lt line_end (get unit end (u64 0))) 13)
    (assign content_end (call code_end condition_at line_end))
    (require (lt condition_at content_end) 13)
    (require (eq (get input byte (sub content_end (u64 1))) (u8 58)) 13)
@@ -2273,7 +2276,7 @@
    (assign keyword_at (add at (sub indent (u64 4))))
    (assign name_at (call source_spaces (add keyword_at (len src_for))))
    (assign line_end (call physical_end name_at))
-   (require (lt line_end (len input)) 13)
+   (require (lt line_end (get unit end (u64 0))) 13)
    (assign content_end (call code_end name_at line_end))
    (require (lt name_at content_end) 13)
    (require (eq (get input byte (sub content_end (u64 1))) (u8 58)) 13)
@@ -2356,15 +2359,21 @@
    (assign i (call parse_branch branch (add line_end (u64 1)) local_count (add indent (u64 4))))
    (assign node (call finish_for parent at item start_root end_root limit_value first_node branch))
    (return i)))
+ ; Positions mostly rise, so go on from the last one where that is possible.
  (fn source_line (params (source_at u64)) (locals (i u64) (line u64)) (returns u64)
   (block
-   ; A count, arity or name length in a signature can itself be LF.
-   (assign i (get map_state source_start (u64 0)))
-   (assign line (u64 1))
+   (assign i (get map_state scan_at (u64 0)))
+   (assign line (get map_state scan_line (u64 0)))
+   (if (or (lt source_at i) (lt i (get map_state source_start (u64 0)))) (block
+    (assign i (get map_state source_start (u64 0)))
+    (assign line (get map_state line_base (u64 0)))) (block))
    (while 131072 (lt i source_at) (block
     (if (call line_break i)
      (block (assign line (add line (u64 1)))) (block))
     (assign i (add i (u64 1)))))
+   (if (not (lt i source_at)) (block
+    (put map_state scan_at (u64 0) i)
+    (put map_state scan_line (u64 0) line)) (block))
    (return line)))
  (fn newline_indent (params (spaces u64) (at u64)) (locals (i u64)) (returns u64)
   (block
@@ -2379,7 +2388,7 @@
  (fn source_column (params (source_at u64)) (locals (count u64)) (returns u64)
   (block
    (assign count (u64 1))
-   (while 64 (andthen (lt source_at (len input))
+   (while 64 (andthen (lt source_at (get unit end (u64 0)))
      (eq (get input byte source_at) (u8 32))) (block
     (assign count (add count (u64 1)))
     (assign source_at (add source_at (u64 1)))))
@@ -2689,7 +2698,7 @@
      (while 12 (lt parameter (get callees arity callee)) (block
       (require (not (eq argument (u64 0))) 13)
       (if (not (eq (get expressions type_id (get call_arguments root argument))
-       (get callee_params type_id (add (mul callee (u64 12)) parameter))))
+       (get callee_params type_id (add (mul (get callees owner callee) (u64 12)) parameter))))
        (block (return (get expressions origin (get call_arguments root argument)))) (block))
       (assign argument (get call_arguments next argument))
       (assign parameter (add parameter (u64 1)))))
@@ -2887,9 +2896,8 @@
       (block (return (get expressions origin slot))) (block))) (block))
     (assign slot (add slot (u64 1)))))
    (return (u64 0))))
- (fn emit_map (params (require_count u64) (has_var u64) (header_at u64)) (locals (at u64) (slot u64) (line u64) (item u64) (count u64)) (returns u64)
+ (fn emit_map (params (require_count u64) (has_var u64) (header_at u64) (at u64)) (locals (slot u64) (line u64) (item u64) (count u64)) (returns u64)
   (block
-   (assign at (call part map_open (u64 0) (len map_open) (u64 0)))
    (assign at (call emit_map_entry (add (u64 4) (get body_state array_count (u64 0))) (call source_line header_at)
     (u64 1) at))
    (assign slot (u64 0))
@@ -2921,16 +2929,17 @@
       (block (assign line (add line (u64 1)))))))
     (assign slot (add slot (u64 1)))))
    (put map_state line (u64 0) line)
-   (assign at (call emit_map_list (get body_state head (u64 0)) at))
-   (return (call part map_end (u64 0) (len map_end) at))))
- (fn emit_expression_map (params) (locals (at u64) (slot u64)) (returns u64)
+   (return (call emit_map_list (get body_state head (u64 0)) at))))
+ (fn open_expression_map (params (mode u64)) (locals) (returns u64)
   (block
-   (if (eq (get map_state mode (u64 0)) (u64 3)) (block
-    (assign at (call part expression_span_open (u64 0) (len expression_span_open) (u64 0))))
-    (block (assign at (call part expression_map_open (u64 0) (len expression_map_open) (u64 0)))))
-   (assign slot (u64 0))
+   (if (eq mode (u64 3))
+    (block (return (call part expression_span_open (u64 0) (len expression_span_open) (u64 0)))) (block))
+   (return (call part expression_map_open (u64 0) (len expression_map_open) (u64 0)))))
+ ; The text was written from TEXT_BASE, so the offsets are relative to it.
+ (fn emit_expression_rows (params (text_base u64) (at u64)) (locals (slot u64)) (returns u64)
+  (block
    (while 4000 (lt slot (get map_state expr_count (u64 0))) (block
-    (assign at (call decimal (get expression_map generated slot) at))
+    (assign at (call decimal (sub (get expression_map generated slot) text_base) at))
     (assign at (call part map_comma (u64 0) (len map_comma) at))
     (assign at (call decimal (get expression_map source slot) at))
     (if (eq (get map_state mode (u64 0)) (u64 3)) (block
@@ -2983,58 +2992,28 @@
    (require (eq (call skip_spaces) last) 13)
    (put local_names init_count slot count)
    (return (u64 0))))
- (fn load_callees (params (at u64)) (locals (count u64) (slot u64) (length u64) (arity u64) (parameter u64) (kind u64)) (returns u64)
+ ; The signatures of the earlier functions that one function calls.
+ (fn load_callees (params (caller u64)) (locals (count u64) (slot u64) (owner u64)) (returns u64)
   (block
-   (require (lt at (len input)) 13)
-   (assign count (cast u64 (get input byte at)))
-   (assign at (add at (u64 1)))
-   (if (eq count (u64 0)) (block
-    (require (not (lt (len input) (add at (u64 2)))) 13)
-    (assign count (add (cast u64 (get input byte at))
-     (mul (u64 256) (cast u64 (get input byte (add at (u64 1)))))))
-    (assign at (add at (u64 2)))) (block))
-   (require (and (lt (u64 0) count) (not (lt (u64 2048) count))) 13)
+   (assign count (get streams ref_count caller))
    (put callee_state count (u64 0) count)
-   (assign slot (u64 0))
    (while 2048 (lt slot count) (block
-    (require (lt at (len input)) 13)
-    (assign length (cast u64 (get input byte at)))
-    (assign at (add at (u64 1)))
-    (require (and (lt (u64 0) length) (not (lt (u64 48) length))) 13)
-    (require (not (lt (len input) (add at (add length (u64 3))))) 13)
-    (require (call valid_name at length) 13)
-    (put callees name_at slot at)
-    (put callees name_length slot length)
-    (assign at (add at length))
-    (assign kind (cast u64 (get input byte at)))
-    (require (and (lt (u64 0) kind) (not (lt (u64 6) kind))) 13)
-    (put callees return_id slot kind)
-    (assign at (add at (u64 1)))
-    (assign kind (cast u64 (get input byte at)))
-    (require (not (lt (u64 5) kind)) 13)
-    (put callees integer_id slot kind)
-    (assign at (add at (u64 1)))
-    (assign arity (cast u64 (get input byte at)))
-    (require (not (lt (u64 12) arity)) 13)
-    (put callees arity slot arity)
-    (assign at (add at (u64 1)))
-    (require (not (lt (len input) (add at arity))) 13)
-    (assign parameter (u64 0))
-    (while 12 (lt parameter arity) (block
-     (assign kind (cast u64 (get input byte at)))
-     (require (and (lt (u64 0) kind) (not (lt (u64 6) kind))) 13)
-     (put callee_params type_id (add (mul slot (u64 12)) parameter) kind)
-     (assign at (add at (u64 1)))
-     (assign parameter (add parameter (u64 1)))))
+    (assign owner (get file_refs owner (add (get streams refs caller) slot)))
+    (put callees owner slot owner)
+    (put callees name_at slot (get streams name_at owner))
+    (put callees name_length slot (get streams length owner))
+    (put callees return_id slot (get streams return_id owner))
+    (put callees integer_id slot (get streams integer_id owner))
+    (put callees arity slot (get streams arity owner))
     (assign slot (add slot (u64 1)))))
-   (return at)))
+   (return count)))
  (fn parse_header (params (start u64))
   (locals (i u64) (name_at u64) (name_length u64) (arity u64) (param_more u64) (slot u64) (line_end u64) (ch u8)) (returns u64)
   (block
    (require (call same start src_prefix (len src_prefix)) 13)
    (assign name_at (call source_spaces (add start (len src_prefix))))
    (assign i name_at)
-   (while 49 (andthen (lt i (len input))
+   (while 49 (andthen (lt i (get unit end (u64 0)))
      (and (not (eq (get input byte i) (u8 40)))
       (not (eq (get input byte i) (u8 32))))) (block
     (assign ch (get input byte i))
@@ -3046,10 +3025,10 @@
    (assign name_length (sub i name_at))
    (require (call valid_name name_at name_length) 13)
    (assign i (call source_spaces i))
-   (require (andthen (lt i (len input)) (eq (get input byte i) (u8 40))) 13)
+   (require (andthen (lt i (get unit end (u64 0))) (eq (get input byte i) (u8 40))) 13)
    (assign i (call source_spaces (add i (u64 1))))
    (assign arity (u64 0))
-   (require (lt i (len input)) 13)
+   (require (lt i (get unit end (u64 0))) 13)
    (if (not (eq (get input byte i) (u8 41))) (block
     (assign param_more (u64 1))
     (while 13 (eq param_more (u64 1)) (block
@@ -3057,10 +3036,10 @@
      (assign i (call store_param arity i name_at name_length))
      (assign arity (add arity (u64 1)))
      (assign i (call source_spaces i))
-     (if (andthen (lt i (len input)) (eq (get input byte i) (u8 44)))
+     (if (andthen (lt i (get unit end (u64 0))) (eq (get input byte i) (u8 44)))
       (block (assign i (call source_spaces (add i (u64 1)))))
       (block (assign param_more (u64 0))))))) (block))
-   (require (andthen (lt i (len input)) (eq (get input byte i) (u8 41))) 13)
+   (require (andthen (lt i (get unit end (u64 0))) (eq (get input byte i) (u8 41))) 13)
    (assign i (call source_spaces (add i (u64 1))))
    (require (call same i src_header_arrow (len src_header_arrow)) 13)
    (assign i (call source_spaces (add i (len src_header_arrow))))
@@ -3068,10 +3047,10 @@
    (put type_state return_id (u64 0) slot)
    (assign i (call source_spaces (add i (call type_length slot))))
    (assign slot (call use_type (get type_state return_id (u64 0))))
-   (require (andthen (lt i (len input)) (eq (get input byte i) (u8 58))) 13)
+   (require (andthen (lt i (get unit end (u64 0))) (eq (get input byte i) (u8 58))) 13)
    (assign i (add i (u64 1)))
    (assign line_end (call physical_end i))
-   (require (lt line_end (len input)) 13)
+   (require (lt line_end (get unit end (u64 0))) 13)
    (require (eq (call code_end i line_end) i) 13)
    (put header_state name_at (u64 0) name_at)
    (put header_state name_length (u64 0) name_length)
@@ -3139,20 +3118,6 @@
     (assign cells (add cells (get local_names size slot)))
     (assign slot (add slot (u64 1)))))
    (return cells)))
- (fn check_file_cells (params) (locals (at u64) (cells u64) (part_cells u64)) (returns u64)
-  (block
-   (require (and (lt (u64 1) (len input)) (eq (urem (sub (len input) (u64 1)) (u64 8)) (u64 0))) 13)
-   (assign at (u64 1))
-   (while 16384 (lt at (len input)) (block
-    (assign part_cells (getword input byte at))
-    ; Two streams of 2097168 bytes plus 32 arrays of 10000 elements.
-    (require (not (lt (u64 4514336) part_cells)) 13)
-    (assign cells (add cells part_cells))
-    (assign at (add at (u64 8)))))
-   (if (lt (u64 4000000) cells)
-    (block (put output byte (u64 0) (u8 0)))
-    (block (put output byte (u64 0) (u8 1))))
-   (return (u64 1))))
  (fn bound_refusal (params (start u64) (mode u64)) (locals (at u64)) (returns u64)
   (block
    (require (or (eq mode (u64 12)) (eq mode (u64 15))) 13)
@@ -3234,6 +3199,7 @@
    (return (u64 0))))
  (fn file_name_error (params (pos u64) (duplicate bool)) (locals (at u64)) (returns u64)
   (block
+   (require (eq (get map_state mode (u64 0)) (u64 15)) 13)
    (if duplicate
     (block (assign at (call part duplicate_open (u64 0) (len duplicate_open) (u64 0))))
     (block (assign at (call part binding_open (u64 0) (len binding_open) (u64 0)))))
@@ -3241,26 +3207,22 @@
    (assign at (call part limit_column (u64 0) (len limit_column) at))
    (assign at (call decimal (call physical_column pos) at))
    (return (call part limit_end (u64 0) (len limit_end) at))))
- ; The first line selects the entry. Each following row gives the byte
- ; offset and line of the header and distinct earlier callees in use order.
- (fn file_calls (params (count u64) (entry_slot u64) (report bool))
+ ; Give each function the line of its header and the distinct earlier
+ ; functions it calls, in the order of use.
+ (fn file_calls (params (count u64) (entry_slot u64))
   (locals (caller u64) (first u64) (last u64) (i u64) (end u64) (owner u64)
-   (callee u64) (next u64) (at u64) (line u64) (cursor u64) (slot u64)) (returns u64)
+   (callee u64) (next u64) (refs u64) (line u64) (cursor u64) (slot u64)) (returns u64)
   (block
-   (assign at (call decimal entry_slot (u64 0)))
-   (put output byte at (u8 10))
-   (assign at (add at (u64 1)))
    (assign line (u64 1))
-   (assign cursor (u64 1))
+   (assign cursor (get map_state source_start (u64 0)))
    (while 2048 (lt caller count) (block
     (assign first (get streams header caller))
     (while 65536 (lt cursor first) (block
      (if (call line_break cursor) (block (assign line (add line (u64 1)))) (block))
      (assign cursor (add cursor (u64 1)))))
-    (assign at (call decimal (sub first (u64 1)) at))
-    (put output byte at (u8 32))
-    (assign at (call decimal line (add at (u64 1))))
-    (assign last (len input))
+    (put streams line caller line)
+    (put streams refs caller refs)
+    (assign last (get unit end (u64 0)))
     (if (lt (add caller (u64 1)) count)
      (block (assign last (get streams header (add caller (u64 1))))) (block))
     (assign i (add (get streams name_at caller) (get streams length caller)))
@@ -3282,37 +3244,33 @@
          (block (return (call bound_refusal i (u64 15)))) (block))
         (if (not (eq (get streams seen callee) (add caller (u64 1)))) (block
          (put streams seen callee (add caller (u64 1)))
-         (put output byte at (u8 32))
-         (assign at (call decimal callee (add at (u64 1))))) (block))) (block))) (block))
+         (put file_refs owner refs callee)
+         (assign refs (add refs (u64 1)))) (block))) (block))) (block))
       (assign i end))
      (block (assign i (add i (u64 1)))))))
-    (put output byte at (u8 10))
-    (assign at (add at (u64 1)))
+    (put streams ref_count caller (sub refs (get streams refs caller)))
     (assign caller (add caller (u64 1)))))
    (while 2048 (lt slot count) (block
     (if (call missing_stream entry_slot slot)
      (block (return (call bound_refusal (get streams effect_at slot) (u64 15)))) (block))
     (assign slot (add slot (u64 1)))))
-   (if report (block (return at)) (block))
-   (put output byte (u64 0) (u8 1))
-   (return (u64 1))))
- (fn check_file_effects (params (report bool))
+   (put file_state count (u64 0) count)
+   (put file_state entry_slot (u64 0) entry_slot)
+   (return (u64 0))))
+ (fn check_file_effects (params (start u64))
   (locals (i u64) (end u64) (count u64) (entry_slot u64) (name_at u64)
    (reads u64) (writes u64) (input_bound u64) (output_bound u64) (bucket u64)) (returns u64)
   (block
-   (require (not (lt (u64 65537) (len input))) 13)
-   (put map_state source_start (u64 0) (u64 1))
-   (put map_state mode (u64 0) (u64 15))
    (while 4096 (lt bucket (u64 4096)) (block
     (put file_index head bucket (u64 0))
     (assign bucket (add bucket (u64 1)))))
    (assign entry_slot (u64 2048))
-   (assign i (call next_code_line (u64 1)))
-   (while 2048 (lt i (len input)) (block
+   (assign i (call next_code_line start))
+   (while 2048 (lt i (get unit end (u64 0))) (block
     (require (call same i src_prefix (len src_prefix)) 13)
     (assign name_at (call source_spaces (add i (len src_prefix))))
     (assign end name_at)
-    (while 49 (andthen (lt end (len input)) (call name_byte (get input byte end))) (block
+    (while 49 (andthen (lt end (get unit end (u64 0))) (call name_byte (get input byte end))) (block
      (assign end (add end (u64 1)))
      (require (not (lt (u64 48) (sub end name_at))) 13)))
     (require (lt name_at end) 13)
@@ -3330,7 +3288,7 @@
     (assign i (call next_code_line (add (call physical_end end) (u64 1))))
     (while 65536 (call keyword_expression i src_more_req (len src_more_req)) (block
      (assign i (call next_code_line (add (call physical_end i) (u64 1))))))
-    (if (or (eq i (len input)) (call same i src_prefix (len src_prefix))) (block
+    (if (or (eq i (get unit end (u64 0))) (call same i src_prefix (len src_prefix))) (block
      (put bounds syntax (u64 0) (u64 1))
      (return (call bound_refusal (get streams header count) (u64 15)))) (block))
     (assign end (call physical_end i))
@@ -3351,33 +3309,61 @@
       (block (return (call bound_refusal (add i (u64 4)) (u64 15)))) (block))
      (assign output_bound writes)) (block))
     (assign i (call next_code_line (add end (u64 1))))
-    (while 65536 (andthen (lt i (len input)) (not (call same i src_prefix (len src_prefix)))) (block
+    (while 65536 (andthen (lt i (get unit end (u64 0))) (not (call same i src_prefix (len src_prefix)))) (block
      (assign i (call next_code_line (add (call physical_end i) (u64 1))))))
     (assign count (add count (u64 1)))))
    (require (lt (u64 0) count) 13)
    (if (eq entry_slot (u64 2048)) (block (assign entry_slot (sub count (u64 1)))) (block))
-   (return (call file_calls count entry_slot report))))
- ; Emit the signature only after validation, using the exact names and
- ; scalar types used for lowering. A trailing byte gives its length.
- (fn emit_signature (params (at u64) (name_at u64) (length u64) (arity u64))
-  (locals (start u64) (kind u64) (i u64)) (returns u64)
+   (return (call file_calls count entry_slot))))
+ ; Record the signature only after validation, for the later functions.
+ (fn store_signature (params (slot u64)) (locals (kind u64) (arity u64) (i u64)) (returns u64)
   (block
-   (assign start at)
-   (put output byte at (cast u8 length))
-   (assign at (call part input name_at length (add at (u64 1))))
-   (put output byte at (cast u8 (get type_state return_id (u64 0))))
+   (assign arity (get unit arity (u64 0)))
+   (put streams return_id slot (get type_state return_id (u64 0)))
    (assign kind (get type_state id (u64 0)))
    (if (eq kind (u64 6)) (block (assign kind (u64 0))) (block))
-   (put output byte (add at (u64 1)) (cast u8 kind))
-   (put output byte (add at (u64 2)) (cast u8 arity))
-   (assign at (add at (u64 3)))
+   (put streams integer_id slot kind)
+   (put streams arity slot arity)
    (while 12 (lt i arity) (block
-    (put output byte at (cast u8 (get param_names type_id i)))
-    (assign at (add at (u64 1)))
+    (put callee_params type_id (add (mul slot (u64 12)) i) (get param_names type_id i))
     (assign i (add i (u64 1)))))
-   (put output byte at (cast u8 (sub at start)))
-   (return (add at (u64 1)))))
- (fn main (params) (locals (i u64) (name_at u64) (name_length u64) (expr_at u64) (start u64) (at u64) (ch u8) (expr_root u64) (arity u64) (has_var u64) (assignment_count u64) (body_start u64) (local_end u64) (content_end u64) (local_root u64) (has_req u64) (req_at u64) (req_end u64) (req_count u64) (slot u64) (map_mode u64) (input_bound u64) (output_bound u64) (array_slot u64) (signature bool)) (returns u64)
+   (return arity)))
+ ; The checks that need the whole function: types, sites, streams and storage.
+ (fn finish_check (params (start u64) (map_mode u64))
+  (locals (slot u64) (arity u64) (input_bound u64) (output_bound u64)) (returns u64)
+  (block
+   (assign arity (get unit arity (u64 0)))
+   (assign input_bound (get unit input_bound (u64 0)))
+   (assign output_bound (get unit output_bound (u64 0)))
+   (if (lt (u64 0) (get bounds bad (u64 0)))
+    (block (return (call bound_refusal (get bounds bad (u64 0)) map_mode))) (block))
+   (require (or (lt (u64 0) input_bound)
+    (eq (get parse_state uses_input (u64 0)) (u64 0))) 13)
+   (if (lt (u64 0) (get type_state bad_float (u64 0)))
+    (block (return (call type_location (get type_state bad_float (u64 0))))) (block))
+   (assign slot (call validate_integer_literals))
+   (if (eq slot (u64 0)) (block (assign slot (call validate_expression_types))) (block))
+   (if (eq slot (u64 0)) (block (assign slot (call validate_value_sites))) (block))
+   (if (and (eq slot (u64 0)) (not (eq (get map_state role (u64 0)) (u64 1)))) (block
+    (if (or (and (lt (u64 0) input_bound) (lt (u64 0) arity))
+      (and (lt (u64 0) output_bound) (eq (get type_state return_id (u64 0)) (u64 6))))
+     (block (return (call bound_refusal start map_mode))) (block))) (block))
+   (put map_state cells (u64 0) (call function_cells arity input_bound output_bound (get unit has_var (u64 0))))
+   (if (and (eq slot (u64 0)) (and (eq (get map_state role (u64 0)) (u64 0))
+     (lt (u64 4000000) (get map_state cells (u64 0)))))
+    (block (return (call bound_refusal start map_mode))) (block))
+   (if (eq map_mode (u64 12)) (block
+    (require (lt (u64 0) slot) 13)
+    (return (call type_location slot))) (block))
+   (require (eq slot (u64 0)) 13)
+   (if (or (eq map_mode (u64 8)) (eq map_mode (u64 11))) (block
+    (assign slot (call profile_steps (get unit req_count (u64 0)) (get unit has_var (u64 0))))
+    (if (eq map_mode (u64 11)) (block
+     (require (lt (u64 100000) slot) 13)
+     (return (call profile_limit_location))) (block))
+    (require (not (lt (u64 100000) slot)) 14)) (block))
+   (return (u64 0))))
+ (fn reset_function (params) (locals) (returns u64)
   (block
    (put body_state count (u64 0) (u64 0))
    (put body_state head (u64 0) (u64 0))
@@ -3402,52 +3388,15 @@
    (put type_state bad_float (u64 0) (u64 0))
    (put bounds bad (u64 0) (u64 0))
    (put bounds syntax (u64 0) (u64 0))
-   (put callee_state count (u64 0) (u64 0))
    (put call_state count (u64 0) (u64 0))
-   (assign input_bound (u64 0))
-   (assign output_bound (u64 0))
-   (assign start (u64 0))
-   (assign map_mode (u64 0))
-   (put map_state role (u64 0) (u64 0))
-   (require (lt (u64 0) (len input)) 13)
-   (assign slot (cast u64 (get input byte (u64 0))))
-   (if (eq slot (u64 14)) (block (return (call check_file_cells))) (block))
-   (if (or (eq slot (u64 15)) (eq slot (u64 29)))
-    (block (return (call check_file_effects (eq slot (u64 29))))) (block))
-   (assign signature (eq slot (u64 30)))
-   (if signature (block
-    (require (lt (u64 1) (len input)) 13)
-    (assign slot (cast u64 (get input byte (u64 1))))
-    (require (or (or (eq slot (u64 17)) (eq slot (u64 21)))
-     (or (eq slot (u64 27)) (eq slot (u64 28)))) 13)
-    (assign start (u64 1))) (block))
-   (if (and (lt (u64 16) slot) (lt slot (u64 29))) (block
-    (assign start (add start (u64 1)))
-    (if (lt slot (u64 27)) (block
-     (put map_state role (u64 0) (u64 1))
-     (if (lt slot (u64 25))
-      (block (assign slot (sub slot (u64 17))))
-      (block (assign slot (add (u64 12) (mul (sub slot (u64 25)) (u64 4)))))))
-     (block
-      (put map_state role (u64 0) (u64 2))
-      (assign slot (mul (sub slot (u64 27)) (u64 4)))))) (block))
-   (if (or (and (lt (u64 0) slot) (lt slot (u64 9)))
-     (or (eq slot (u64 11)) (or (eq slot (u64 12)) (eq slot (u64 16)))))
-    (block
-     (if (eq start (u64 0)) (block (assign start (u64 1))) (block))
-     (assign map_mode slot)) (block))
-   (if (or (and (lt (u64 3) slot) (lt slot (u64 8))) (eq slot (u64 16))) (block
-    (assign map_mode (sub slot (u64 4)))
-    (assign start (call load_callees start))) (block))
-   (require (not (lt (u64 65536) (sub (len input) start))) 13)
+   (return (u64 0))))
+ ; Parse and check the function from START to the end of the unit. The result is
+ ; zero, or the length of a location that the mode asked for.
+ (fn check_function (params (start u64) (map_mode u64)) (locals (i u64) (name_at u64) (name_length u64) (expr_at u64) (expr_root u64) (arity u64) (has_var u64) (assignment_count u64) (body_start u64) (local_end u64) (content_end u64) (local_root u64) (has_req u64) (req_at u64) (req_end u64) (req_count u64) (slot u64) (input_bound u64) (output_bound u64) (array_slot u64)) (returns u64)
+  (block
+   (assign i (call reset_function))
    (put map_state source_start (u64 0) start)
    (put map_state mode (u64 0) map_mode)
-   (assign at start)
-   (while 131072 (lt at (len input)) (block
-    (assign ch (get input byte at))
-    (require (or (or (eq ch (u8 10)) (eq ch (u8 13)))
-     (and (not (lt ch (u8 32))) (not (lt (u8 126) ch)))) 13)
-    (assign at (add at (u64 1)))))
    (assign start (call next_code_line start))
    (assign i (call parse_header start))
    (assign name_at (get header_state name_at (u64 0)))
@@ -3463,13 +3412,13 @@
     (assign req_at (call source_spaces (add i (len src_more_req))))
     (assign req_end req_at)
     (assign req_end (call physical_end req_at))
-    (require (lt req_end (len input)) 13)
+    (require (lt req_end (get unit end (u64 0))) 13)
     (assign content_end (call code_end req_at req_end))
     (require (not (eq (call parse_requirement req_count req_at content_end) (u64 0))) 13)
     (assign req_count (add req_count (u64 1)))
     (assign i (call next_code_line (add req_end (u64 1))))))
    (assign local_end (call physical_end i))
-   (require (lt local_end (len input)) 13)
+   (require (lt local_end (get unit end (u64 0))) 13)
    (assign content_end (call code_end i local_end))
    (put bounds effect_at (u64 0) (add i (u64 4)))
    (assign input_bound (call parse_effects i content_end))
@@ -3491,7 +3440,7 @@
     (if (lt (u64 0) (get bounds bad (u64 0)))
      (block (return (call bound_refusal (get bounds bad (u64 0)) map_mode))) (block))
     (assign local_end (call physical_end expr_at))
-    (require (lt local_end (len input)) 13)
+    (require (lt local_end (get unit end (u64 0))) 13)
     (assign content_end (call code_end expr_at local_end))
     (put parse_state cursor (u64 0) expr_at)
     (put parse_state end (u64 0) content_end)
@@ -3541,7 +3490,7 @@
       (assign body_start i)
       (assign expr_at (call store_assignment assignment_count i has_var (u64 4)))
       (assign local_end (call physical_end expr_at))
-      (require (lt local_end (len input)) 13)
+      (require (lt local_end (get unit end (u64 0))) 13)
       (assign content_end (call code_end expr_at local_end))
       (put parse_state cursor (u64 0) expr_at)
       (put parse_state end (u64 0) content_end)
@@ -3555,7 +3504,7 @@
       (assign slot (call append_statement (u64 0) (u64 1) assignment_count body_start))
       (put body_state assignment_count (u64 0) (add assignment_count (u64 1)))
       (assign i (call next_code_line (add local_end (u64 1))))))))))))))))
-   (if (eq i (len input)) (block
+   (if (eq i (get unit end (u64 0))) (block
     (assign slot (get body_state tail (u64 0)))
     (require (not (eq slot (u64 0))) 13)
     (require (eq (get body_nodes kind slot) (u64 3)) 13)
@@ -3567,7 +3516,7 @@
     (block
      (require (call keyword_expression i src_return (len src_return)) 13)
      (assign expr_at (call source_spaces (add i (len src_return))))
-     (require (lt expr_at (len input)) 13)
+     (require (lt expr_at (get unit end (u64 0))) 13)
      (assign local_end (call physical_end expr_at))
      (assign content_end (call code_end expr_at local_end))
      (put parse_state cursor (u64 0) expr_at)
@@ -3576,50 +3525,28 @@
      (put parse_state local_count (u64 0) has_var)
      (assign expr_root (call parse_sum))
      (require (eq (call skip_spaces) content_end) 13)
-     (require (eq (call next_code_line (add local_end (u64 1))) (len input)) 13)
+     (require (eq (call next_code_line (add local_end (u64 1))) (get unit end (u64 0))) 13)
      (assign slot (call append_statement (u64 0) (u64 2) expr_root i))))
-   (if (lt (u64 0) (get bounds bad (u64 0)))
-    (block (return (call bound_refusal (get bounds bad (u64 0)) map_mode))) (block))
-   (require (or (lt (u64 0) input_bound)
-    (eq (get parse_state uses_input (u64 0)) (u64 0))) 13)
-   (if (lt (u64 0) (get type_state bad_float (u64 0)))
-    (block (return (call type_location (get type_state bad_float (u64 0))))) (block))
-   (assign slot (call validate_integer_literals))
-   (if (eq slot (u64 0)) (block (assign slot (call validate_expression_types))) (block))
-   (if (eq slot (u64 0)) (block (assign slot (call validate_value_sites))) (block))
-   (if (and (eq slot (u64 0)) (not (eq (get map_state role (u64 0)) (u64 1)))) (block
-    (if (or (and (lt (u64 0) input_bound) (lt (u64 0) arity))
-      (and (lt (u64 0) output_bound) (eq (get type_state return_id (u64 0)) (u64 6))))
-     (block (return (call bound_refusal start map_mode))) (block))) (block))
-   (put map_state cells (u64 0) (call function_cells arity input_bound output_bound has_var))
-   (if (and (eq slot (u64 0)) (and (eq (get map_state role (u64 0)) (u64 0))
-     (lt (u64 4000000) (get map_state cells (u64 0)))))
-    (block (return (call bound_refusal start map_mode))) (block))
-   (if (eq map_mode (u64 12)) (block
-    (require (lt (u64 0) slot) 13)
-    (return (call type_location slot))) (block))
-   (require (eq slot (u64 0)) 13)
-   (if (or (eq map_mode (u64 8)) (eq map_mode (u64 11))) (block
-    (assign slot (call profile_steps req_count has_var))
-    (if (eq map_mode (u64 11)) (block
-     (require (lt (u64 100000) slot) 13)
-     (return (call profile_limit_location))) (block))
-    (require (not (lt (u64 100000) slot)) 14)) (block))
-   (if (eq map_mode (u64 1)) (block
-    (return (call emit_map req_count has_var start))) (block))
-   (assign at (call emit_module_prefix name_at name_length arity input_bound output_bound has_var))
-   (assign at (call emit_function_text at name_at name_length arity output_bound has_var has_req req_count i map_mode))
-   (require (not (lt (u64 262144) at)) 13)
-   (if (and (eq map_mode (u64 0)) (lt (u64 0) (get map_state role (u64 0)))) (block
-    (if signature (block (assign at (call emit_signature at name_at name_length arity))) (block))
-    (putword output byte at (get map_state cells (u64 0)))
-    (return (add at (u64 8)))) (block))
-   (return at)))
- (fn emit_module_prefix (params (name_at u64) (name_length u64) (arity u64)
-   (input_bound u64) (output_bound u64) (has_var u64)) (locals (at u64) (slot u64)) (returns u64)
+   (put unit name_at (u64 0) name_at)
+   (put unit name_length (u64 0) name_length)
+   (put unit arity (u64 0) arity)
+   (put unit input_bound (u64 0) input_bound)
+   (put unit output_bound (u64 0) output_bound)
+   (put unit has_var (u64 0) has_var)
+   (put unit has_req (u64 0) has_req)
+   (put unit req_count (u64 0) req_count)
+   (put unit tail (u64 0) i)
+   (return (call finish_check start map_mode))))
+ ; The comment and the module line of the entry, at the start of the output.
+ (fn emit_module_prefix (params) (locals (at u64) (name_at u64) (name_length u64) (arity u64)
+   (input_bound u64) (output_bound u64)) (returns u64)
   (block
-   (assign at (u64 0))
-   (assign at (call part p0 (u64 0) (len p0) at))
+   (assign name_at (get unit name_at (u64 0)))
+   (assign name_length (get unit name_length (u64 0)))
+   (assign arity (get unit arity (u64 0)))
+   (assign input_bound (get unit input_bound (u64 0)))
+   (assign output_bound (get unit output_bound (u64 0)))
+   (assign at (call part p0 (u64 0) (len p0) (u64 0)))
    (assign at (call part input name_at name_length at))
    (if (lt (u64 0) input_bound) (block
     (assign at (call part p2_input_before (u64 0) (len p2_input_before) at))
@@ -3639,33 +3566,30 @@
    (if (lt (u64 0) output_bound) (block
     (assign at (call part p4_output_before (u64 0) (len p4_output_before) at))
     (assign at (call decimal output_bound at))
-    (if (lt (u64 0) (get body_state array_count (u64 0)))
-     (block (assign at (call part p4_array_line (u64 0) (len p4_array_line) at)))
-     (block (assign at (call part p4_output_after (u64 0) (len p4_output_after) at)))))
-    (block (if (lt (u64 0) (get body_state array_count (u64 0)))
-     (block (assign at (call part p4_array_no_output (u64 0) (len p4_array_no_output) at)))
-     (block (assign at (call part p4_after (u64 0) (len p4_after) at))))))
-   (if (lt (u64 0) (get body_state array_count (u64 0))) (block
-    (assign slot (u64 0))
-    (while 32 (lt slot has_var) (block
-     (if (lt (u64 0) (get local_names size slot)) (block
-      (assign at (call part arena_prefix (u64 0) (len arena_prefix) at))
-      (assign at (call emit_arena_name slot at))
-      (assign at (call part arena_size (u64 0) (len arena_size) at))
-      (assign at (call decimal (get local_names size slot) at))
-      (assign at (call part arena_type_prefix (u64 0) (len arena_type_prefix) at))
-      (assign at (call emit_type_id (get local_names type_id slot) at))
-      (assign at (call part arena_type_end (u64 0) (len arena_type_end) at))) (block))
-     (assign slot (add slot (u64 1)))))
-    (assign at (call part fn_prefix (u64 0) (len fn_prefix) at))) (block))
+    (assign at (call part p4_output_after (u64 0) (len p4_output_after) at)))
+    (block (assign at (call part p4_after (u64 0) (len p4_after) at))))
    (return at)))
- (fn emit_function_text (params (at u64) (name_at u64) (name_length u64) (arity u64)
-   (output_bound u64) (has_var u64) (has_req u64) (req_count u64) (i u64) (map_mode u64))
-  (locals (slot u64)) (returns u64)
+ (fn emit_arenas (params (at u64)) (locals (slot u64)) (returns u64)
   (block
-   (assign at (call part input name_at name_length at))
-   (assign at (call emit_header arity has_var at))
-   (if (eq has_req (u64 1)) (block
+   (while 32 (lt slot (get unit has_var (u64 0))) (block
+    (if (lt (u64 0) (get local_names size slot)) (block
+     (assign at (call part arena_prefix (u64 0) (len arena_prefix) at))
+     (assign at (call emit_arena_name slot at))
+     (assign at (call part arena_size (u64 0) (len arena_size) at))
+     (assign at (call decimal (get local_names size slot) at))
+     (assign at (call part arena_type_prefix (u64 0) (len arena_type_prefix) at))
+     (assign at (call emit_type_id (get local_names type_id slot) at))
+     (assign at (call part arena_type_end (u64 0) (len arena_type_end) at))) (block))
+    (assign slot (add slot (u64 1)))))
+   (return at)))
+ (fn emit_function_text (params (at u64)) (locals (slot u64) (has_var u64) (req_count u64)) (returns u64)
+  (block
+   (assign has_var (get unit has_var (u64 0)))
+   (assign req_count (get unit req_count (u64 0)))
+   (assign at (call part fn_prefix (u64 0) (len fn_prefix) at))
+   (assign at (call part input (get unit name_at (u64 0)) (get unit name_length (u64 0)) at))
+   (assign at (call emit_header (get unit arity (u64 0)) has_var at))
+   (if (eq (get unit has_req (u64 0)) (u64 1)) (block
     (assign slot (u64 0))
     (while 16 (lt slot req_count) (block
      (assign at (call part requirement_prefix (u64 0) (len requirement_prefix) at))
@@ -3695,14 +3619,166 @@
       (assign at (call part statement_mid (u64 0) (len statement_mid) at))))
     (assign slot (add slot (u64 1)))))
    (assign at (call emit_list_text (get body_state head (u64 0)) (u64 6) at))
-   (if (eq i (len input)) (block
+   (if (eq (get unit tail (u64 0)) (get unit end (u64 0))) (block
     (assign at (call newline_indent (u64 6) at))
     (assign at (call part statement_synthetic_type_open (u64 0)
       (len statement_synthetic_type_open) at))
     (assign at (call emit_type_id (get type_state return_id (u64 0)) at))
     (assign at (call part statement_synthetic_type_end (u64 0)
       (len statement_synthetic_type_end) at))) (block))
-   (assign at (call emit_main arity name_at name_length output_bound at))
-   (if (or (eq map_mode (u64 2)) (eq map_mode (u64 3))) (block
-    (return (call emit_expression_map))) (block))
-   (return at))))
+   (return (call part p8_close (u64 0) (len p8_close) at))))
+ (fn emit_wrapper (params (at u64)) (locals) (returns u64)
+  (block
+   (return (call emit_main (get unit arity (u64 0)) (get unit name_at (u64 0))
+    (get unit name_length (u64 0)) (get unit output_bound (u64 0)) at))))
+ (fn emit_unit_map (params (at u64)) (locals) (returns u64)
+  (block
+   (return (call emit_map (get unit req_count (u64 0)) (get unit has_var (u64 0))
+    (get unit name_at (u64 0)) at))))
+ (fn compile_one (params (start u64) (mode u64)) (locals (at u64)) (returns u64)
+  (block
+   (assign at (call check_function start mode))
+   (if (lt (u64 0) at) (block (return at)) (block))
+   (if (eq mode (u64 1)) (block
+    (assign at (call part map_open (u64 0) (len map_open) (u64 0)))
+    (assign at (call emit_unit_map at))
+    (return (call part map_end (u64 0) (len map_end) at))) (block))
+   (assign at (call emit_module_prefix))
+   (assign at (call emit_arenas at))
+   (assign at (call emit_function_text at))
+   (assign at (call emit_wrapper at))
+   (require (not (lt (u64 262144) at)) 13)
+   (if (or (eq mode (u64 2)) (eq mode (u64 3)))
+    (block (return (call emit_expression_rows (u64 0) (call open_expression_map mode)))) (block))
+   (return at)))
+ ; Select one function of a file: its bytes, line, role, arrays and callees.
+ (fn enter_function (params (slot u64) (start u64)) (locals (end u64) (count u64)) (returns u64)
+  (block
+   (assign count (get file_state count (u64 0)))
+   (assign end (len input))
+   (if (lt (add slot (u64 1)) count)
+    (block (assign end (get streams header (add slot (u64 1))))) (block))
+   (put unit end (u64 0) end)
+   (if (lt (u64 0) slot) (block
+    (assign start (get streams header slot))
+    (put map_state line_base (u64 0) (get streams line slot)))
+    (block (put map_state line_base (u64 0) (u64 1))))
+   (if (eq slot (get file_state entry_slot (u64 0)))
+    (block (put map_state role (u64 0) (u64 2)))
+    (block (put map_state role (u64 0) (u64 1))))
+   (put body_state array_base (u64 0) (get streams arrays slot))
+   (assign count (call load_callees slot))
+   (return start)))
+ (fn count_lines (params (at u64) (end u64)) (locals (lines u64)) (returns u64)
+  (block
+   (while 2097168 (lt at end) (block
+    (if (eq (get output byte at) (u8 10)) (block (assign lines (add lines (u64 1)))) (block))
+    (assign at (add at (u64 1)))))
+   (return lines)))
+ ; Read the functions again and write their maps. ARRAYS counts the arrays of
+ ; the file, and FIRST is the offset of its first function in the text.
+ (fn map_file (params (start u64) (mode u64) (arrays u64) (first u64))
+  (locals (slot u64) (count u64) (at u64) (lines u64)) (returns u64)
+  (block
+   (assign count (get file_state count (u64 0)))
+   (if (eq mode (u64 1)) (block (assign at (call part map_open (u64 0) (len map_open) (u64 0))))
+    (block (assign at (call open_expression_map mode))))
+   (assign slot (u64 0))
+   (while 2048 (lt slot count) (block
+    (assign start (call enter_function slot start))
+    (assign lines (call check_function start mode))
+    (if (eq mode (u64 1)) (block
+     (if (lt (u64 0) slot) (block (assign at (call part map_comma (u64 0) (len map_comma) at))) (block))
+     (put map_state line_shift (u64 0) (sub (add arrays (get streams text_line slot))
+      (get body_state array_count (u64 0))))
+     (assign at (call emit_unit_map at)))
+     (block
+      ; One function at a time at byte 1700000, as if the file began before it.
+      (assign lines (call emit_function_text (u64 1700000)))
+      (assign at (call emit_expression_rows
+       (sub (u64 1700000) (add first (get streams text_at slot))) at))))
+    (assign slot (add slot (u64 1)))))
+   (if (eq mode (u64 1)) (block (return (call part map_end (u64 0) (len map_end) at))) (block))
+   (return at)))
+ ; Lower the functions in order. The arena lines collect at byte 8192 of the
+ ; output, their text at 262144 and the wrapper of the entry at 2080000; the
+ ; parts then move down behind the module line. The positions are numbers here,
+ ; as each define adds to every frame of the recursion. The maps need the final
+ ; place of each function, so they read the functions again.
+ (fn compile_file (params (start u64) (mode u64))
+  (locals (slot u64) (count u64) (at u64) (text u64) (arenas u64) (wrapper u64) (prefix u64)
+   (arrays u64) (lines u64) (cells u64) (first u64)) (returns u64)
+  (block
+   (put map_state source_start (u64 0) start)
+   (put map_state mode (u64 0) mode)
+   (assign at (call check_file_effects start))
+   (if (lt (u64 0) at) (block
+    (require (eq mode (u64 15)) 13)
+    (return at)) (block))
+   (if (eq mode (u64 15)) (block
+    (put output byte (u64 0) (u8 1))
+    (return (u64 1))) (block))
+   (assign count (get file_state count (u64 0)))
+   (assign text (u64 262144))
+   (assign arenas (u64 8192))
+   (while 2048 (lt slot count) (block
+    (put streams arrays slot arrays)
+    (assign first (call enter_function slot start))
+    (assign at (call check_function first (u64 0)))
+    (assign at (call store_signature slot))
+    (assign cells (add cells (get map_state cells (u64 0))))
+    (assign arrays (add arrays (get body_state array_count (u64 0))))
+    (put streams text_at slot (sub text (u64 262144)))
+    (put streams text_line slot lines)
+    (assign first text)
+    (assign text (call emit_function_text text))
+    (assign arenas (call emit_arenas arenas))
+    (require (and (lt arenas (u64 262144)) (not (lt (u64 1310720) text))) 16)
+    (if (eq mode (u64 1)) (block (assign lines (add lines (call count_lines first text)))) (block))
+    (if (eq slot (get file_state entry_slot (u64 0))) (block
+     (assign prefix (call emit_module_prefix))
+     (assign wrapper (call emit_wrapper (u64 2080000)))) (block))
+    (assign slot (add slot (u64 1)))))
+   (require (not (lt (u64 4000000) cells)) 15)
+   (assign first (add prefix (sub arenas (u64 8192))))
+   (if (eq mode (u64 0)) (block
+    (assign at (call part output (u64 8192) (sub arenas (u64 8192)) prefix))
+    (assign at (call part output (u64 262144) (sub text (u64 262144)) at))
+    (return (call part output (u64 2080000) (sub wrapper (u64 2080000)) at))) (block))
+   (return (call map_file start mode arrays first))))
+ (fn several_functions (params (at u64)) (locals (found bool)) (returns bool)
+  (block
+   (while 65536 (lt at (len input)) (block
+    (if (call same at src_prefix (len src_prefix)) (block
+     (if found (block (return true)) (block))
+     (assign found true)) (block))
+    (assign at (add (call physical_end at) (u64 1)))))
+   (return false)))
+ (fn main (params) (locals (mode u64) (start u64) (at u64) (ch u8)) (returns u64)
+  (block
+   (require (lt (u64 0) (len input)) 13)
+   (assign mode (cast u64 (get input byte (u64 0))))
+   (if (or (or (and (lt (u64 0) mode) (lt mode (u64 4))) (eq mode (u64 8)))
+     (or (or (eq mode (u64 11)) (eq mode (u64 12))) (eq mode (u64 15))))
+    (block (assign start (u64 1))) (block (assign mode (u64 0))))
+   (require (not (lt (u64 65536) (sub (len input) start))) 13)
+   (assign at start)
+   (while 65536 (lt at (len input)) (block
+    (assign ch (get input byte at))
+    (require (or (or (eq ch (u8 10)) (eq ch (u8 13)))
+     (and (not (lt ch (u8 32))) (not (lt (u8 126) ch)))) 13)
+    (assign at (add at (u64 1)))))
+   ; A host may reuse the instance after a refusal: begin from a clean state.
+   (put unit end (u64 0) (len input))
+   (put callee_state count (u64 0) (u64 0))
+   (put body_state array_base (u64 0) (u64 0))
+   (put map_state role (u64 0) (u64 0))
+   (put map_state line_base (u64 0) (u64 1))
+   (put map_state line_shift (u64 0) (u64 0))
+   (put map_state scan_at (u64 0) (u64 0))
+   (put map_state scan_line (u64 0) (u64 1))
+   (put bounds bad (u64 0) (u64 0))
+   (put bounds syntax (u64 0) (u64 0))
+   (if (or (eq mode (u64 15)) (and (lt mode (u64 4)) (call several_functions start)))
+    (block (return (call compile_file start mode))) (block))
+   (return (call compile_one start mode)))))

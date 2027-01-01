@@ -38,7 +38,7 @@ The zero-parameter `effects input N` path admits raw byte reads and `length(inpu
 These paths have native and WebAssembly execution comparison.
 A bounded `f64` path, including all nine maths forms and integer conversions, also has exact
 lowering and native/WebAssembly execution comparison. Mixed-type arrays and loops have
-defined execution cases. A Node-free composer admits two or more functions
+defined execution cases. The Native front end joins two or more functions
 with checked calls to earlier functions and declared input/output effects,
 preserving exact lowering and source maps. The Calima row is the Hosted front end in Node;
 the Native one is not counted as another language.

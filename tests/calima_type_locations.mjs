@@ -7,6 +7,7 @@ import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import * as Calima from "../calima/calima.mjs";
 import {compilerEngine, nativeHostTarget} from "../tools/compiler-engine.mjs";
+import {calimaStage} from "../tools/calima-native-web.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const win = process.platform === "win32";
@@ -42,8 +43,8 @@ function run(input, halt) {
 }
 let located = 0, explained = 0;
 const callee = "function floatvalue(x: f64) -> f64:\n    effects none\n    return x\n\n";
-// A ten-byte callee name inserts a literal LF byte in the signature.
-const signature = [1, 10, ...Buffer.from("floatvalue"), 6, 0, 1, 6];
+// The front end locates a refused type in one function, and the locator in a whole file.
+const locator = calimaStage("calima_diagnostic");
 function check(source, cli = false) {
   const multi = source.includes("floatvalue(");
   const text = (multi ? callee : "") + source;
@@ -52,11 +53,9 @@ function check(source, cli = false) {
   assert.equal(reference?.name, "CalimaError", text);
   const record = {schema: "mosaic.calima-native-diagnostic.v1", code: 5,
     line: reference.line, column: reference.column};
-  const input = mode => Buffer.concat([Buffer.from(multi ? [4 + mode, ...signature] :
-    mode ? [mode] : []), Buffer.from(source)]);
-  assert.equal(run(input(0), 13), "");
-  const diagnostic = JSON.parse(run(input(12), 0));
-  if (multi) diagnostic.line += 4;
+  assert.equal(run(Buffer.from(text), 13), "");
+  const diagnostic = JSON.parse(multi ? Buffer.from(locator.run(Buffer.from(text)).output).toString() :
+    run(Buffer.from("\x0c" + text), 0));
   assert.deepEqual(diagnostic, record, text + "\n" + reference.message);
   located++;
   if (cli) {
@@ -99,8 +98,8 @@ for (const literal of ["1e999", "-1e-999", "1.0e9999999999", "0." + "1".repeat(4
   "2.2250738585072011e-308", "1.7976931348623159e308"]) {
   check(fn("return floatvalue(fsqrt(" + literal + "))"), literal === "1e999");
 }
-const valid = Buffer.from("function main(z: f64) -> f64:\n    effects none\n    return floatvalue(z)\n");
-const mapped = JSON.parse(run(Buffer.concat([Buffer.from([5, ...signature]), valid]), 0));
-assert.deepEqual(mapped.lineMap.map(row => row.sourceLine), [1, 3]);
-assert.equal(run(Buffer.concat([Buffer.from([16, ...signature]), valid]), 13), "");
-console.log(`RESULT PASS ${located} parsed type locations, ${explained} CLI comparisons and signature line map on ${process.platform}`);
+const valid = callee + "function main(z: f64) -> f64:\n    effects none\n    return floatvalue(z)\n";
+const mapped = JSON.parse(run(Buffer.from("\x01" + valid), 0));
+assert.deepEqual(mapped.lineMap, Calima.toTesseraWithMap(Calima.parse(valid)).lineMap);
+assert.equal(run(Buffer.from("\x0c" + valid), 13), "");
+console.log(`RESULT PASS ${located} parsed type locations, ${explained} CLI comparisons and the line map of a call on ${process.platform}`);

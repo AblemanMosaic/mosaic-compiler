@@ -1,5 +1,19 @@
 # Mosaic Compiler changelog
 
+## r045
+
+- The compilers and everything they write for Tessera are those of r041.
+- **Native Calima joins the functions of a file itself.** `native/calima_pilot.hlir` takes the whole file and writes the
+  Tessera text or a map in one run. The scripts ran it several times for each function and joined the parts.
+  `native/build-calima-multi.sh` and `native/build-calima-multi.ps1` are gone; `native/build-calima.*` takes every file, as before.
+- The joined Tessera may be longer than 262,144 bytes, so every file up to 65,536 bytes that the Node front end
+  accepts can be built.
+- Fix: in a nested block, `check` and `build` accepted an `else` line with another sign in its indentation. `explain` refused it.
+- Fix: the line map of a long function could run out of steps.
+- `tools/calima-diagnostic-differential.mjs` also checks the front end on files with several functions, its line maps, and
+  every one-character edit of a nested program.
+- Fix: the comparison of the two native recoveries in the CI expected the number of sources before r044.
+
 ## r044
 
 - The compilers and everything they write for Tessera are those of r041.

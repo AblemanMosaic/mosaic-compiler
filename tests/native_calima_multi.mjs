@@ -522,14 +522,23 @@ const tooWideSource = Array.from({length: 4}, (_, i) =>
   "    var values: u64[1700] = [" + Array(1700).fill("1").join(", ") +
   "]\n    return values[0]\n\n").join("") +
   "function main() -> u64:\n    effects none\n    return 1\n";
-assert.ok(Buffer.byteLength(Calima.toTessera(Calima.parse(tooWideSource))) > 262144);
+const tooWideExpected = Calima.toTessera(Calima.parse(tooWideSource));
+assert.ok(Buffer.byteLength(tooWideExpected) > 262144);
 const tooWideFile = path.join(work, "too-wide-composition.calima");
 fs.writeFileSync(tooWideFile, tooWideSource);
-const tooWideLower = invoke(tooWideFile,
-  path.join(work, "too-wide-composition.hlir"), "lower");
-assert.notEqual(tooWideLower.status, 0);
-assert.match(tooWideLower.stderr.toString(), /262144-byte Native composer limit/);
-checks += 3;
+// Up to r044 a joined text of this size was refused.
+const tooWideLower = path.join(work, "too-wide-composition.hlir");
+const tooWideLowered = invoke(tooWideFile, tooWideLower, "lower");
+assert.equal(tooWideLowered.status, 0, tooWideLowered.stderr.toString());
+assert.equal(fs.readFileSync(tooWideLower, "utf8"), tooWideExpected);
+const tooWideProduct = path.join(work, process.platform === "win32" ?
+  "too-wide-composition.exe" : "too-wide-composition");
+const tooWideBuilt = invoke(tooWideFile, tooWideProduct);
+assert.equal(tooWideBuilt.status, 0, tooWideBuilt.stderr.toString());
+const tooWideRun = spawnSync(tooWideProduct, [], {input: Buffer.alloc(0)});
+assert.equal(tooWideRun.status, 0, tooWideRun.stderr.toString());
+assert.equal(tooWideRun.stdout.readBigUInt64LE(), 1n);
+checks += 6;
 const nearSource = Array.from({length: 16}, (_, i) =>
   `function ${i === 15 ? "main" : `pad${i}`}() -> u64:\n` +
   `    effects none\n    return ${i === 15 ? 7 : 0}\n` +

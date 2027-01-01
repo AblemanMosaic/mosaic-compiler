@@ -72,7 +72,7 @@ present, is also the reference of `tests/r010_polyglot.mjs`.
 | Select the compiler engine | `node tools/mosaic.mjs check FILE --engine hosted\|native\|compare [--compiler PATH]`; Native requires an existing compiler and builds a temporary cross-target writer where needed |
 | Select a Win64 PE stack reserve for one build | `node tools/mosaic.mjs build FILE --target win64 --pe-stack-mib 2`; modifies only the header reserve field and leaves the default output unchanged |
 | Qualify the bounded Tessera-authored Calima frontend pilot | `node tests/calima_native_pilot.mjs` (exact lowering, native/WebAssembly runs and refusals; see `native/CALIMA-PILOT.md`) |
-| Probe Calima refusal-location parity | `node tools/calima-diagnostic-differential.mjs [SEED] [CASES]` compares whole files with the reference front end: what is accepted, the Tessera of single functions, and the line and column of every refusal. It takes about 15 seconds and ends with `RESULT PASS`. |
+| Probe Calima refusal-location parity | `node tools/calima-diagnostic-differential.mjs [SEED] [CASES]` compares whole files with the reference front end: what is accepted, the Tessera and line map, and the line and column of every refusal. It takes about 30 seconds and ends with `RESULT PASS`. |
 | Probe Calima admission parity | `node tools/calima-admission-differential.mjs [SEED]` checks exact lowering of accepted edits and halt 13 with no output on refused edits. Both comparisons need the existing host Mosaic compiler. |
 | Build an admitted Calima source without Node | Windows: `native/build-calima.ps1 -Source FILE.calima -Output OUT.exe` (`-Mode linux` for cross output); Linux: `bash native/build-calima.sh FILE.calima OUT` (`--win64` for cross output); each also supports WebAssembly, check and Explain modes. Explain gives the line and column of the reference front end for every refusal (see `native/CALIMA-PILOT.md`) |
 | Build the Native Go expression pilot without Node | Windows: `native/build-go.ps1 -Source FILE.go -Output OUT.exe` (`-Mode linux` for cross output); Linux: `bash native/build-go.sh FILE.go OUT` (`--win64` for cross output); see `native/GO-EXPR-PILOT.md` for its narrow checked-integer admission contract and generated-Calima map boundary |
@@ -311,8 +311,8 @@ category as the code.
 - Record the exact source revision, changed component paths, and command output for
   each result. Reuse earlier evidence only while its relevant inputs are unchanged.
 - During development run the focused test for a changed component. For Calima
-  composer capacity, use `node tests/calima_multi_capacity.mjs`; its `--ceiling`
-  mode checks the transition to extended callee metadata. Keep the longer
+  files with many functions, use `node tests/calima_multi_capacity.mjs`; its `--ceiling`
+  mode has an entry that calls 256 others. Keep the longer
   `tests/native_calima_multi.mjs` run for a Calima milestone or CI.
 - When changing the Calima generator, run
   `node tools/check-calima-generator-default.mjs` before reusing default-seed evidence.

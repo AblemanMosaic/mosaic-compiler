@@ -1,4 +1,4 @@
-# Node-free pipeline for the admitted Native Calima slice on Windows.
+# Node-free pipeline for Native Calima on Windows. The front end reads the whole file.
 param(
     [Parameter(Mandatory=$true)][string]$Source,
     [Parameter(Mandatory=$true)][string]$Output,
@@ -19,8 +19,8 @@ $scratch = Join-Path $tempRoot ('mosaic-calima-native-' + [Guid]::NewGuid().ToSt
 . (Join-Path $PSScriptRoot 'compiler-stage.ps1')
 
 try {
-    # Keep just the first excess byte for size diagnostics. The composer
-    # consumes this same snapshot even if the file changes after dispatch.
+    # Keep just the first excess byte for size diagnostics. Lowering,
+    # diagnostics and maps use this same snapshot even if the file changes.
     $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($sourcePath))
     try { [byte[]]$sourceBytes = $reader.ReadBytes(65537) }
     finally { $reader.Dispose() }
@@ -31,14 +31,12 @@ try {
         }
         throw 'Calima source starts with a reserved control byte'
     }
-    $functionHeaders = [regex]::Matches([Text.Encoding]::UTF8.GetString($sourceBytes).Replace([char]13, [char]10), '(?m)^function ')
     if ($sourceBytes.Length -gt 65536) {
         if ($Mode -eq 'explain') {
             [Console]::Error.WriteLine('{"schema":"mosaic.calima-native-diagnostic.v1","code":1,"line":1,"column":1}')
             exit 1
         }
-        if ($functionHeaders.Count -gt 1) { throw 'multi-function Calima slice exceeds 65536 source bytes' }
-        throw 'single-function Calima slice exceeds 65536 source bytes'
+        throw 'Calima source exceeds 65536 bytes'
     }
     if ($Mode -eq 'explain') {
         # The locator reads the whole file as the reference does. It writes nothing for an admitted one.
@@ -52,17 +50,13 @@ try {
             exit 1
         }
     }
-    if ($functionHeaders.Count -gt 1) {
-        & (Join-Path $PSScriptRoot 'build-calima-multi.ps1') -Source $sourcePath -Output $Output -Mode $Mode -Snapshot $sourceBytes
-        exit $LASTEXITCODE
-    }
     $frontend = Join-Path $scratch 'calima-native.exe'
     [byte[]]$frontendSource = [IO.File]::ReadAllBytes((Join-Path $root 'native/calima_pilot.hlir'))
     $frontendBuild = Invoke-MosaicCompilerStage -Executable $compiler -InputBytes $frontendSource -Stage 'frontend build'
     [IO.File]::WriteAllBytes($frontend, $frontendBuild.Bytes)
     [byte[]]$request = $sourceBytes
     if ($CheckedProfile) { $request = [byte[]]@(8) + $sourceBytes }
-    $lowering = Invoke-MosaicCompilerStage -Executable $frontend -InputBytes $request -Stage 'Calima lowering' -AllowRefusal ($Mode -eq 'explain' -or $CheckedProfile)
+    $lowering = Invoke-MosaicCompilerStage -Executable $frontend -InputBytes $request -Stage 'Calima lowering' -AllowRefusal $true
     if ($CheckedProfile -and $lowering.Status -eq 14) {
         if ($Mode -eq 'explain') {
             $request[0] = 11
@@ -72,6 +66,8 @@ try {
         }
         throw 'Checked-integer profile exceeds 100000 worst-case steps'
     }
+    if ($Mode -ne 'explain' -and $lowering.Status -eq 15) { throw 'Calima file exceeds 4000000 cells' }
+    if ($Mode -ne 'explain' -and $lowering.Status -eq 16) { throw 'Calima file lowers to more than 1048576 bytes' }
     if ($Mode -ne 'explain' -and $lowering.Status -ne 0) { throw "Calima lowering refused (exit $($lowering.Status))" }
     if ($Mode -eq 'explain') {
         if ($lowering.Status -eq 0) { Write-Output 'Native Calima accepted'; exit 0 }

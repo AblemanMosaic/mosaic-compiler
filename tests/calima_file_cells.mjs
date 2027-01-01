@@ -84,18 +84,11 @@ const streams = text => stage("\x0f" + text);
 assert.deepEqual(streams(multi + spare.replace("return 0", "return 0 # readat(0)")), Buffer.from([1]));
 assert.deepEqual(JSON.parse(streams(multi.replace("input 2000000 output", "output"))), {...location(8), column: 12});
 assert.deepEqual(streams(multi.replace("main()", "finalfn()")), Buffer.from([1]));
-const count = (tag, text) => stage(String.fromCharCode(tag) + text).subarray(-8);
-const a = count(17, helper);
-const b = count(27, entry.replace("readat(0)", "0"));
-assert.equal(a.readBigUInt64LE(), 4n);
-assert.equal(b.readBigUInt64LE(), 3999996n);
-assert.equal(count(27, "function f(x: u64, y: u64) -> u64:\n    effects none\n    return x\n")
-  .readBigUInt64LE(), 24n);
-const frame = Buffer.concat([Buffer.from([14]), a, b]);
-for (const malformed of [frame.subarray(0, 1), frame.subarray(0, 10),
-  Buffer.concat([frame, Buffer.alloc(8, 255)])]) stage(malformed, 13);
-assert.deepEqual(stage(Buffer.concat([frame, a])), Buffer.from([0]));
-assert.deepEqual(stage(frame), Buffer.from([1]));
+// Four cells of the helper and 3999996 of the entry; the second frame has one more.
+assert.equal(stage(multi).toString(), reference(multi).tessera);
+assert.deepEqual(JSON.parse(stage("\x01" + multi)).lineMap, reference(multi).lineMap);
+rejected(multi + spare, 6);
+for (const prefix of ["", "\x01", "\x02", "\x03"]) stage(prefix + multi + spare, 15);
 
 const source = path.join(dir, "cells.calima");
 const output = path.join(dir, win ? "cells.exe" : "cells");

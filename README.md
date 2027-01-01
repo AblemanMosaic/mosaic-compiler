@@ -1,6 +1,6 @@
 # Mosaic Compiler
 
-**r044** completes Native Calima: the front end written in Tessera accepts the same files as the one in Node, up to 65,536 bytes, and places refusals at the same line and column. The compilers are those of r041.
+**r045** makes Native Calima simpler and faster for files with several functions: the front end, written in Tessera, now reads the whole file in one run and joins the functions itself. The compilers are those of r041.
 
 Most of the code here is Tessera (`.hlir`): the compilers and the native front ends. GitHub does not know the language, so its language bar leaves it out.
 
@@ -556,8 +556,7 @@ three targets, fuel and loop limits, halt codes, source maps, the explain tool.
 
 The [Native Calima frontend](native/CALIMA-PILOT.md) reads the whole
 language and places refusals where the Hosted frontend does. The host scripts admit up to 65,536
-source bytes and up to 2,048 referenced earlier functions per caller,
-subject to per-function and generated-output limits. The language
+source bytes and up to 2,048 functions, and the front end joins them. The language
 reference and the Hosted frontend remain in `calima/`.
 
 The Native C profile uses checked integer helpers and canonical source

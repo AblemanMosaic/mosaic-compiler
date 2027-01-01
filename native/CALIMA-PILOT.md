@@ -2,8 +2,7 @@
 
 It reads the whole [Calima language](../calima/README.md): in every comparison made it accepts the
 same files as the reference front end, writes the same Tessera and places every refusal at the same
-line and column. Two limits are its own: a source has at most 65,536 bytes, and the Tessera
-of a file with several functions at most 262,144. [Where a source is refused](#where-a-source-is-refused)
+line and column. One limit is its own: a source has at most 65,536 bytes. [Where a source is refused](#where-a-source-is-refused)
 has the comparison. The files still carry the name `pilot` from the time when the front end read
 only part of the language, and parts of this page describe the forms in the order they were added.
 
@@ -147,7 +146,7 @@ When both operands of `>` or `<=` are computed expressions, the frontend
 emits the retained order-preserving `bnot` or `fnegate` lowering so the left
 operand's halt occurs first. All forty published single-function examples
 match the retained Tessera bytes; the five multi-function examples match
-through the composer below.
+too.
 Its literal scanner admits at most 40 significant digits. Nonzero scientific
 decimal values have exponents from -308 to 308 after accounting for fractional
 digits. Long leading zeroes in the exponent and a long fractional part are
@@ -163,7 +162,7 @@ An `f64`-only function has no integer index type, so indexed arrays, `length`, i
 reads and `for` need a declared integer width. Mixed-type arrays and loops have
 exact lowering and execution cases. An entry that writes output must return
 an integer byte count. Other `f64` spellings need parity qualification;
-multiple functions use the separate Native composer.
+[several functions](#files-with-several-functions) go through the same front end.
 After declarations, scalar assignments may update declared locals in source order,
 subject to the shared 2,000-node budget; 400 are covered by the pipeline.
 The body may contain nested `if CONDITION:` statements with a nonempty branch and an
@@ -231,8 +230,8 @@ mode and Linux `--exprspans` write this stream. `inspect` with `-Spans` on Windo
 three targets. The ordinary Inspect columns remain unchanged. Generated wrappers and
 statement or function rows have no direct expression span and report zeroes in those fields.
 
-Direct builds read at most 65,537 bytes from the original file. Dispatch,
-composition and diagnostics reuse that snapshot. Explain returns a single
+Direct builds read at most 65,537 bytes from the original file. Lowering,
+maps and diagnostics reuse that snapshot. Explain returns a single
 JSON diagnostic on stderr for oversized files, including files with multiple
 function headers. A reserved first byte takes precedence over the size check.
 
@@ -249,58 +248,40 @@ Inspect for the pilot on Windows, Linux and WebAssembly; generated helper code i
 source line and column 0. This does not replace the full Node Calima frontend or establish that the
 rest of Calima can be migrated at comparable cost.
 
-For two or more functions, the Node-free build scripts use a bounded composer.
-It admits a file of up to 65,536 source bytes, while each function and its
-callee metadata fit the frontend's 131,072-byte input, with printable comments, blank lines, CRLF
-and a final line without LF, alongside the pilot's `none`, bounded
-`input N`, bounded `output N`, and combined input/output effects. Functions may
-call up to 2,048 earlier functions with matching signatures and integer widths. Each
-caller declares the effects of its callees, all declarations of a stream use the
-same bound, and the entry declares every stream effect in the file. Helpers
-may read input with parameters and write output with an `f64` return.
+## Files with several functions
 
-The limit of 4,000,000 cells includes all arrays, even in unused functions,
-and each stream once. Without declared input the entry reserves eight bytes
-per parameter, with a minimum of eight. Without declared output it reserves
-eight bytes. The Tessera frontend reports each function's contribution in
-an eight-byte trailer on private composition requests and checks the sum
-before assembly. Explain reports excess at the entry header (code 7).
-Public lowering and map outputs have no trailer. `tests/calima_file_cells.mjs`
-checks the boundary and the entry rules on both hosts.
+Since r045 the front end takes the whole file, whatever the number of functions, and writes one
+Tessera module. The host scripts only start it and store what it writes. Before, they split the
+file, ran the front end for each function, renumbered the arrays and joined the texts and maps.
 
-Before lowering individual functions the composer sends byte 29 and the
-original file to the Tessera frontend. It indexes full names, checks stream
-bounds and calls in requirements and statements, and rejects forward calls,
-recursion and variable names that collide with functions. It returns a
-diagnostic or the entry index followed by one row per function containing
-the zero-based header byte offset, one-based header line and distinct earlier
-callee indices in first-use order. Byte 15 retains the one-byte success form.
-Byte 30 before a private lowering request asks for the checked signature
-and a one-byte signature length before the cell count. Both host scripts
-reuse those bytes for callers. They no longer infer types from source text.
-`tests/calima_file_index.mjs` compares the index, signatures and generated
-function bodies with the retained Calima parser and checker. The normal
-function pass checks stream width after reading locals, since a local can
-determine the integer type. The 65,536-byte source cap excludes internal
-request bytes. Loop counts admit zero padding through that cap. Array sizes
-and stream bounds follow the integer literal rule against leading zeroes.
+1. The declarations are checked once for the whole file: the names, the stream bounds and
+   which functions each one calls. Forward calls, recursion and variable names that are also functions are
+   refused. An entry declares every stream of the file, and a caller those of its callees.
+2. The functions are lowered in order. Each sees the signatures of the earlier functions it calls.
+   Arrays are numbered through the file.
+3. The array lines, the functions and the wrapper of the entry are moved together behind the
+   module line. For a map the functions are read a second time, since a map needs their final places.
 
-The composer encodes counts through 255 in one byte and larger counts with a zero marker and
-little-endian 16-bit count. It
-renumbers array arenas, joins the functions and entry wrapper in Hosted order,
-and joins line and direct expression maps. `tests/native_calima_multi.mjs`
-compares the resulting three-target products, source maps, execution and
-refusals on Windows and Ubuntu. The composer bounds its
-generated Tessera to 262,144 bytes. `tests/calima_multi_capacity.mjs` is a
-focused 81-function build, native run and WebAssembly comparison (eight checks
-per host). Its optional `--ceiling` mode checks a 257-function file whose entry
-calls all 256 earlier functions across the extended metadata boundary: exact retained
-lowering, compiler-core acceptance, source span and native execution against WebAssembly
-(twelve checks per host).
-Both modes passed on Windows and Ubuntu.
+A first byte selects what is written: none for the Tessera text, 1 for the line map, 2 for the
+places of direct expressions, and 3 for those with their source spans. Byte 15 checks only the
+declarations. Bytes 8, 11 and 12 serve the checked profile and take one function.
+
+A file may have up to 2,048 functions. All arrays, also those of unused functions, and each stream once
+may have 4,000,000 cells together. Without declared input the entry reserves eight bytes
+per parameter, and at least eight; without declared output it reserves eight bytes. The front end ends
+with code 15 above that limit, and with 13 for every other refusal. Code 16 is a guard for a joined text
+above 1,048,576 bytes; the longest text found for a file of 65,536 bytes has 691,414.
+In files of many shapes at the size limit, the most work measured is 28 of the
+150 million steps that one run has.
+
+`tests/native_calima_multi.mjs` compares products for three targets, maps, runs and refusals on
+Windows and Ubuntu. `tests/calima_file_index.mjs` compares the text and line map of whole files and the
+check of their declarations, and `tests/calima_file_cells.mjs` the limit of 4,000,000 cells.
+`tests/calima_multi_capacity.mjs` builds a file with 81 functions, and with `--ceiling` one whose
+entry calls 256 others.
 
 `tools/calima-multi-admission-differential.mjs SEED CANDIDATES FUNCTIONS`
-compares retained-accepted loose programs with the Node-free composer; the
+compares retained-accepted loose programs with the Node-free scripts; the
 four-function seed `20270106 120 4` matched all 120 Tessera outputs on Windows
 and Ubuntu. This is sampled evidence, as every comparison of this kind is.
 `tools/check-calima-generator-default.mjs` pins 300 default generated sources
@@ -327,7 +308,7 @@ column, both counted from one, and a code:
 | 5 | An expression, or the type of one |
 | 6 | The name of a variable, or a name that cannot be used there |
 | 7 | A limit, or the bounds of input and output |
-| 8 | Refused only by the Native route, for example when the joined Tessera is too large. Line and column are zero. |
+| 8 | Refused only by the Native route, for which no case is known. Line and column are zero. |
 
 The line and column are those of the reference. The codes are of this front end alone.
 

@@ -67,4 +67,6 @@ In r041 it was captured again for the message number in `source/win64-growable-c
 
 In r044 it was captured again for the Calima front end and its refusal locator in `native/`. It has 28 files, because `native/calima_diagnostic_lines.hlir` is gone, and the table of forms in `laws.json` has two more rows, `define` and `for`, and `bytes` with several strings, which the locator uses.
 
+In r045 it was captured again for the Calima front end in `native/`, which now reads whole files. The laws are those of r044.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.
