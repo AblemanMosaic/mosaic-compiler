@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -207,6 +207,7 @@ async function main() {
   if (process.platform !== "win32") fs.chmodSync(destination, 0o755);
   // the programs of another processor run under its emulator (user mode)
   const emulator = {"armv7-linux": ["qemu-arm", "-cpu", "cortex-a15"], "riscv32-linux": ["qemu-riscv32"],
+    "xtensa-linux": ["qemu-xtensa", "-cpu", "de212"],
     "arm64-android": process.arch === "arm64" ? null : ["qemu-aarch64"]}[target];
   const ran = spawnSync(emulator ? emulator[0] : destination, emulator ? [...emulator.slice(1), destination] : [],
     {input: runInput, maxBuffer: 64 * 1024 * 1024});

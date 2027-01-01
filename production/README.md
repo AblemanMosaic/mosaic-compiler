@@ -43,4 +43,6 @@ In r029 it was captured again in the same way, when `tools/mosaic.mjs` gained `r
 
 In r030 it was captured again for the `arm64-android` target in `tools/mosaic.mjs`. The ARM64 files (`source/arm64-*`) are outside this model.
 
+In r031 it was captured again for the `xtensa-linux` target in `tools/mosaic.mjs`. The Xtensa files (`source/xtensa-*`) are outside this model.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

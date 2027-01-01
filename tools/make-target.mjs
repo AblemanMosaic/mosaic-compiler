@@ -1,5 +1,5 @@
-// Join a backend with the base compiler: makeTarget("armv7") or makeTarget("riscv32"), called by
-// tools/make-armv7.mjs and tools/make-riscv32.mjs, writes source/TARGET-growable-compiler-v1.hlir.
+// Join a backend with the base compiler: makeTarget("armv7") and the like, called by
+// tools/make-armv7.mjs, make-riscv32.mjs, make-xtensa.mjs and make-arm64.mjs, writes source/TARGET-growable-compiler-v1.hlir.
 //
 // The base is source/growable-compiler-v1.hlir (the Linux x86-64 compiler). source/TARGET-backend.hlir
 // names the functions that write machine code and gives their versions for the target; everything else

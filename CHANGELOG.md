@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r031
+
+- Add the `xtensa-linux` target: static Xtensa Linux programs, in LX6 instructions, from integer
+  Tessera modules that read standard input and write standard output. Tested under `qemu-xtensa`,
+  not on a processor; it does not write ESP32 firmware. See [XTENSA-TARGET.md](XTENSA-TARGET.md).
+- `tests/xtensa/`: the same programs and records as x86-64, under `qemu-xtensa` and in a strict
+  interpreter written in Tessera.
+- `--refusal-exit N` covers the new target. The other targets' outputs are unchanged.
+
 ## r030
 
 - Add the `arm64-android` target: ARM64 shared libraries without imports, with a C entry and a JNI

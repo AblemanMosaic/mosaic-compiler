@@ -7,6 +7,7 @@
 #            for the Linux host and WebAssembly;
 #   armv7:   the ARMv7 Linux target against the x86-64 one under qemu-arm (tests/armv7);
 #   riscv32: the same for the RISC-V Linux target under qemu-riscv32 (tests/riscv32);
+#   xtensa:  the same for the Xtensa LX6 Linux target under qemu-xtensa (tests/xtensa);
 #   arm64:   the same for the ARM64 Android target under qemu-aarch64 (tests/arm64);
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
 # No secrets. Go, GHC and Guile are pinned for independent reference tests.
@@ -321,6 +322,29 @@ jobs:
           cc="$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
           node tools/mosaic.mjs build source/arm64-growable-compiler-v1.hlir --target arm64-android --engine compare --compiler "$cc" -o "$RUNNER_TEMP/lib.so"
           cmp "$RUNNER_TEMP/lib.so" "$RUNNER_TEMP/cases/work-arm64/lib.so"
+
+  xtensa:
+    name: Xtensa LX6 Linux target (qemu-xtensa against x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install qemu-xtensa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          qemu-xtensa --version | head -1
+      - name: The Xtensa compiler source is what its two sources give
+        run: node tools/make-xtensa.mjs --check
+      - name: Build the x86-64 Linux compiler and prepare the cases
+        run: |
+          node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit"
+          node tests/armv7/prepare.mjs "$RUNNER_TEMP/cases"
+      - name: Cross-target tests
+        run: bash tests/xtensa/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
 
   language-references:
     name: GHC and Guile defined-input references
