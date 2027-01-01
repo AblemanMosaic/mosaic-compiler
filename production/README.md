@@ -61,4 +61,6 @@ In r038 it was captured again for the `riscv64-linux` target in `tools/mosaic.mj
 
 In r039 it was captured again for the checks of Windows results in `source/win64-growable-compiler-v1.hlir`, which has three new functions (1,145 definitions, the same 73 matches). The Windows pins in `edge.py`, `project.py`, `check.py` and `evidence.json` changed with it: each of those five binaries differs from the one before in the five bytes that `tests/win64_before.mjs` lists, apart from the compiler itself, whose source changed. On Linux only the `sources` and `products` digests changed, which cover that source.
 
+In r040 it was captured again for the `mxw2` command in `tools/mosaic.mjs`. The emitter (`source/esp32-mxw2.hlir`) is outside this model.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

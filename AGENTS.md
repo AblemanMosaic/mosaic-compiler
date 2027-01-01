@@ -26,6 +26,9 @@ For production changes follow [the recovery checks](production/README.md). Prese
   `source/esp32-backend.hlir` on top of the Xtensa one, `node tools/make-esp32.mjs`, also after any
   change to `source/xtensa-backend.hlir`. Never write an image to the flash of a board without its
   owner's word: load it into RAM.
+- `node tools/mosaic.mjs mxw2 PIPELINE.json -o FILE` writes unsigned MXW2 modules for a runtime on the
+  ESP32 (`ESP32-MXW2.md`): pipelines of one to ten byte operations, not Tessera programs. The emitter is
+  `source/esp32-mxw2.hlir`; test: `node tests/esp32/mxw2.mjs`. It does not sign, and has no access to a board.
 - `--target pico2` writes Raspberry Pi Pico 2 firmware (`PICO2-TARGET.md`), stream modules only:
   `source/thumb-backend.hlir` and `source/pico2-backend.hlir` on top of the ARMv7 one,
   `node tools/make-pico2.mjs`, also after any change to `source/armv7-backend.hlir`. Its images go to RAM.

@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r040
+
+- New command `mxw2`: unsigned native modules for a runtime on the ESP32 (windowed Xtensa LX6), from
+  pipelines of one to ten byte operations. An experiment, separate from the `esp32` target and from
+  Tessera programs. The emitter is a Tessera module, `source/esp32-mxw2.hlir`; as WebAssembly it has 3,289 bytes
+  and no imports. No assembler is needed. [ESP32-MXW2.md](ESP32-MXW2.md).
+- `tests/esp32/mxw2.mjs`: the bytes are those of the GNU assembler for 80 pipelines. Its owner ran the sample on an
+  ESP32 board.
+
 ## r039
 
 - Fix: x64 Windows programs now look only at the low 32 bits of a `BOOL`, `DWORD` or `int` that Windows

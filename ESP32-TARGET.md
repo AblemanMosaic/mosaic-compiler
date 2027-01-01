@@ -107,6 +107,11 @@ full of other bytes than zero, and stops on any other instruction, address or us
 
 The model has no timing: baud rate, clock and the receiver's overflow are not tested.
 
+## Modules for a runtime
+
+Native modules that a runtime on the board loads are something else, with another calling convention:
+[ESP32-MXW2.md](ESP32-MXW2.md).
+
 ## Not in this target
 
 Pins, radio, flash and other devices; external RAM; the ESP32-S2, S3 and the RISC-V ESP32

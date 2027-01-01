@@ -1,5 +1,5 @@
 // Unified local command line for the source-built Mosaic Compiler.
-// node tools/mosaic.mjs <build|check|run|inspect|explain|test> ...
+// node tools/mosaic.mjs <build|check|run|inspect|explain|mxw2|test> ...
 import fs from "node:fs";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
@@ -21,6 +21,7 @@ const usage = () => {
   console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
   console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs mxw2 PIPELINE.json -o MODULE.mxw");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -36,6 +37,7 @@ const defaultTarget = process.platform === "darwin" && process.arch === "arm64" 
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "mxw2") return (await import("./mxw2.mjs")).main(args);
   if (command === "test" && (args.length === 0 || args.join(" ") === "--no-gcc")) {
     if (process.platform === "win32")
       return invoke("python", ["-B", path.join(root, "qualify.py"), ...args]);

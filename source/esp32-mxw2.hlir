@@ -1,0 +1,91 @@
+; LX06 windowed byte pipelines. Input is 1..10 pairs of opcode and operand.
+; Opcodes in order: and xor or add sub min max prefix_xor prefix_sum left right.
+; All instructions are fixed-width LX6 instructions. No assembler or relocations.
+(module mxw (profile sh2) (entry main)
+ (fuel 50000) (effects bounded_stream) (input 20) (output 256)
+ (arena textbuf 216 (bytes))
+ (data startcode (hex
+   36 41 00 32 a0 01 32 62 05 c0 20 00 90 e6 03 92 62 06
+   42 22 04 42 62 02 32 c2 20 52 d3 02 72 a3 e8 82 a0 00
+   16 04 00 62 23 00))
+ ; entry 32, set marker, snapshot PS, copy count, set up input/output
+ ; pointers and fuel, seed a8, beqz a4,finish, l32i a6,a3,0.
+ (data alu (hex 10 30 20 80 c0 43 53))
+ (data tailcode (hex
+   62 65 00 52 c5 08 32 c3 08 72 c7 00 42 c4 ff 56 04 00
+   72 62 03 32 a0 00 32 62 05 c0 20 00 22 a0 00 90 00 00))
+ ; Store result, advance, charge fuel, decrement, bnez a4,again.
+ ; Finish saves fuel, clears the marker, returns success with retw.
+ (fn ins (params (pos u64) (x u64) (y u64) (z u64)) (locals) (returns u64)
+  (block
+   (put textbuf byte pos (cast u8 x))
+   (put textbuf byte (add pos (u64 1)) (cast u8 y))
+   (put textbuf byte (add pos (u64 2)) (cast u8 z))
+   (return (add pos (u64 3)))))
+ (fn stage (params (pos u64) (op u64) (k u64)) (locals (code u64)) (returns u64)
+  (block
+   (if (lt op (u64 7)) (block
+    ; movi a9,k and the selected binary ALU instruction on a6, a9.
+    (assign pos (call ins pos (u64 146) (u64 160) k))
+    (assign pos (call ins pos (u64 144) (u64 102) (cast u64 (get alu byte op))))
+    (if (or (eq op (u64 3)) (eq op (u64 4))) (block
+     (assign pos (call ins pos (u64 96) (u64 96) (u64 116)))) (block))
+    (return pos)) (block))
+   (if (lt op (u64 9)) (block
+    (assign code (u64 48))
+    (if (eq op (u64 8)) (block (assign code (u64 128))) (block))
+    (assign pos (call ins pos (u64 96) (u64 136) code))
+    (assign pos (call ins pos (u64 128) (u64 128) (u64 116)))
+    (return (call ins pos (u64 128) (u64 104) (u64 32)))) (block))
+   (require (and (lt (u64 0) k) (lt k (u64 8))) 12)
+   (if (eq op (u64 9)) (block
+    (assign pos (call ins pos (shl (sub (u64 16) k) (u64 4)) (u64 102) (u64 17)))
+    (return (call ins pos (u64 96) (u64 96) (u64 116)))) (block))
+   (return (call ins pos (u64 96) (add (u64 96) k) (u64 65)))))
+ (fn main (params) (locals (i u64) (pos u64) (op u64) (k u64) (seen bool)
+   (cost u64) (size u64) (delta u64)) (returns u64)
+  (block
+   (require (and (lt (u64 0) (len input)) (eq (band (len input) (u64 1)) (u64 0))) 12)
+   (assign cost (add (u64 2) (lshr (len input) (u64 1))))
+   (while 42 (lt pos (len startcode)) (block
+    (put textbuf byte pos (get startcode byte pos))
+    (assign pos (add pos (u64 1)))))
+   (while 10 (lt i (len input)) (block
+    (assign op (cast u64 (get input byte i)))
+    (assign k (cast u64 (get input byte (add i (u64 1)))))
+    (require (lt op (u64 11)) 12)
+    (if (or (eq op (u64 7)) (eq op (u64 8))) (block
+     (require (not seen) 12)
+     (assign seen true)
+     (put textbuf byte (u64 35) (cast u8 k))) (block))
+    (assign pos (call stage pos op k))
+    (assign i (add i (u64 2)))))
+   (assign i (u64 0))
+   (while 36 (lt i (len tailcode)) (block
+    (put textbuf byte (add pos i) (get tailcode byte i))
+    (assign i (add i (u64 1)))))
+   (put textbuf byte (add pos (u64 11)) (cast u8 (sub (u64 256) cost)))
+   ; Branch displacement is target minus (instruction PC + 4).
+   (assign delta (sub (add pos (u64 18)) (u64 40)))
+   (put textbuf byte (u64 37) (cast u8 (bor (u64 4) (shl delta (u64 4)))))
+   (put textbuf byte (u64 38) (cast u8 (lshr delta (u64 4))))
+   (assign delta (sub (u64 39) (add pos (u64 19))))
+   (put textbuf byte (add pos (u64 16)) (cast u8 (bor (u64 4) (shl delta (u64 4)))))
+   (put textbuf byte (add pos (u64 17)) (cast u8 (lshr delta (u64 4))))
+   (assign size (band (add pos (u64 39)) (u64 252)))
+   ; Repeated invocations can share the arena. Always clear the padding.
+   (assign i (add pos (u64 36)))
+   (while 3 (lt i size) (block
+    (put textbuf byte i (u8 0))
+    (assign i (add i (u64 1)))))
+   ; Ten little-endian u32 fields.
+   (putword output byte (u64 0) (bor (u64 844585037) (shl size (u64 32))))
+   (putword output byte (u64 8) (shl (u64 1024) (u64 32)))
+   (putword output byte (u64 16) (bor (u64 64) (shl (u64 64) (u64 32))))
+   (putword output byte (u64 24) (bor (u64 512) (shl (u64 256) (u64 32))))
+   (putword output byte (u64 32) (bor (u64 1000) (shl cost (u64 32))))
+   (assign i (u64 0))
+   (while 168 (lt i size) (block
+    (put output byte (add (u64 40) i) (get textbuf byte i))
+    (assign i (add i (u64 1)))))
+   (return (add (u64 40) size)))))
