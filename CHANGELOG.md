@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r043
+
+- The compilers and everything they write are those of r041.
+- New [UPGRADING.md](UPGRADING.md): how to pin a revision, what may change between revisions and what may not, and how fixes
+  reach a project.
+- New `tools/upgrade-check.mjs`: compiles a project's sources with two revisions, for the targets you name, and
+  lists what changed, what is refused now and, on inputs you give, what behaves differently. Test:
+  `tests/upgrade_check.mjs`.
+
 ## r042
 
 - Documents only: the compilers and everything they write are those of r041.

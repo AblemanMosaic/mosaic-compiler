@@ -1,6 +1,6 @@
 # Mosaic Compiler
 
-**r042** brings the documents up to date: [TARGETS.md](TARGETS.md) has every target and where its programs have really run. The compiler writes programs for Windows, Linux and macOS, for x64, ARM64, ARMv7, RISC-V and Xtensa processors, Android libraries, firmware for two microcontrollers, and WebAssembly. Windows and Linux on x64 and ARM64, and macOS on Apple silicon, run on real machines in the CI; the other processors are tested under emulation, not yet on a device.
+**r043** is for projects that build with this compiler: [UPGRADING.md](UPGRADING.md) says how to pin a revision and what a new one may change, and a tool shows what an upgrade does to your own programs. [TARGETS.md](TARGETS.md) has every target and where its programs have really run. The compiler writes programs for Windows, Linux and macOS, for x64, ARM64, ARMv7, RISC-V and Xtensa processors, Android libraries, firmware for two microcontrollers, and WebAssembly. Windows and Linux on x64 and ARM64, and macOS on Apple silicon, run on real machines in the CI; the other processors are tested under emulation, not yet on a device.
 
 If you have x64 Windows programs made with r038 or earlier, compile them again: r039 and r041 corrected how they check what Windows returns. [CHANGELOG.md](CHANGELOG.md) has every release, and [production/README.md](production/README.md) the optional native recovery with Mosaic Meta Compiler (MoMeCom).
 
@@ -165,6 +165,7 @@ form at fault; `tools/explain.mjs` turns that into a line, a column and a senten
 |---|---|
 | `LANGUAGE.md` | the Tessera reference: every form, type rule, halt and limit, each checked by running it |
 | `LANGUAGE.json` | the same facts for tools |
+| [Upgrading](UPGRADING.md) | pin a revision, what a new one may change, check your programs before you upgrade |
 | [Targets](TARGETS.md) | every target, what it accepts, and where its programs have really run |
 | `examples/` | twenty-four small programs, from the smallest to declared file input, with expected results |
 | `calima/README.md` | Calima: grammar, typing, how each form lowers to Tessera |

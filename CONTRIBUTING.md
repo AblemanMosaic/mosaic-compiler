@@ -21,7 +21,8 @@ suites (`node tests/run.mjs`, `node examples/run.mjs`, `node calima/test.mjs`,
   tests that compare them: the same bytes for `(target wasm)`, the same output and halt
   natively. `AGENTS.md` describes the steps.
 - **Old programs keep their bytes.** A source that compiled before must compile to the same
-  bytes after (`tests/r005_compat.mjs`), unless the changelog names the exception.
+  bytes after (`tests/r005_compat.mjs`), unless the changelog names the exception: the target, the
+  reason, and who should compile again. [UPGRADING.md](UPGRADING.md) is what projects rely on.
 - **Every form is bounded and defined.** No form may loop, allocate or fail without a stated
   limit and a stated halt.
 - **Derived files are derived.** `source/win64-growable-compiler-v1.hlir`, `LANGUAGE.json`'s
