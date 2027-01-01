@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # System programs on both targets: the same output, exit code and files.
 #   bash system.sh X86_64_LINUX_COMPILER ARMV7_COMPILER OUT     (OUT/system made by prepare.mjs)
-set -u
+# TARGET_RUN names another target's emulator.
+set -u; export RUN=${TARGET_RUN:-qemu-arm -cpu cortex-a15}
 X=$(readlink -f "$1"); A=$(readlink -f "$2"); S=$(readlink -f "$3")/system; W=$S/work; bad=0; n=0
 rm -rf "$W"; mkdir -p "$W/x/tests" "$W/a/tests"
 for d in x a; do cp "$S/system-file-data.txt" "$W/$d/tests/"; mkdir "$W/$d/dir"; printf 'short' > "$W/$d/short"; head -c 5000 /dev/zero | tr '\0' 'z' > "$W/$d/long"; : > "$W/$d/empty"; printf 'x' > "$W/$d/closed"; chmod 0 "$W/$d/closed"; done
@@ -11,7 +12,7 @@ for p in "$S"/*.hlir; do b=$(basename "$p" .hlir)
 both() { # PROGRAM INPUT ARGS...
   local p=$1 i=$2; shift 2
   (cd "$W/x" && "../$p.x" "$@" < "$i" > ../x.out 2> ../x.err); local x=$?
-  (cd "$W/a" && qemu-arm -cpu cortex-a15 "../$p.a" "$@" < "$i" > ../a.out 2> ../a.err); local a=$?
+  (cd "$W/a" && $RUN "../$p.a" "$@" < "$i" > ../a.out 2> ../a.err); local a=$?
   n=$((n + 1))
   if [ $x != $a ] || ! cmp -s "$W/x.out" "$W/a.out"; then echo "$p $*: exit $x and $a"; bad=1; fi; }
 printf J > "$W/j"; head -c 2501 "$S/probe.hlir" > "$W/in"
@@ -27,9 +28,9 @@ chmod 600 "$W"/?/closed; diff -r "$W/x" "$W/a" > "$W/diff" || { echo "the files 
 [ -s "$W/a/saved" ] && [ "$(stat -c %s "$W/a/new")" = 3000 ] || { echo "no file was written"; bad=1; }
 # the clock: between two readings of the same clock
 python3 - "$W/system_clock.a" <<'P' || bad=1
-import subprocess, sys, time
+import os, subprocess, sys, time
 a = time.monotonic_ns() // 1000000
-out = subprocess.run(["qemu-arm", "-cpu", "cortex-a15", sys.argv[1]], capture_output=True, check=True).stdout
+out = subprocess.run(os.environ["RUN"].split() + [sys.argv[1]], capture_output=True, check=True).stdout
 b = time.monotonic_ns() // 1000000
 v = int.from_bytes(out[5:13], "little")
 if not (out[:5] == b"clock" and a <= v <= b): sys.exit(f"clock_ms gave {v}, not between {a} and {b}")

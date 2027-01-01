@@ -110,10 +110,13 @@ for ((i=0; i<function_count; i++)); do
     fi
     exit 1
   fi
-  size=$(tail -c 9 "$scratch/part.out" | od -An -tu1 -N1)
+  # By way of files: tail may write in two parts, and a reader that has stopped ends the script (141).
+  tail -c 9 "$scratch/part.out" > "$scratch/part.end"
+  size=$(od -An -tu1 -N1 "$scratch/part.end")
   [ "$size" -ge 5 ] && [ "$size" -le 64 ] || { echo 'Invalid Calima signature' >&2; exit 1; }
   head -c "-$((size+9))" "$scratch/part.out" > "$scratch/lowered$i.hlir"
-  tail -c "$((size+9))" "$scratch/part.out" | head -c "$size" > "$scratch/signature$i"
+  tail -c "$((size+9))" "$scratch/part.out" > "$scratch/part.end"
+  head -c "$size" "$scratch/part.end" > "$scratch/signature$i"
   tail -c 8 "$scratch/part.out" >> "$scratch/cell-counts"
   LC_ALL=C grep -q '^  (fn c_' "$scratch/lowered$i.hlir" &&
     LC_ALL=C grep -q '^  (fn main ' "$scratch/lowered$i.hlir" || {

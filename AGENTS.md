@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r032 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler r033 is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -24,8 +24,9 @@ For production changes follow [the recovery checks](production/README.md). Prese
   `source/esp32-backend.hlir` on top of the Xtensa one, `node tools/make-esp32.mjs`, also after any
   change to `source/xtensa-backend.hlir`. Never write an image to the flash of a board without its
   owner's word: load it into RAM.
-- `--target arm64-android` writes ARM64 shared libraries for a part of the language
-  (`ARM64-TARGET.md`): `source/arm64-backend.hlir`, `tools/arm64-image.mjs`, `node tools/make-arm64.mjs`.
+- `--target arm64-linux` and `--target arm64-android` write ARM64 programs and shared libraries
+  (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layer `source/arm64-android-backend.hlir`,
+  `node tools/make-arm64.mjs` for both.
 - A new refusal category goes in `tools/refusals.json`, `native/refusal-categories.tsv`,
   `LANGUAGE.json` and `LANGUAGE.md`; then run `node tools/make_playground.mjs`.
 - `polyglot/` holds a front end for a bounded subset of C, through Mosaic Polyglot's typed model

@@ -1,5 +1,5 @@
 // Join a backend with the base compiler: makeTarget("armv7") and the like, called by
-// tools/make-armv7.mjs, make-riscv32.mjs, make-xtensa.mjs and make-esp32.mjs, writes source/TARGET-growable-compiler-v1.hlir.
+// tools/make-armv7.mjs, make-riscv32.mjs, make-xtensa.mjs, make-esp32.mjs and make-arm64.mjs, writes source/TARGET-growable-compiler-v1.hlir.
 //
 // The base is source/growable-compiler-v1.hlir (the Linux x86-64 compiler). source/TARGET-backend.hlir
 // names the functions that write machine code and gives their versions for the target; everything else
@@ -18,7 +18,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // makeTarget("esp32", ["xtensa"]) puts esp32-backend.hlir on top of xtensa-backend.hlir: a later
 // backend may replace a function that an earlier one replaced or added.
 export function makeTarget(name, under = []) {
-const TOOL = "make-" + name;
+const TOOL = name.startsWith("arm64") ? "make-arm64" : "make-" + name;
 const BASE = "source/growable-compiler-v1.hlir", BACKS = [...under, name].map(t => "source/" + t + "-backend.hlir"), OUT = "source/" + name + "-growable-compiler-v1.hlir";
 const fail = m => { console.error(TOOL + ": " + m); process.exit(1); };
 const base = fs.readFileSync(path.join(root, BASE), "latin1").replace(/\r\n/g, "\n");

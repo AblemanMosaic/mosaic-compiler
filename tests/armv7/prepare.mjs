@@ -7,7 +7,7 @@
 // OUT/system          the system programs (system.sh); hostcall.mjs makes its own program
 // OUT/float           the floating-point program and its records (make-float.mjs)
 // OUT/arith           the arithmetic program and its records (make-arith.mjs; --full: every pair)
-// OUT/arm64           the cases of the ARM64 target alone (tests/arm64/make-cases.mjs)
+// OUT/arm64           the cases of the ARM64 targets alone (tests/arm64/make-cases.mjs)
 // The RISC-V, Xtensa and ARM64 targets use the same cases and records (run.sh in tests/riscv32, xtensa, arm64).
 // Then, on Linux x86-64 with qemu-arm:  bash tests/armv7/run.sh X86_64_LINUX_COMPILER OUT
 import fs from "node:fs";
@@ -41,16 +41,17 @@ fs.copyFileSync(path.join(here, "system/probe.hlir"), path.join(system, "probe.h
 for (const f of ["console", "clock", "file", "args", "save", "sparse"]) fs.copyFileSync(path.join(root, `tests/system_${f}.hlir`), path.join(system, `system_${f}.hlir`));
 fs.copyFileSync(path.join(root, "tests/system-file-data.txt"), path.join(system, "system-file-data.txt"));
 for (const f of ["difftest.sh", "arith.sh", "float.sh", "system.sh", "hostcall.mjs", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
-for (const t of ["armv7", "riscv32", "xtensa", "arm64"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
+for (const t of ["armv7", "riscv32", "xtensa", "arm64-linux", "arm64-android"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
 fs.copyFileSync(path.join(here, "../riscv32/run.sh"), path.join(out, "run-riscv32.sh"));
 fs.copyFileSync(path.join(here, "../riscv32/strict.mjs"), path.join(out, "strict.mjs"));
 for (const [f, to] of [["run.sh", "run-xtensa.sh"], ["strict.sh", "strict-xtensa.sh"], ["strict.hlir", "strict.hlir"]])
   fs.copyFileSync(path.join(here, "../xtensa", f), path.join(out, to));
 fs.copyFileSync(path.join(here, "../arm64/run.sh"), path.join(out, "run-arm64.sh"));
 fs.copyFileSync(path.join(here, "../arm64/jni-probe.mjs"), path.join(out, "jni-probe.mjs"));
-fs.copyFileSync(path.join(root, "tools/arm64-image.mjs"), path.join(out, "arm64-image.mjs"));
+fs.copyFileSync(path.join(here, "../arm64/hostcall.mjs"), path.join(out, "hostcall-arm64.mjs"));
 const arm64 = spawnSync(process.execPath, [path.join(here, "../arm64/make-cases.mjs"), path.join(out, "arm64")], {stdio: "inherit"});
 if (arm64.status) process.exit(arm64.status);
+for (const f of ["apps/native_body_runner.hlir", "tests/system_window.hlir"]) fs.copyFileSync(path.join(root, f), path.join(out, "arm64/refused", path.basename(f)));
 const far = spawnSync(process.execPath, [path.join(here, "../riscv32/make-far.mjs"), path.join(out, "cases/far")], {stdio: "inherit"});
 if (far.status) process.exit(far.status);
 fs.renameSync(path.join(out, "cases/far/toofar.hlir"), path.join(out, "toofar.hlir"));

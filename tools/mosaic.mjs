@@ -16,11 +16,11 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-linux|arm64-android|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-linux|arm64-android|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-linux|arm64-android|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
-  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|xtensa-linux|esp32|arm64-android|wasm] [--engine hosted|native|compare] [--fine] [--json]");
+  console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs test [--no-gcc]");
   return 2;
 };
@@ -30,7 +30,7 @@ const invoke = (program, args, options = {}) => {
   return p.status ?? 1;
 };
 const fail = (message, code = 2) => { console.error(`mosaic: ${message}`); return code; };
-const defaultTarget = process.platform === "linux" ? "linux" : "win64";
+const defaultTarget = process.platform !== "linux" ? "win64" : process.arch === "arm64" ? "arm64-linux" : "linux";
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
@@ -82,8 +82,9 @@ async function main() {
       !trustedNativeExec && !values.length && !fine && !json && target === defaultTarget)
     return invoke(node, [path.join(root, "tools/explain.mjs"), "--compiler", "node", file]);
   if (command === "inspect") {
+    if (target === "arm64-linux" && target === defaultTarget) target = "linux";   // the nearest with a source map
+    if (!["win64", "linux", "wasm"].includes(target)) return fail(`inspect has no source map for ${target}`, 2);
     if (output || inputFile || profile || trustedNativeExec || values.length) return usage();
-    if (target === "arm64-android") return fail("inspect has no source map for arm64-android", 2);
     if (language === "Tessera") return invoke(node, [path.join(root, "tools/sourcemap.mjs"), "--target", target,
       ...(engineMode === "hosted" ? [] : ["--engine", engineMode]),
       ...(compilerPath ? ["--compiler", compilerPath] : []),
@@ -210,6 +211,7 @@ async function main() {
   // the programs of another processor run under its emulator (user mode)
   const emulator = {"armv7-linux": ["qemu-arm", "-cpu", "cortex-a15"], "riscv32-linux": ["qemu-riscv32"],
     "xtensa-linux": ["qemu-xtensa", "-cpu", "de212"],
+    "arm64-linux": process.arch === "arm64" ? null : ["qemu-aarch64"],
     "arm64-android": process.arch === "arm64" ? null : ["qemu-aarch64"]}[target];
   const ran = spawnSync(emulator ? emulator[0] : destination, emulator ? [...emulator.slice(1), destination] : [],
     {input: runInput, maxBuffer: 64 * 1024 * 1024});

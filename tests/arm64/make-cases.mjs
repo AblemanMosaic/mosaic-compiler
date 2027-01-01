@@ -1,7 +1,7 @@
 // Writes the cases of the ARM64 target:   node tests/arm64/make-cases.mjs DIR
 // DIR/cases    programs compared with x86-64: words over records of every width around the 4095
-//              bytes a load or store reaches, (depth N) at its limit, nesting
-// DIR/refused  NAME.CATEGORY.hlir: valid for x86-64, not compiled here, with that exit status
+//              bytes a load or store reaches, (depth N) at its limit, nesting, region parameters
+// DIR/refused  valid for x86-64, refused here with category 22
 import fs from "node:fs";
 import path from "node:path";
 const dir = process.argv[2], cases = path.join(dir, "cases"), refused = path.join(dir, "refused");
@@ -34,8 +34,8 @@ down("depth11", " (depth 11)"); input("depth11", [[0], [1], [2]]);
 down("depth500", " (depth 500)"); input("depth500", [[0], [49], [50], [51]]);
 const nest = n => module("nest", main("(x u64)", `   (assign x (len input))\n   (assign x ${"(add x ".repeat(n)}x${")".repeat(n)})\n   (putword output byte (u64 0) x)\n   (return (u64 8))`));
 put(cases, "nest500", nest(500)); input("nest500", [[], [1], [1, 2, 3]]);
-put(refused, "nest600.4", nest(600));       // the fixed table of open forms is full
-put(refused, "region.22", module("region", `\n (arena a 8 (bytes))\n (fn f (params (r (bytes))) (locals) (returns u64)\n  (block (return (cap r))))` + main("", "   (return (call f a))")));
-put(refused, "field.22", module("field", "\n (arena a 8 (record (w u64 9)))" + main("", "   (return (geta a w (u64 0) (u64 1)))")));
-put(refused, "copy.22", module("copies", "\n (arena a 64 (bytes))" + main("", "   (copy a (u64 0) input (u64 0) (len input))\n   (return (u64 0))")));
-put(refused, "float.22", module("float", main("(x f64)", "   (assign x (add (f64 1) (f64 2)))\n   (return (u64 0))")));
+put(cases, "nest600", nest(600)); input("nest600", [[], [1, 2, 3]]);
+put(cases, "region", module("region", `\n (arena a 8 (bytes))\n (fn f (params (r (bytes))) (locals) (returns u64)\n  (block (return (cap r))))` + main("", "   (return (call f a))")));
+put(cases, "field", module("field", "\n (arena a 8 (record (w u64 9)))" + main("", "   (return (geta a w (u64 0) (u64 1)))")));
+put(cases, "copy", module("copies", "\n (arena a 64 (bytes))" + main("", "   (copy a (u64 0) input (u64 0) (len input))\n   (copy output (u64 0) a (u64 0) (len input))\n   (return (len input))")));
+input("copy", [[], [1, 2, 3]]);

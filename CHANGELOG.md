@@ -1,5 +1,20 @@
 # Mosaic Compiler changelog
 
+## r033
+
+- Add the `arm64-linux` target: static ARM64 Linux programs from the whole language, `f64`, system
+  programs and host calls included. The compiler itself runs on ARM64 Linux and compiles its own
+  source to the same bytes; the command line uses it there. Tested under `qemu-aarch64`, not on a
+  processor. See [ARM64-TARGET.md](ARM64-TARGET.md).
+- `arm64-android` is now a layer on that code and covers the whole language except system programs. It
+  gains `mosaic_run`, an entry with a host table, and keeps its C and JNI entries. The first line
+  `;arm64` is no longer needed. `source/arm64-backend.hlir` and `tools/arm64-image.mjs` are replaced.
+- `tests/arm64/` tests both targets; the floating-point, system and host-call tests now cover ARM64.
+- Fix a rare failure of `native/build-calima-multi.sh` on Ubuntu 26.04 (status 141, about once in 3,500
+  pipes): `tail` there writes in two parts when a byte 10 is near the end, and the reader of two pipes
+  had already stopped.
+- `inspect` says so when a target has no source map. The other targets' outputs are unchanged.
+
 ## r032
 
 - Add the `esp32` target: complete firmware images for the original ESP32 from integer Tessera

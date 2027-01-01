@@ -1,0 +1,1484 @@
+; ARM64 (AArch64, A64, Linux) code generation for the whole language, for the Mosaic Compiler.
+;
+; This file is not a module. tools/make-arm64-linux.mjs joins it with source/growable-compiler-v1.hlir
+; (the Linux x86-64 compiler) into source/arm64-linux-growable-compiler-v1.hlir: the front end, the
+; type rules and the refusals are that source unchanged; only the functions that write machine code
+; are replaced or patched here. Sections and shorthand: see source/armv7-backend.hlir and
+; tools/make-target.mjs.
+;
+; Machine model. A value is one 64-bit register, as in the x86-64 compiler:
+;   x0  the result of an expression (x86 rax, register 0 below)    x1  the second operand (rcx, 1)
+;   x2  a third value (rdx, 2)     x6 to x11  the x86 registers 6 to 11
+;   x28 the first cell of the arenas (r12)    x27 bytes of input read (r13)    x26 fuel (r14)
+;   x29 the frame (rbp)    sp the stack (rsp)    x23, x25 the x86 registers 3 and 15
+;   x3 to x5, x16, x17 scratch inside one operation; x19 to x21 during a host call
+; u8, u32 and bool are kept zero-extended, i32 sign-extended, exactly as on x86-64.
+; The helpers rr, mem, imm, const, push, pop, branch keep the names and arguments the base source
+; calls them with (an x86 opcode and x86 register numbers) and write the A64 code of that
+; operation; a shape the base source never uses is refused with category 22.
+;
+; f64 is the scalar floating-point unit (d0 to d14, in one operation only), with the results of the
+; other targets bit for bit, NaNs included. A host call follows AAPCS64. The bindings window_io and
+; native_exec are refused (category 22). The compiler's own module keeps its growable tables, so the
+; compiler also runs on ARM64 and compiles itself there.
+;
+; Frame: stp x29, x30; mov x29, sp; locals are 8 bytes each below x29; arguments are pushed by the
+; caller, 16 bytes each (sp stays a multiple of 16), the first deepest, and removed by the caller.
+; A place to fix is the file offset of a branch; 2^40 more when it is a conditional one.
+
+;;; arena
+ (arena af 1 (record (kind u64)))
+ (arena al 16 (record (at u64)))
+
+;;; add
+ (fn aw (params (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [le v #4]
+  (return #0)))
+ ; an instruction on registers: rd, rn, rm in their places; op already holds its fixed bits
+ (fn a3 (params (op u64) (d u64) (n u64) (m u64)) (locals ) (returns u64)
+  (block
+  (return (call aw (bor (bor op (shl m #16)) (bor (shl n #5) d))))))
+ ; the register of an x86 register number of the base source; 31 is sp
+ (fn vr64 (params (r u64)) (locals ) (returns u64)
+  (block
+  (if (lt r #3) (block (return r)) (block))
+  (if (eq r #3) (block (return #23)) (block))
+  (if (eq r #15) (block (return #25)) (block))
+  (if (eq r #4) (block (return #31)) (block))
+  (if (eq r #5) (block (return #29)) (block))
+  (if (and (lt #5 r) (lt r #12)) (block (return r)) (block))
+  (if (eq r #12) (block (return #28)) (block))
+  (if (eq r #13) (block (return #27)) (block))
+  (require (eq r #14) 22)
+  (return #26)))
+ ; register rd = the constant v
+ (fn ali (params (rd u64) (v u64)) (locals (i u64) (neg bool) (h u64) (op u64) (discard u64)) (returns u64)
+  (block
+  (assign neg (eq (lshr v #48) #65535))
+  (assign op $D2800000)
+  (assign h (band v #65535))
+  (if neg (block
+   (assign op $92800000)
+   (assign h (bxor h #65535))) (block))
+  [aw (bor (bor op (shl h #5)) rd)]
+  (assign i #1)
+  (while 4 (lt i #4) (block
+   (assign h (band (lshr v (mul i #16)) #65535))
+   (if (or (and neg (not (eq h #65535))) (and (not neg) (not (eq h #0)))) (block
+    [aw (bor (bor $F2800000 (shl i #21)) (bor (shl h #5) rd))]) (block))
+   (assign i (add i #1))))
+  (return #0)))
+ (fn asx (params (v u64)) (locals ) (returns u64)
+  (block
+  ; an x86 imm32 or displacement, sign-extended
+  (assign v (band v #4294967295))
+  (if (lt v #2147483648) (block (return v)) (block))
+  (return (bor v #18446744069414584320))))
+ ; load (st 0) or store (st 1) of register rt at [rn + k]; sz 0 a byte, 2 a word, 3 eight bytes
+ (fn als (params (st u64) (sz u64) (rt u64) (rn u64) (k u64)) (locals (op u64) (discard u64)) (returns u64)
+  (block
+  (assign k (call asx k))
+  (assign op (bor (bor (shl sz #30) $38000000) (shl (bxor st #1) #22)))
+  (if (and (eq (band k (sub (shl #1 sz) #1)) #0) (lt (lshr k sz) #4096)) (block
+   [aw (bor (bor op $01000000) (bor (shl (lshr k sz) #10) (bor (shl rn #5) rt)))]) (block
+   (if (or (lt k #256) (not (lt k #18446744073709551360))) (block
+    [aw (bor op (bor (shl (band k #511) #12) (bor (shl rn #5) rt)))]) (block
+    [ali #16 k]
+    [a3 (bor op $00206800) rt rn #16]))))
+  (return #0)))
+ ; op 0 add 1 sub: rd = rn op v, v below 4096, without flags
+ (fn aim (params (op u64) (rd u64) (rn u64) (v u64)) (locals ) (returns u64)
+  (block
+  (require (lt v #4096) 22)
+  (return (call aw (bor (bor $91000000 (shl op #30)) (bor (shl v #10) (bor (shl rn #5) rd)))))))
+ ; cmp rn, v
+ (fn acmpi (params (rn u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  (if (lt v #4096) (block
+   (return (call aw (bor $F100001F (bor (shl v #10) (shl rn #5)))))) (block))
+  [ali #16 v]
+  (return (call a3 $EB00001F #0 rn #16))))
+ ; rd = 1 when the condition c holds, else 0
+ (fn aset (params (rd u64) (c u64)) (locals ) (returns u64)
+  (block
+  (return (call aw (bor $9A9F07E0 (bor (shl (bxor c #1) #12) rd))))))
+ ; the A64 condition of the x86 jump op after the last flag-setting operation: 0 eq 1 ne 2 hs 3 lo
+ ; 4 mi 5 pl 6 vs 7 vc 8 hi 9 ls 10 ge 11 lt 12 gt 13 le. After an addition carry is not inverted
+ (fn acc (params (op u64)) (locals (k u64)) (returns u64)
+  (block
+  (assign k (get af kind #0))
+  (require (not (eq k #0)) 22)
+  (if (eq op #132) (block (return #0)) (block))
+  (if (eq op #133) (block (return #1)) (block))
+  (if (eq op #128) (block (return #6)) (block))
+  (if (eq op #136) (block (return #4)) (block))
+  (if (or (eq op #130) (eq op #131)) (block
+   (if (eq k #2) (block (return (sub op #128))) (block))
+   (return (bxor (sub op #128) #1))) (block))
+  (require (eq k #3) 22)
+  (if (eq op #134) (block (return #9)) (block))
+  (if (eq op #135) (block (return #8)) (block))
+  (if (eq op #140) (block (return #11)) (block))
+  (if (eq op #142) (block (return #13)) (block))
+  (require (eq op #141) 22)
+  (return #10)))
+ ; a conditional branch forward over less than 1 MiB, to be fixed
+ (fn ajc (params (c u64)) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  (assign at (get st pos #0))
+  [aw (bor $54000000 c)]
+  (return (add at #1099511627776))))
+ ; a jump to halt reason under the condition c; the halts are at the start of the code
+ (fn ahalt (params (c u64) (reason u64)) (locals (at u64) (d u64) (discard u64)) (returns u64)
+  (block
+  (assign d (get halts offset reason))
+  (if (lt (sub (get st pos #0) d) #1000000) (block
+   (assign at (call ajc c))
+   [fix at d]) (block
+   (assign at (call ajc (bxor c #1)))
+   [fix (call branch #233) d]
+   [fix at (get st pos #0)]))
+  (return #0)))
+ (fn abl (params (dest u64)) (locals ) (returns u64)
+  (block
+  (return (call fix (call branch #232) dest))))
+ ; register rd = the address of the file offset v, in the code: adrp, add
+ (fn aadr (params (at u64) (rd u64) (v u64)) (locals (z u64) (discard u64)) (returns u64)
+  (block
+  (assign z (band (sub (lshr v #12) (lshr at #12)) #2097151))
+  [patch at (bor (bor $90000000 (shl (band z #3) #29)) (bor (shl (lshr z #2) #5) rd)) #4]
+  [patch (add at #4) (bor $91000000 (bor (shl (band v #4095) #10) (bor (shl rd #5) rd))) #4]
+  (return #0)))
+ (fn adata (params (rd u64) (r u64)) (locals (i u64) (at u64) (discard u64)) (returns u64)
+  (block
+  ; register rd = the address of the constant bytes of region r, fixed when the bytes are placed
+  (assign at (get st pos #0))
+  [le #0 #8]
+  (assign i (add (get st relocs #0) #1))
+  (put rl at i (add at (shl rd #40)))
+  (put rl target i (add #131072 r))
+  (put st relocs #0 i)
+  (return #0)))
+ (fn aframesize (params (at u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; the movz x16 of frame: the bytes of the function's locals
+  (require (lt size #65536) 18)
+  [patch at (bor $D2800010 (shl size #5)) #4]
+  (return #0)))
+ ; floating point. fx: bits from register r to d; xf: back
+ (fn fx (params (d u64) (r u64)) (locals ) (returns u64)
+  (block
+  (return (call a3 $9E670000 d r #0))))
+ (fn xf (params (r u64) (d u64)) (locals ) (returns u64)
+  (block
+  (return (call a3 $9E660000 r d #0))))
+ ; register d = these 64 bits (uses x16)
+ (fn fcon (params (d u64) (v u64)) (locals (discard u64)) (returns u64)
+  (block
+  [ali #16 v]
+  (return (call fx d #16))))
+ (fn flib (params (k u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; a call of routine k of emitlib: 1 nan2 2 nan3 5 trig
+  (put st libuse #0 #1)
+  (return (call reloc_call (add #65536 k)))))
+ ; x0 = d0; when d0 is a NaN, the NaN of routine k instead (the operands are still in x0, x1, x2)
+ (fn fresult (params (k u64)) (locals (j u64) (e u64) (discard u64)) (returns u64)
+  (block
+  [a3 $1E602000 #0 #0 #0]
+  (assign j (call ajc #6))
+  [xf #0 #0]
+  (assign e (call branch #233))
+  [fix j (get st pos #0)]
+  [flib k]
+  [fix e (get st pos #0)]
+  (return #0)))
+ ; halt 7 unless the shift count in x1 is below the bits of the type
+ (fn acount (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  [acmpi #1 (call width t)]
+  (return (call ahalt #2 #7))))
+ (fn afit (params (t u64)) (locals (discard u64)) (returns u64)
+  (block
+  ; halt 5 unless the 64-bit value in x0 is a value of the type t (1 u8, 2 u32, 6 i32)
+  (if (eq t #1) (block
+   [acmpi #0 #256]
+   (return (call ahalt #2 #5))) (block))
+  (if (eq t #2) (block
+   ; cmp x0, w0, uxtw
+   [aw $EB20401F]) (block
+   (require (eq t #6) 22)
+   ; cmp x0, w0, sxtw
+   [aw $EB20C01F]))
+  (return (call ahalt #1 #5))))
+
+;;; replace rr
+ (fn rr (params (op u64) (d u64) (s u64) (w u64)) (locals (rd u64) (rs u64) (discard u64)) (returns u64)
+  (block
+  (assign rd (call vr64 d))
+  (assign rs (call vr64 s))
+  (if (eq op #137) (block
+   ; mov d, s; with w 0 the low 32 bits alone
+   (if (or (eq rd #31) (eq rs #31)) (block
+    (require (eq w #1) 22)
+    (return (call aim #0 rd rs #0))) (block))
+   (if (eq w #0) (block
+    (return (call a3 $2A0003E0 rd #0 rs))) (block))
+   (return (call a3 $AA0003E0 rd #0 rs))) (block))
+  (require (and (not (eq rd #31)) (not (eq rs #31))) 22)
+  (if (eq op #49) (block
+   (require (eq d s) 22)
+   (return (call ali rd #0))) (block))
+  (put af kind #0 #3)
+  (if (eq op #133) (block
+   (require (eq d s) 22)
+   (return (call acmpi rd #0))) (block))
+  (if (eq op #57) (block
+   (return (call a3 $EB00001F #0 rd rs))) (block))
+  (if (eq op #1) (block
+   (put af kind #0 #2)
+   (return (call a3 $AB000000 rd rd rs))) (block))
+  (if (eq op #41) (block
+   (return (call a3 $EB000000 rd rd rs))) (block))
+  (put af kind #0 #0)
+  (if (eq op #33) (block
+   (return (call a3 $8A000000 rd rd rs))) (block))
+  (if (eq op #9) (block
+   (return (call a3 $AA000000 rd rd rs))) (block))
+  (require false 22)
+  (return #0)))
+
+;;; replace mulreg
+ (fn mulreg (params (d u64) (s u64)) (locals ) (returns u64)
+  (block
+  ; d = d * s, the low 64 bits
+  (return (call a3 $9B007C00 (call vr64 d) (call vr64 d) (call vr64 s)))))
+
+;;; replace imm
+ (fn imm (params (ext u64) (d u64) (v u64)) (locals (rd u64) (discard u64)) (returns u64)
+  (block
+  ; d = d op the x86 imm32 v, sign-extended: ext 0 add 1 or 4 and 5 sub 6 xor 7 a comparison
+  (assign rd (call vr64 d))
+  (assign v (call asx v))
+  (if (eq rd #31) (block
+   (require (or (eq ext #0) (eq ext #5)) 22)
+   (return (call aim (lshr ext #2) rd rd v))) (block))
+  (put af kind #0 #3)
+  (if (eq ext #7) (block (return (call acmpi rd v))) (block))
+  (if (eq ext #0) (block (put af kind #0 #2)) (block))
+  (if (or (eq ext #0) (eq ext #5)) (block
+   (if (lt v #4096) (block
+    (return (call aw (bor (bor $B1000000 (shl (lshr ext #2) #30)) (bor (shl v #10) (bor (shl rd #5) rd)))))) (block))
+   [ali #16 v]
+   (return (call a3 (bor $AB000000 (shl (lshr ext #2) #30)) rd rd #16))) (block))
+  (put af kind #0 #0)
+  [ali #16 v]
+  (if (eq ext #1) (block (return (call a3 $AA000000 rd rd #16))) (block))
+  (if (eq ext #4) (block (return (call a3 $8A000000 rd rd #16))) (block))
+  (require (eq ext #6) 22)
+  (return (call a3 $CA000000 rd rd #16))))
+
+;;; replace const
+ (fn const (params (d u64) (v u64)) (locals ) (returns u64)
+  (block
+  (return (call ali (call vr64 d) v))))
+
+;;; replace mem
+ (fn mem (params (op u64) (r u64) (base u64) (k u64) (w u64)) (locals (rt u64) (rb u64) (discard u64)) (returns u64)
+  (block
+  (assign rt (call vr64 r))
+  (assign rb (call vr64 base))
+  (if (eq op #141) (block
+   ; lea
+   (assign k (call asx k))
+   (if (lt k #4096) (block
+    (return (call aim #0 rt rb k))) (block))
+   (require (not (eq rb #31)) 22)
+   [ali #16 k]
+   (return (call a3 $8B000000 rt rb #16))) (block))
+  (require (not (eq rt #31)) 22)
+  (if (eq op #139) (block
+   (return (call als #0 (add #2 w) rt rb k))) (block))
+  (if (eq op #137) (block
+   (return (call als #1 (add #2 w) rt rb k))) (block))
+  (if (eq op #136) (block
+   (return (call als #1 #0 rt rb k))) (block))
+  ; add r, [mem] and cmp r, [mem]
+  (require (and (or (eq op #3) (eq op #59)) (eq w #1)) 22)
+  [als #0 #3 #17 rb k]
+  (if (eq op #3) (block
+   (put af kind #0 #2)
+   (return (call a3 $AB000000 rt rt #17))) (block))
+  (put af kind #0 #3)
+  (return (call a3 $EB00001F #0 rt #17))))
+
+;;; replace load8
+ (fn load8 (params (d u64) (base u64) (k u64)) (locals ) (returns u64)
+  (block
+  (return (call als #0 #0 (call vr64 d) (call vr64 base) k))))
+
+;;; replace scale
+ (fn scale (params (r u64) (k u64)) (locals (rd u64) (discard u64)) (returns u64)
+  (block
+  ; r = r * the constant k, the low 64 bits
+  (assign rd (call vr64 r))
+  (if (eq k #8) (block
+   (return (call aw (bor $D37DF000 (bor (shl rd #5) rd))))) (block))
+  [ali #16 k]
+  (return (call a3 $9B007C00 rd rd #16))))
+
+;;; replace push
+ (fn push (params (r u64)) (locals (rt u64)) (returns u64)
+  (block
+  (assign rt (call vr64 r))
+  (require (not (eq rt #31)) 22)
+  (return (call aw (bor $F81F0FE0 rt)))))
+
+;;; replace pop
+ (fn pop (params (r u64)) (locals (rt u64)) (returns u64)
+  (block
+  (assign rt (call vr64 r))
+  (require (not (eq rt #31)) 22)
+  (return (call aw (bor $F84107E0 rt)))))
+
+;;; replace branch
+ (fn branch (params (op u64)) (locals (at u64) (skip u64) (discard u64)) (returns u64)
+  (block
+  ; 233 a jump, 232 a call, else the x86 condition of a conditional jump; returns the place to fix.
+  ; A conditional jump is a jump over an unconditional one, which reaches every distance
+  (if (and (not (eq op #233)) (not (eq op #232))) (block
+   (assign skip (bor $54000040 (bxor (call acc op) #1)))
+   [aw skip]) (block))
+  (assign at (get st pos #0))
+  (if (eq op #232) (block
+   [aw $94000000]) (block
+   [aw $14000000]))
+  (return at)))
+
+;;; replace fix
+ (fn fix (params (at u64) (dest u64)) (locals (v u64) (w u64) (discard u64)) (returns u64)
+  (block
+  (if (lt at #1099511627776) (block
+   ; the 26-bit word offset of b or bl
+   (assign v (lshr (sub dest at) #2))
+   (if (lt dest at) (block
+    (require (lt (sub at dest) #134217728) 18)) (block
+    (require (lt (sub dest at) #134217728) 18)))
+   (assign w (band v #67108863))
+   [patch at (band w #16777215) #3]
+   ; the top byte: the two high bits of the offset and the opcode, which is already there
+   [patch (add at #3) (bor (band (cast u64 (get output byte (add at #3))) #252) (lshr w #24)) #1]) (block
+   ; b.cond: 19 bits from bit 5; the condition is in the low byte already
+   (assign at (sub at #1099511627776))
+   (if (lt dest at) (block
+    (require (lt (sub at dest) #1048576) 18)) (block
+    (require (lt (sub dest at) #1048576) 18)))
+   (assign v (band (lshr (sub dest at) #2) #524287))
+   [patch at (bor (bor $54000000 (shl v #5)) (band (cast u64 (get output byte at)) #15)) #4]))
+  (return #0)))
+
+;;; replace dcall
+ (fn dcall (params (f u64)) (locals (off u64) (discard u64)) (returns u64)
+  (block
+  ; a call of one of the module's functions. With (depth N) the count of active calls is a cell
+  ; after the arenas: halt 32 when it is N already; one more during the call.
+  (if (eq (get wp depthn #0) #0) (block
+   (return (call reloc_call f))) (block))
+  (assign off (mul (get wp depthcell #0) #8))
+  [als #0 #3 #3 #28 off]
+  [acmpi #3 (get wp depthn #0)]
+  [ahalt #2 #32]
+  [aim #0 #3 #3 #1]
+  [als #1 #3 #3 #28 off]
+  [reloc_call f]
+  [als #0 #3 #3 #28 off]
+  [aim #1 #3 #3 #1]
+  [als #1 #3 #3 #28 off]
+  (return #0)))
+
+;;; replace reloc_data
+ (fn reloc_data (params (d u64) (r u64)) (locals ) (returns u64)
+  (block
+  ; d = the address of the constant bytes of region r
+  (return (call adata (call vr64 d) r))))
+
+;;; replace halt
+ (fn halt (params (op u64) (reason u64)) (locals ) (returns u64)
+  (block
+  (return (call ahalt (call acc op) reason))))
+
+;;; replace norm
+ (fn norm (params (t u64)) (locals ) (returns u64)
+  (block
+  (if (eq t #1) (block (return (call aw $92401C00))) (block))
+  (if (eq t #2) (block (return (call aw $2A0003E0))) (block))
+  ; an i32 is kept sign-extended
+  (if (eq t #6) (block (return (call aw $93407C00))) (block))
+  (return #0)))
+
+;;; replace tick
+ (fn tick (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; subs x26, x26, 1: a borrow is the end of the fuel
+  [aw $F100075A]
+  (return (call ahalt #3 #8))))
+
+;;; replace float_binary
+ (fn float_binary (params (op u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  ; the left operand in x0, the right one in x1, as bits
+  [fx #0 #0]
+  [fx #1 #1]
+  (if (or (eq op #29029) (eq op #29804)) (block
+   ; an unordered comparison sets C and V and clears Z and N: neither eq nor mi holds
+   [a3 $1E602000 #0 #0 #1]
+   (if (eq op #29029) (block [aset #0 #0]) (block [aset #0 #4]))
+   (return #4)) (block))
+  (if (eq op #6579297) (block (assign code $1E602800)) (block))
+  (if (eq op #6452595) (block (assign code $1E603800)) (block))
+  (if (eq op #7107949) (block (assign code $1E600800)) (block))
+  (if (eq op #1986618470) (block (assign code $1E601800)) (block))
+  (require (not (eq code #0)) 15)
+  [a3 code #0 #0 #1]
+  [fresult #1]
+  (return #5)))
+
+;;; replace unary_math
+ (fn unary_math (params (op u64) (t u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  ; The operand is in x0 (f64 bits, or an integer for itof and utof); the result goes back in x0.
+  (if (or (eq op #1718580329) (eq op #1718580341)) (block
+   (require (or (eq t #3) (and (eq op #1718580329) (not (lt t #6)))) 15)
+   (if (eq op #1718580329) (block [aw $9E620000]) (block [aw $9E630000]))
+   [xf #0 #0]
+   (return #5)) (block))
+  (require (eq t #5) 15)
+  (if (eq op #500136244070) (block
+   ; fsqrt
+   [a3 $AA0003E0 #1 #0 #0]
+   [fx #0 #0]
+   [aw $1E61C000]
+   [fresult #1]
+   (return #5)) (block))
+  (if (eq op #1935827302) (block
+   ; fabs: the sign bit off
+   [aw $9240F800]
+   (return #5)) (block))
+  (if (eq op #28556934343126630) (block
+   ; fnegate: the sign bit turned
+   [aw $D2410000]
+   (return #5)) (block))
+  (if (eq op #1768911974) (block
+   ; truncated toward zero, as a two's-complement word; halt 5 unless -2^63 <= x < 2^63
+   [fx #0 #0]
+   [fcon #1 #4890909195324358656]
+   [a3 $1E602000 #0 #0 #1]
+   [ahalt #5 #5]
+   [fcon #1 #14114281232179134464]
+   [a3 $1E602000 #0 #0 #1]
+   [ahalt #11 #5]
+   [aw $9E780000]
+   (return #3)) (block))
+  ; to an integer: down, up, toward zero, to the nearest with ties to even
+  (if (eq op #125822936311398) (block (assign code $1E654000)) (block))
+  (if (eq op #465624720230) (block (assign code $1E64C000)) (block))
+  (if (eq op #109326067987558) (block (assign code $1E65C000)) (block))
+  (if (eq op #110425579418214) (block (assign code $1E644000)) (block))
+  (if (not (eq code #0)) (block
+   [fx #0 #0]
+   [aw code]
+   [xf #0 #0]
+   (return #5)) (block))
+  (if (eq op #1852404582) (block
+   [ali #7 #0]) (block
+   (require (eq op #1936679782) 20)
+   [ali #7 #1]))
+  [flib #5]
+  (return #5)))
+
+;;; replace emitlib
+ (fn emitlib (params ) (locals (i u64) (j u64) (k u64) (m u64) (r u64) (discard u64)) (returns u64)
+  (block
+  ; The floating-point routines, once, when the program uses one of them; called with bl.
+  ; nan2: the NaN of an operation: the first operand that is one (x0, then x1), made quiet, or
+  ; else the default NaN, FFF8000000000000. nan3, for ffma: x2 (a), x1 (b), x0 (c)
+  (assign k #1)
+  (while 2 (lt k #3) (block
+   (put al at k (get st pos #0))
+   (assign i #0)
+   (while 3 (lt i (add k #1)) (block
+    (assign r i)
+    (if (eq k #2) (block (assign r (sub #2 i))) (block))
+    [fx #0 r]
+    [a3 $1E602000 #0 #0 #0]
+    (assign j (call ajc #7))
+    ; orr x0, the operand, the quiet bit
+    [a3 $B24D0000 #0 r #0]
+    [aw $D65F03C0]
+    [fix j (get st pos #0)]
+    (assign i (add i #1))))
+   [ali #0 #18444492273895866368]
+   [aw $D65F03C0]
+   (assign k (add k #1))))
+  ; trig: fsin (x7 = 0) or fcos (x7 = 1) of x0, the operations of the other targets in the same
+  ; order. Halt 5 from 1647100 on, and for an infinity or a NaN. d0 x, d1 n as f64, d2 r, d3 w, d4
+  ; and d5 the reduced argument and its tail, d7 its square, d10 the result; x6 n, x3 the exponent
+  (put al at #5 (get st pos #0))
+  [aw $9240F803]
+  [ali #16 $413921FC00000000]
+  [a3 $EB00001F #0 #3 #16]
+  [ahalt #2 #5]
+  [aw $D374FC63]
+  [fx #0 #0]
+  [fcon #1 #4603909380684499075]
+  [a3 $1E600800 #1 #0 #1]
+  ; n = the nearest integer, ties to even
+  [a3 $9E600000 #6 #1 #0]
+  [a3 $9E620000 #1 #6 #0]
+  [fcon #11 #4609753056924401664]
+  [a3 $1E600800 #11 #1 #11]
+  [a3 $1E603800 #2 #0 #11]
+  [fcon #11 #4454258360616903473]
+  [a3 $1E600800 #3 #1 #11]
+  [a3 $1E603800 #4 #2 #3]
+  ; the exponent of the reduced argument: cancelled bits against the operand's
+  [xf #4 #4]
+  [aw $D374F884]
+  [aw $CB040065]
+  [acmpi #5 #16]
+  (assign j (call ajc #13))
+  [a3 $1E604000 #6 #2 #0]
+  [fcon #11 #4454258360616747008]
+  [a3 $1E600800 #3 #1 #11]
+  [a3 $1E603800 #2 #6 #3]
+  [fcon #11 #4297306550709743731]
+  [a3 $1E600800 #11 #1 #11]
+  [a3 $1E603800 #12 #6 #2]
+  [a3 $1E603800 #12 #12 #3]
+  [a3 $1E603800 #3 #11 #12]
+  [a3 $1E603800 #4 #2 #3]
+  [xf #4 #4]
+  [aw $D374F884]
+  [aw $CB040065]
+  [acmpi #5 #49]
+  (assign k (call ajc #13))
+  [a3 $1E604000 #6 #2 #0]
+  [fcon #11 #4297306550709518336]
+  [a3 $1E600800 #3 #1 #11]
+  [a3 $1E603800 #2 #6 #3]
+  [fcon #11 #4142048980368378305]
+  [a3 $1E600800 #11 #1 #11]
+  [a3 $1E603800 #12 #6 #2]
+  [a3 $1E603800 #12 #12 #3]
+  [a3 $1E603800 #3 #11 #12]
+  [a3 $1E603800 #4 #2 #3]
+  [fix j (get st pos #0)]
+  [fix k (get st pos #0)]
+  [a3 $1E603800 #5 #2 #4]
+  [a3 $1E603800 #5 #5 #3]
+  [a3 $8B000000 #6 #6 #7]
+  [a3 $1E600800 #7 #4 #4]
+  ; tst x6, 1
+  [aw $F24000DF]
+  (assign j (call ajc #1))
+  ; the sine of the reduced argument
+  [a3 $1E600800 #8 #7 #4]
+  [fcon #9 #4460209850635244924]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #13716528393433619691]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #4523617212983017085]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #13774824197404582357]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #4575957461383575718]
+  [a3 $1E602800 #9 #11 #9]
+  [fcon #11 #4602678819172646912]
+  [a3 $1E600800 #11 #11 #5]
+  [a3 $1E600800 #12 #8 #9]
+  [a3 $1E603800 #11 #11 #12]
+  [a3 $1E600800 #11 #7 #11]
+  [a3 $1E603800 #11 #11 #5]
+  [fcon #12 #13818544856648471881]
+  [a3 $1E600800 #12 #8 #12]
+  [a3 $1E603800 #11 #11 #12]
+  [a3 $1E603800 #10 #4 #11]
+  (assign k (call branch #233))
+  [fix j (get st pos #0)]
+  ; the cosine
+  [fcon #9 #13666448951086692564]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #4477121870137962948]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #13732177093731308205]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #4537941361668330896]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #13787419979223748983]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [fcon #11 #4586165620538955084]
+  [a3 $1E602800 #9 #11 #9]
+  [a3 $1E600800 #9 #7 #9]
+  [a3 $1E600800 #11 #7 #9]
+  [a3 $1E600800 #12 #4 #5]
+  [a3 $1E603800 #11 #11 #12]
+  [fcon #12 #4602678819172646912]
+  [a3 $1E600800 #12 #12 #7]
+  [fcon #13 #4607182418800017408]
+  [xf #4 #4]
+  [aw $9240F884]
+  [ali #16 $3FD3333300000000]
+  [a3 $EB00001F #0 #4 #16]
+  (assign j (call ajc #2))
+  [a3 $1E603800 #12 #12 #11]
+  [a3 $1E603800 #10 #13 #12]
+  (assign m (call branch #233))
+  [fix j (get st pos #0)]
+  ; the high word less 2^21, or 3FD20000 when it is above 3FE90000; the low word 0
+  [aw $D360FC84]
+  [ali #16 $3FE90000]
+  [a3 $EB00001F #0 #4 #16]
+  [aw $D1480084]
+  [ali #16 $3FD20000]
+  [a3 $9A808000 #4 #16 #4]
+  [aw $D3607C84]
+  [fx #14 #4]
+  [a3 $1E603800 #13 #13 #14]
+  [a3 $1E603800 #12 #12 #14]
+  [a3 $1E603800 #12 #12 #11]
+  [a3 $1E603800 #10 #13 #12]
+  [fix m (get st pos #0)]
+  [fix k (get st pos #0)]
+  ; tst x6, 2
+  [aw $F27F00DF]
+  (assign j (call ajc #0))
+  [a3 $1E614000 #10 #10 #0]
+  [fix j (get st pos #0)]
+  [xf #0 #10]
+  [aw $D65F03C0]
+  (return #0)))
+
+;;; replace hslot
+ (fn hslot (params (f u64) (i u64)) (locals (n u64) (r u64) (k u64) (discard u64)) (returns u64)
+  (block
+  ; x0 = argument i of host call f: a declared one (pushed, the last on top; x19 is the stack
+  ; pointer after the last push), then the address and the byte length of each reads region, then
+  ; of each writes region. The result is its type
+  (assign n (get wbd argc f))
+  (if (lt i n) (block
+   [als #0 #3 #0 #19 (mul (sub (sub n #1) i) #16)]
+   (return (get wbp typ (add (get wbd first f) i)))) (block))
+  (assign k (sub i n))
+  (assign r (call wbn (get wbd reads f)))
+  (if (lt (udiv k #2) r) (block
+   (assign r (call wbr (get wbd reads f) (udiv k #2)))) (block
+   (assign r (call wbr (get wbd writes f) (sub (udiv k #2) r)))))
+  (if (eq (band k #1) #1) (block
+   [ali #0 (call wabytes r)]) (block
+   (if (not (eq (get wrd node r) #0)) (block
+    [adata #0 r]) (block
+    [ali #16 (get rg base r)]
+    [a3 $8B000000 #0 #28 #16]))))
+  (return #3)))
+
+;;; replace hcall
+ (fn hcall (params (f u64)) (locals (n u64) (m u64) (i u64) (t u64) (off u64) (area u64) (discard u64)) (returns u64)
+  (block
+  ; A host call, by the procedure call standard for the Arm 64-bit architecture (AAPCS64): the
+  ; integers, pointers and lengths go in x0 to x7, the f64 ones in d0 to d7, the others on the
+  ; stack in order, 8 bytes each; the result comes in x0 or d0. x19 to x21 (kept by the callee)
+  ; hold the stack pointer, the function and FPCR.
+  (assign n (get wbd argc f))
+  (assign m (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))
+  ; the table, then its entry f; 0 in either place halts with 11
+  [als #0 #3 #20 #28 (mul (get wp hostcell #0) #8)]
+  [acmpi #20 #0]
+  [ahalt #0 #11]
+  [als #0 #3 #20 #20 (mul (sub f #1) #8)]
+  [acmpi #20 #0]
+  [ahalt #0 #11]
+  [aim #0 #19 #31 #0]
+  [aw $D53B4415]
+  ; the bytes of the stack arguments, to a multiple of 16
+  (assign area (mul (udiv (add (sub (call hplace f m) #64) #15) #16) #16))
+  (if (lt #0 area) (block
+   [aim #1 #31 #31 area]) (block))
+  ; those on the stack and the f64 ones, by way of x0; then the integers, the first one last
+  (while 64 (lt i m) (block
+   (assign t (call hplace f i))
+   (if (not (lt t #16)) (block
+    (assign discard (call hslot f i))
+    (if (lt t #64) (block
+     [fx (sub t #16) #0]) (block
+     [als #1 #3 #0 #31 (sub t #64)]))) (block))
+   (assign i (add i #1))))
+  (assign off #8)
+  (while 8 (lt #0 off) (block
+   (assign off (sub off #1))
+   (assign i #0)
+   (while 64 (lt i m) (block
+    (if (eq (call hplace f i) off) (block
+     (assign discard (call hslot f i))
+     (if (lt #0 off) (block
+      [a3 $AA0003E0 off #0 #0]) (block))) (block))
+    (assign i (add i #1))))))
+  ; blr x20; FPCR as it was; the arguments dropped
+  [aw $D63F0280]
+  [aw $D51B4415]
+  (if (lt #255 n) (block (require false 18)) (block))
+  [aim #0 #31 #19 (mul n #16)]
+  (if (eq (get wbd ret f) #5) (block
+   ; a NaN reaches the program as the default NaN
+   [a3 $1E602000 #0 #0 #0]
+   [xf #0 #0]
+   (assign t (call ajc #7))
+   [ali #0 #18444492273895866368]
+   [fix t (get st pos #0)]) (block))
+  (if (lt (sub (get wbd writes f) #1) #65535) (block
+   ; exactly one writes region: a count above its byte length halts with 11
+   [acmpi #0 (call wabytes (get wbd writes f))]
+   [ahalt #8 #11]) (block))
+  (return #0)))
+
+;;; add
+ (fn hplace (params (f u64) (i u64)) (locals (n u64) (j u64) (ints u64) (floats u64) (off u64) (fl bool)) (returns u64)
+  (block
+  ; the place of argument i of host call f: 0 to 7 x0 to x7, 16 to 23 d0 to d7, from 64 on the
+  ; stack. Past the last argument: 64 and the bytes the stack arguments take
+  (assign n (get wbd argc f))
+  (while 64 (lt j i) (block
+   (assign fl (andthen (lt j n) (eq (get wbp typ (add (get wbd first f) j)) #5)))
+   (if fl (block
+    (if (lt floats #8) (block (assign floats (add floats #1))) (block (assign off (add off #8))))) (block
+    (if (lt ints #8) (block (assign ints (add ints #1))) (block (assign off (add off #8))))))
+   (assign j (add j #1))))
+  (if (not (lt i (add n (mul #2 (add (call wbn (get wbd reads f)) (call wbn (get wbd writes f))))))) (block
+   (return (add #64 off))) (block))
+  (assign fl (andthen (lt i n) (eq (get wbp typ (add (get wbd first f) i)) #5)))
+  (if (andthen fl (lt floats #8)) (block (return (add #16 floats))) (block))
+  (if (andthen (not fl) (lt ints #8)) (block (return ints)) (block))
+  (return (add #64 off))))
+ ; a system call: number n in x8
+ (fn asvc (params (n u64)) (locals (discard u64)) (returns u64)
+  (block
+  [ali #8 n]
+  (return (call aw $D4000001))))
+ (fn sysfns (params ) (locals (i u64) (j u64) (k u64) (m u64) (w u64) (loop u64) (discard u64)) (returns u64)
+  (block
+  ; The system bindings, each once; the host-call convention above. al at is the address of kind
+  ; 1 console_read 2 console_write 3 clock_ms 4 file_read 5 arg_read 6 file_write, from 8 on.
+  ; console_read and console_write(pointer, length): an error is a negative result
+  (while 2 (lt w #2) (block
+   (put al at (add #9 w) (get st pos #0))
+   [a3 $AA0003E0 #2 #0 #1]
+   [a3 $AA0003E0 #1 #0 #0]
+   [ali #0 w]
+   [asvc (add #63 w)]
+   [aw $D65F03C0]
+   (assign w (add w #1))))
+  ; clock_ms: clock_gettime(CLOCK_MONOTONIC), seconds * 1000 + nanoseconds / 1000000
+  (put al at #11 (get st pos #0))
+  [aim #1 #31 #31 #16]
+  [ali #0 #1]
+  [aim #0 #1 #31 #0]
+  [asvc #113]
+  [a3 $AA0003E0 #3 #0 #0]
+  [als #0 #3 #1 #31 #0]
+  [als #0 #3 #2 #31 #8]
+  [aim #0 #31 #31 #16]
+  [ali #0 #0]
+  [acmpi #3 #0]
+  (assign i (call ajc #1))
+  [ali #4 #1000000]
+  [a3 $9AC00800 #2 #2 #4]
+  [ali #4 #1000]
+  ; madd x0, x1, x4, x2
+  [aw $9B040820]
+  [fix i (get st pos #0)]
+  [aw $D65F03C0]
+  ; file_read and file_write(path, path length, bytes, length): the last path byte must be NUL.
+  ; Openat, one read or write, close. An invalid path or an error gives 0
+  (assign w #0)
+  (while 2 (lt w #2) (block
+   (put al at (add #12 (mul w #2)) (get st pos #0))
+   [a3 $AA0003E0 #5 #0 #2]
+   [a3 $AA0003E0 #6 #0 #3]
+   [acmpi #1 #0]
+   (assign i (call ajc #0))
+   [a3 $8B000000 #4 #0 #1]
+   [als #0 #0 #4 #4 #4294967295]
+   [acmpi #4 #0]
+   (assign j (call ajc #1))
+   [a3 $AA0003E0 #1 #0 #0]
+   [ali #0 #18446744073709551516]
+   (if (eq w #0) (block [ali #2 #0]) (block [ali #2 #577]))
+   [ali #3 (mul w #420)]
+   [asvc #56]
+   [acmpi #0 #0]
+   (assign k (call ajc #11))
+   [a3 $AA0003E0 #7 #0 #0]
+   [a3 $AA0003E0 #1 #0 #5]
+   [a3 $AA0003E0 #2 #0 #6]
+   [asvc (add #63 w)]
+   [a3 $AA0003E0 #5 #0 #0]
+   [a3 $AA0003E0 #0 #0 #7]
+   [asvc #57]
+   ; the count, 0 for a negative one: bic x0, x5, x5, asr 63
+   [aw $8AA5FCA0]
+   [aw $D65F03C0]
+   [fix i (get st pos #0)]
+   [fix j (get st pos #0)]
+   [fix k (get st pos #0)]
+   [ali #0 #0]
+   [aw $D65F03C0]
+   (assign w (add w #1))))
+  ; arg_read(index, bytes, capacity), without argv[0]: the bytes copied with the final NUL, or 0
+  ; when the argument is absent or does not fit. The cell argcell holds the first stack pointer
+  (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+   (put al at #13 (get st pos #0))
+   [als #0 #3 #4 #28 (mul (get wp argcell #0) #8)]
+   [als #0 #3 #5 #4 #0]
+   [acmpi #0 #4294967295]
+   (assign i (call ajc #2))
+   [aim #0 #0 #0 #1]
+   [a3 $EB00001F #0 #0 #5]
+   (assign j (call ajc #2))
+   ; x4 = the argument's bytes: [x4 + index * 8 + 16], with the index less argv[0] counted in x0
+   [aim #0 #4 #4 #8]
+   [aw $F8607884]
+   [ali #0 #0]
+   (assign loop (get st pos #0))
+   [a3 $EB00001F #0 #0 #2]
+   (assign k (call ajc #2))
+   [aw $38606883]
+   [aim #0 #0 #0 #1]
+   [acmpi #3 #0]
+   (assign m (call ajc #1))
+   [fix m loop]
+   ; it fits: copied from the last byte to the first
+   [a3 $AA0003E0 #5 #0 #0]
+   (assign loop (get st pos #0))
+   [aim #1 #5 #5 #1]
+   [aw $38656883]
+   [aw $38256823]
+   [acmpi #5 #0]
+   (assign m (call ajc #1))
+   [fix m loop]
+   [aw $D65F03C0]
+   [fix i (get st pos #0)]
+   [fix j (get st pos #0)]
+   [fix k (get st pos #0)]
+   [ali #0 #0]
+   [aw $D65F03C0]) (block))
+  (return #0)))
+
+;;; replace hmxcsr
+ (fn hmxcsr (params (ext u64) (off u64)) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace sys
+ (fn sys (params (n u64)) (locals (k u64) (discard u64)) (returns u64)
+  (block
+  ; a system call of the growable run time: n is the x86-64 number, the arguments are in the
+  ; x86-64 registers 7, 6, 2, 10, 8, 9; the result in x0. x8 is not kept
+  (if (eq n #0) (block (assign k #63)) (block))
+  (if (eq n #1) (block (assign k #64)) (block))
+  (if (eq n #9) (block (assign k #222)) (block))
+  (if (eq n #25) (block (assign k #216)) (block))
+  (if (eq n #60) (block (assign k #94)) (block))
+  (require (not (eq k #0)) 22)
+  [a3 $AA0003E0 #0 #0 #7]
+  [a3 $AA0003E0 #1 #0 #6]
+  [a3 $AA0003E0 #3 #0 #10]
+  [a3 $AA0003E0 #4 #0 #8]
+  [a3 $AA0003E0 #5 #0 #9]
+  (return (call asvc k))))
+
+;;; replace emit_linux_x11
+ (fn emit_linux_x11 (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace emit_linux_native_exec
+ (fn emit_linux_native_exec (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace stack_probe
+ (fn stack_probe (params ) (locals ) (returns u64)
+  (block
+  (require false 22)
+  (return #0)))
+
+;;; replace binary
+ (fn binary (params (op u64) (t u64) (u u64)) (locals (code u64) (discard u64)) (returns u64)
+  (block
+  (require (eq t u) 15)
+  (if (or (eq op #6581857) (eq op #29295)) (block
+   (require (eq t #4) 15)) (block
+   (if (not (eq op #29029)) (block
+    (require (not (eq t #4)) 15)) (block))))
+  ; the right operand to x1, the left one from the stack to x0
+  [mov #1 #0]
+  [pop #0]
+  (if (eq t #5) (block
+   (return (call float_binary op))) (block))
+  ; udiv, urem and lshr are unsigned only; the signed operators have their own code
+  (if (or (or (eq op #1986618485) (eq op #1835364981)) (eq op #1919447916)) (block
+   (require (lt t #6) 15)) (block))
+  (if (call r6op op) (block
+   (return (call r6binary op t))) (block))
+  (if (or (eq op #29029) (eq op #29804)) (block
+   ; eq; lt: unsigned (lo) below type 6, signed (lt) from it
+   [a3 $EB00001F #0 #0 #1]
+   (if (eq op #29804) (block
+    (assign code #3)
+    (if (not (lt t #6)) (block (assign code #11)) (block))) (block))
+   [aset #0 code]
+   (return #4)) (block))
+  (if (or (eq op #1986618485) (eq op #1835364981)) (block
+   ; udiv, urem: halt 6 on a zero divisor
+   [acmpi #1 #0]
+   [ahalt #0 #6]
+   [a3 $9AC00800 #2 #0 #1]
+   (if (eq op #1835364981) (block
+    ; msub x0, x2, x1, x0
+    (assign discard (call aw $9B018040))) (block
+    (assign discard (call a3 $AA0003E0 #0 #0 #2))))
+   (return t)) (block))
+  (if (or (eq op #7104627) (eq op #1919447916)) (block
+   ; shl, lshr: halt 7 unless the count is below the bits of the type
+   [acount t]
+   (assign code $9AC02000)
+   (if (eq op #1919447916) (block (assign code $9AC02400)) (block))) (block
+   (if (eq op #7107949) (block (assign code $9B007C00)) (block))
+   (if (eq op #6579297) (block (assign code $8B000000)) (block))
+   (if (eq op #6452595) (block (assign code $CB000000)) (block))
+   (if (or (eq op #1684955490) (eq op #6581857)) (block (assign code $8A000000)) (block))
+   (if (or (eq op #7499618) (eq op #29295)) (block (assign code $AA000000)) (block))
+   (if (eq op #1919907938) (block (assign code $CA000000)) (block))
+   (require (not (eq code #0)) 15)))
+  [a3 code #0 #0 #1]
+  [norm t]
+  (return t)))
+
+;;; replace r6binary
+ (fn r6binary (params (op u64) (t u64)) (locals (j u64) (k u64) (discard u64)) (returns u64)
+  (block
+  (if (eq op #1919447905) (block
+   ; ashr
+   (require (not (lt t #6)) 15)
+   [acount t]
+   [a3 $9AC02800 #0 #0 #1]
+   (return t)) (block))
+  (if (or (eq op #1986618483) (eq op #1835364979)) (block
+   ; sdiv, srem: halt 6 on a zero divisor
+   (require (not (lt t #6)) 15)
+   [acmpi #1 #0]
+   [ahalt #0 #6]
+   (if (eq op #1835364979) (block
+    ; the least value by -1: the quotient wraps to itself and the remainder is 0
+    [a3 $9AC00C00 #2 #0 #1]
+    [aw $9B018040]
+    (return t)) (block))
+   ; the one quotient that does not fit is the least value by -1 (halt 5)
+   (if (eq t #6) (block
+    [a3 $9AC00C00 #0 #0 #1]
+    [afit #6]) (block
+    ; cmn x1, 1; jump unless equal; cmp x0, 1: overflow for the least value alone
+    [aw $B100043F]
+    (assign j (call ajc #1))
+    [acmpi #0 #1]
+    [ahalt #6 #5]
+    [fix j (get st pos #0)]
+    [a3 $9AC00C00 #0 #0 #1]))
+   (return t)) (block))
+  ; cadd csub cmul: halt 5 when the exact result does not fit the type
+  (require (and (not (eq t #4)) (not (eq t #5))) 15)
+  (if (or (eq t #3) (eq t #7)) (block
+   (if (eq op #1819635043) (block
+    (if (eq t #3) (block
+     [a3 $9BC07C00 #2 #0 #1]
+     [mulreg #0 #1]
+     [acmpi #2 #0]) (block
+     [a3 $9B407C00 #2 #0 #1]
+     [mulreg #0 #1]
+     ; cmp x2, x0, asr 63
+     [aw $EB80FC5F]))
+    [ahalt #1 #5]
+    (return t)) (block))
+   (assign k #6)
+   (if (eq op #1684300131) (block
+    [a3 $AB000000 #0 #0 #1]
+    (if (eq t #3) (block (assign k #2)) (block))) (block
+    (require (eq op #1651864419) 15)
+    [a3 $EB000000 #0 #0 #1]
+    (if (eq t #3) (block (assign k #3)) (block))))
+   [ahalt k #5]
+   (return t)) (block))
+  ; u8, u32 and i32: the exact result in 64 bits, then it must be a value of the type
+  (if (eq op #1684300131) (block
+   [a3 $8B000000 #0 #0 #1]) (block
+   (if (eq op #1651864419) (block
+    [a3 $CB000000 #0 #0 #1]) (block
+    (require (eq op #1819635043) 15)
+    [mulreg #0 #1]))))
+  [afit t]
+  (return t)))
+
+;;; replace word_cells
+ (fn word_cells (params (stride u64) (store bool) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; x0 points at the field of the last of n cells. getword: x0 = sum cell[at+i] << 8i.
+  ; putword: the value is in x0 and the pointer in x1; one byte to each cell.
+  (if store (block
+   (while 8 (lt i n) (block
+    [als #1 #0 #0 #1 (sub (mul i stride) (mul (sub n #1) stride))]
+    [aw $D348FC00]
+    (assign i (add i #1))))) (block
+   [mov #1 #0]
+   [ali #0 #0]
+   (assign i n)
+   (while 8 (lt #0 i) (block
+    (assign i (sub i #1))
+    [als #0 #0 #3 #1 (sub (mul i stride) (mul (sub n #1) stride))]
+    ; orr x0, x3, x0, lsl 8
+    [aw $AA002060]))))
+  (return #0)))
+
+;;; replace pwordget
+ (fn pwordget (params (p u64) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; x0 points at the last of n bytes of a byte parameter, one byte a cell: x0 = their value, low
+  ; byte first. x1 walks down by the bytes a cell takes (x2, the high half of the bound word).
+  [mov #1 #0]
+  [als #0 #2 #2 #29 (add (get vr offset (call pv p)) #4)]
+  [ali #0 #0]
+  (while 8 (lt i n) (block
+   [als #0 #0 #3 #1 #0]
+   [aw $AA002060]
+   [a3 $CB000000 #1 #1 #2]
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace pwordput
+ (fn pwordput (params (p u64) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the value is in x0 and x1 points at the last of n bytes of a byte parameter: one byte to each
+  ; cell, the highest first
+  [als #0 #2 #2 #29 (add (get vr offset (call pv p)) #4)]
+  (assign i n)
+  (while 8 (lt #0 i) (block
+   (assign i (sub i #1))
+   ; lsr x3, x0, 8 * i
+   [aw (bor $D340FC03 (shl i #19))]
+   [als #1 #0 #3 #1 #0]
+   [a3 $CB000000 #1 #1 #2]))
+  (return #0)))
+
+;;; replace cbytes
+ (fn cbytes (params (ref u64) (step u64) (to u64)) (locals (v u64) (s u64) (discard u64)) (returns u64)
+  (block
+  ; a copy of bytes: x0 is the index of the first byte in the byte region ref and x2 the count.
+  ; The count must not pass the bound, nor the index the bound less the count: halt 4. Then
+  ; register to holds the address of the first byte and register step (x8 or x9) the bytes from
+  ; one byte of the region to the next, 8 in a stream and 1 in a byte arena or constant.
+  (if (lt #4611686018427387903 ref) (block
+   (assign v (call pv ref))
+   [als #0 #2 #1 #29 (get vr offset v)]
+   [als #0 #2 step #29 (add (get vr offset v) #4)]) (block
+   (if (eq ref #1) (block
+    [mov #1 #13]) (block
+    [ali #1 (get rg capacityv ref)]))
+   (assign s #8)
+   (if (eq (get rg packed ref) #1) (block
+    (assign s #1)) (block))
+   [ali step s]))
+  [a3 $EB000000 #1 #1 #2]
+  [ahalt #3 #4]
+  [a3 $EB00001F #0 #0 #1]
+  [ahalt #8 #4]
+  [mulreg #0 step]
+  (if (lt #4611686018427387903 ref) (block
+   [als #0 #3 #3 #29 (get vr offset (add v #1))]
+   [a3 $8B000000 to #0 #3]) (block
+   (if (not (eq (get wrd node ref) #0)) (block
+    [adata #3 ref]
+    [a3 $8B000000 to #0 #3]) (block
+    [a3 $8B000000 to #0 #28]
+    (if (not (eq (get rg base ref) #0)) (block
+     [ali #16 (get rg base ref)]
+     [a3 $8B000000 to to #16]) (block))))))
+  (return #0)))
+
+;;; replace lcopy
+ (fn lcopy (params (n u64)) (locals (c u64) (d u64) (s u64) (x u64) (fwd u64) (loop u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; (copy DST DI SRC SI), a whole record, and (copy DST DI SRC SI COUNT), COUNT bytes.
+  ; The operands are evaluated left to right, then both places are checked (halt 4), then the
+  ; fuel beyond the statement's 1 is taken (1 for every full 64 bytes; halt 8), then the bytes
+  ; move. Not in the compiler itself, whose cells are not addressed from x28.
+  (put st diag #0 (get src at n))
+  (assign c (call count n))
+  (require (and (or (eq c #5) (eq c #6)) (eq (get dyn enabled #0) #0)) 16)
+  (assign d (call cregion (call nth n #1) (eq c #5) true))
+  (assign s (call cregion (call nth n #3) (eq c #5) false))
+  (if (eq c #5) (block
+   (put st diag #0 (get src at (call nth n #3)))
+   (require (call csame d s) 15)) (block))
+  (require (eq (call expression (call nth n #2)) #3) 15)
+  [push #0]
+  (require (eq (call expression (call nth n #4)) #3) 15)
+  (if (eq c #5) (block
+   ; the source record's address to x6, the destination's to x7; x1 cells
+   [caddr s]
+   [mov #6 #0]
+   [pop #0]
+   [caddr d]
+   [mov #7 #0]
+   (assign c (call ccells d))
+   (assign x (lshr c #3))
+   (if (lt #0 x) (block
+    [imm #7 #14 x]
+    [halt #130 #8]
+    [imm #5 #14 x]) (block))
+   [ali #1 c]
+   (assign loop (get st pos #0))
+   ; ldr x3, [x6], 8; str x3, [x7], 8; subs x1, x1, 1
+   [aw $F84084C3]
+   [aw $F80084E3]
+   [aw $F1000421]
+   (assign done (call ajc #1))
+   [fix done loop]
+   (return #0)) (block))
+  [push #0]
+  (require (eq (call expression (call nth n #5)) #3) 15)
+  ; x2 the count; the source to x6 with its step in x8, the destination to x7 with x9
+  [mov #2 #0]
+  [pop #0]
+  [cbytes s #8 #6]
+  [pop #0]
+  [cbytes d #9 #7]
+  ; the fuel: 1 for every full 64 bytes
+  [aw $D346FC40]
+  [rr #57 #14 #0 #1]
+  [halt #130 #8]
+  [rr #41 #14 #0 #1]
+  ; as if through a buffer: when the destination lies above the source the bytes go from the
+  ; last to the first
+  [a3 $EB00001F #0 #7 #6]
+  (assign fwd (call ajc #9))
+  [aim #1 #0 #2 #1]
+  ; madd x6, x0, x8, x6; madd x7, x0, x9, x7; neg x8; neg x9
+  [aw $9B081806]
+  [aw $9B091C07]
+  [aw $CB0803E8]
+  [aw $CB0903E9]
+  [fix fwd (get st pos #0)]
+  (assign loop (get st pos #0))
+  [acmpi #2 #0]
+  (assign done (call ajc #0))
+  [als #0 #0 #0 #6 #0]
+  [als #1 #0 #0 #7 #0]
+  [a3 $8B000000 #6 #6 #8]
+  [a3 $8B000000 #7 #7 #9]
+  [aim #1 #2 #2 #1]
+  (assign fwd (call branch #233))
+  [fix fwd loop]
+  [fix done (get st pos #0)]
+  (return #0)))
+
+;;; replace callfin
+ (fn callfin (params (f u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  ; the arguments are on the stack, 16 bytes each (a region parameter is two words); the callee
+  ; reads them there, and they are dropped after the call
+  (assign i (get funs words f))
+  [dcall f]
+  (if (lt #0 i) (block
+   [aim #0 #31 #31 (mul #16 i)]) (block))
+  (return #0)))
+
+;;; replace epilogue
+ (fn epilogue (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; mov sp, x29; ldp x29, x30, [sp], 16; ret
+  [aw $910003BF]
+  [aw $A8C17BFD]
+  [aw $D65F03C0]
+  (return #0)))
+
+;;; replace frame
+ (fn frame (params ) (locals (at u64) (discard u64)) (returns u64)
+  (block
+  ; stp x29, x30, [sp, -16]!; mov x29, sp; sub sp, sp, the bytes of the locals (movz x16, fixed later)
+  [aw $A9BF7BFD]
+  [aw $910003FD]
+  (assign at (get st pos #0))
+  [aw $D2800010]
+  [aw $CB3063FF]
+  (return at)))
+
+;;; replace resolve_relocs
+ (fn resolve_relocs (params ) (locals (i u64) (f u64) (at u64) (discard u64)) (returns u64)
+  (block
+  (assign i #1)
+  (while 150000000 (not (lt (get st relocs #0) i)) (block
+   (assign f (get rl target i))
+   (assign at (get rl at i))
+   (if (lt #131072 f) (block
+    [aadr (band at #1099511627775) (lshr at #40) (get wda at (sub f #131072))]) (block
+    (if (lt #65536 f) (block
+     (require (lt f #65552) 22)
+     [fix at (get al at (sub f #65536))]) (block
+     (require (lt #0 f) 22)
+     (require (lt #0 (get funs offset f)))
+     [fix at (get funs offset f)]))))
+   (assign i (add i #1))))
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (initial u64) (k u64) (arena_size u64) (raw_size u64) (total u64) (loop u64) (j u64) (done u64) (discard u64)) (returns u64)
+  (block
+  ; The program: the halts (exit with the reason), then the start: an anonymous zeroed mapping for
+  ; the cells and the raw bytes, all of stdin read into the raw bytes (one byte more than
+  ; (input N): exit 2), each byte to a cell, the fuel, the entry function, its result checked
+  ; against (output N) (halt 11), each output cell to a raw byte, written to stdout, exit 0.
+  ; System calls: read 63, write 64, exit_group 94, mmap 222.
+  (put st pos #0 #4096)
+  (assign initial (call branch #233))
+  (while 33 (lt k #33) (block
+   (put halts offset k (get st pos #0))
+   [ali #0 k]
+   [asvc #94]
+   (assign k (add k #1))))
+  (if (eq (get wp system #0) #1) (block
+   ; a window and the execution of x86-64 code are not in this target
+   (require (and (eq (get wp window #0) #0) (eq (get wp nativeexec #0) #0)) 22)
+   (assign discard (call sysfns))) (block))
+  [fix initial (get st pos #0)]
+  (assign arena_size (mul (get st cells #0) #8))
+  (assign raw_size (add (get st ni #0) #1))
+  (if (lt raw_size (get st no #0)) (block
+   (assign raw_size (get st no #0))) (block))
+  (assign total (mul (udiv (add (add arena_size raw_size) #15) #16) #16))
+  (require (not (lt #40000000 total)))
+  ; x28 = mmap(0, total, read|write, private|anonymous, -1, 0); an address above -4096 is an error
+  [ali #0 #0]
+  [ali #1 total]
+  [ali #2 #3]
+  [ali #3 #34]
+  [ali #4 #18446744073709551615]
+  [ali #5 #0]
+  [asvc #222]
+  ; cmn x0, 4096
+  [aw $B140041F]
+  [ahalt #8 #3]
+  [mov #12 #0]
+  [ali #27 #0]
+  (if (eq (get wp system #0) #1) (block
+   ; a system program reads its input itself. The first stack pointer goes to its cell, then the
+   ; table of the bindings to the cells after hostcell
+   (if (or (eq (get wp system2 #0) #1) (not (lt (get wp binds #0) #5))) (block
+    [aim #0 #1 #31 #0]
+    [als #1 #3 #1 #28 (mul (get wp argcell #0) #8)]) (block))
+   [ali #16 (mul (add (get wp hostcell #0) #1) #8)]
+   [a3 $8B000000 #1 #28 #16]
+   [als #1 #3 #1 #28 (mul (get wp hostcell #0) #8)]
+   (assign k #1)
+   (while 256 (not (lt (get wp binds #0) k)) (block
+    (assign j k)
+    (if (and (lt #2 k) (eq (get wp system2 #0) #1)) (block
+     (assign j (get wbd syskind k))) (block))
+    (require (and (lt #0 j) (lt j #7)) 22)
+    (assign done (get st pos #0))
+    [le #0 #8]
+    [aadr done #0 (get al at (add #8 j))]
+    [als #1 #3 #0 #1 (mul (sub k #1) #8)]
+    (assign k (add k #1))))) (block
+   ; x20 = the raw bytes
+   [ali #16 arena_size]
+   [a3 $8B000000 #20 #28 #16]
+   [ali #19 (add (get st ni #0) #1)]
+   (assign loop (get st pos #0))
+   [ali #0 #0]
+   [a3 $8B000000 #1 #20 #27]
+   [a3 $CB000000 #2 #19 #27]
+   [asvc #63]
+   [acmpi #0 #0]
+   [ahalt #11 #3]
+   (assign done (call ajc #0))
+   [a3 $8B000000 #27 #27 #0]
+   [a3 $EB00001F #0 #27 #19]
+   [ahalt #0 #2]
+   (assign j (call branch #233))
+   [fix j loop]
+   [fix done (get st pos #0)]
+   ; each input byte to its cell
+   [ali #4 #0]
+   (assign loop (get st pos #0))
+   [a3 $EB00001F #0 #4 #27]
+   (assign done (call ajc #2))
+   [aw $38646A83]
+   [aw $F8247B83]
+   [aim #0 #4 #4 #1]
+   (assign j (call branch #233))
+   [fix j loop]
+   [fix done (get st pos #0)]))
+  [ali #26 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11
+  [acmpi #0 (get st no #0)]
+  [ahalt #8 #11]
+  [mov #11 #0]
+  [ali #16 arena_size]
+  [a3 $8B000000 #20 #28 #16]
+  [ali #16 (get rg base #2)]
+  [a3 $8B000000 #19 #28 #16]
+  [ali #4 #0]
+  (assign loop (get st pos #0))
+  [a3 $EB00001F #0 #4 #11]
+  (assign done (call ajc #2))
+  [aw $F8647A63]
+  [aw $38246A83]
+  [aim #0 #4 #4 #1]
+  (assign j (call branch #233))
+  [fix j loop]
+  [fix done (get st pos #0)]
+  [ali #4 #0]
+  (assign loop (get st pos #0))
+  [a3 $EB00001F #0 #4 #11]
+  [ahalt #2 #0]
+  [ali #0 #1]
+  [a3 $8B000000 #1 #20 #4]
+  [a3 $CB000000 #2 #11 #4]
+  [asvc #64]
+  [acmpi #0 #0]
+  [ahalt #13 #3]
+  [a3 $8B000000 #4 #4 #0]
+  (assign j (call branch #233))
+  [fix j loop]
+  (return #0)))
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (discard u64)) (returns u64)
+  (block
+  ; ELF64, little-endian, EM_AARCH64; one read+execute segment, the whole file, loaded at 4 MiB
+  ; and aligned for pages of up to 64 KiB (the code starts at file offset 4096); PT_GNU_STACK
+  ; read+write
+  [patch #0 $00010102464C457F #8]
+  [patch #16 #2 #2]
+  [patch #18 #183 #2]
+  [patch #20 #1 #4]
+  [patch #24 #4198400 #8]
+  [patch #32 #64 #8]
+  [patch #52 #64 #2]
+  [patch #54 #56 #2]
+  [patch #56 #2 #2]
+  [patch #58 #64 #2]
+  [patch #64 #1 #4]
+  [patch #68 #5 #4]
+  [patch #80 #4194304 #8]
+  [patch #88 #4194304 #8]
+  [patch #96 (get st pos #0) #8]
+  [patch #104 (get st pos #0) #8]
+  [patch #112 #65536 #8]
+  [patch #120 #1685382481 #4]
+  [patch #124 #6 #4]
+  [patch #168 #16 #8]
+  (return (get st pos #0))))
+
+;;; patch emitgrow
+;;; old
+  (assign discard (call b (u64 195)))
+;;; new
+  [aw $D65F03C0]
+;;; end
+
+;;; patch runtime_dynamic
+;;; old
+   (assign discard (call b (u64 15)))
+   (assign discard (call b (u64 11)))
+;;; new
+;;; end
+
+;;; patch lowerfn
+;;; old
+   (if (lt (u64 6) argc) (block
+;;; new
+   (if (lt (u64 0) argc) (block
+;;; end
+
+;;; patch lowerfn
+;;; old
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 16) (mul (u64 8) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; new
+    (assign discard (call mem (u64 139) (u64 0) (u64 5) (add (u64 16) (mul (u64 16) (sub (sub argc (u64 1)) i))) (u64 1)))
+;;; end
+
+;;; patch lowerfn
+;;; old
+  (assign discard (call patch framefix size (u64 8)))
+;;; new
+  (assign discard (call aframesize framefix size))
+;;; end
+
+;;; patch expression
+;;; old
+       (assign discard (call b (u64 72)))
+       (assign discard (call b (u64 247)))
+       (assign discard (call b (u64 208)))) (block
+;;; new
+       [aw $AA2003E0]) (block
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 3238300488) (u64 4)))
+;;; new
+         ; ldr x0, [x1, x0, lsl 3]
+         [aw $F8607820]
+;;; end
+
+;;; patch lputa
+;;; old
+  (assign discard (call le (u64 3238301000) (u64 4)))
+;;; new
+  ; add x0, x1, x0, lsl 3
+  [aw $8B000C20]
+;;; end
+
+;;; patch paddress
+;;; old
+   (assign discard (call le (u64 552190280) (u64 4)))
+;;; new
+   ; lsr x1, x1, 32
+   [aw $D360FC21]
+;;; end
+
+;;; patch expression
+;;; old
+         (assign discard (call le (u64 1101243094148270182) (u64 8)))
+   (assign discard (call le (u64 14181956238507952494) (u64 8)))
+   (assign discard (call le (u64 9083558579872070114) (u64 8)))
+   (assign discard (call b (u64 208)))
+;;; new
+         ; x1 = b, x2 = a, x0 = c: d0 = c + a * b with one rounding: fmadd d0, d2, d1, d0
+         [fx #0 #0]
+         [fx #1 #1]
+         [fx #2 #2]
+         [aw $1F410040]
+         [fresult #2]
+;;; end

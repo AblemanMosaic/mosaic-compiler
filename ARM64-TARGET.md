@@ -1,71 +1,117 @@
-# The ARM64 Android target (`arm64-android`)
+# The ARM64 targets (`arm64-linux`, `arm64-android`)
 
-The Mosaic Compiler writes ARM64 (AArch64) shared libraries for Android from a part of Tessera that
-includes the compiler itself, with no assembler, linker, Android SDK or C library. The compiler can
-so be packaged in an application and compile on the device.
+The Mosaic Compiler writes ARM64 (AArch64) machine code for the whole of Tessera, with no assembler,
+linker or C library: static programs for Linux (64-bit Raspberry Pi systems, servers) and shared
+libraries for Android. The compiler itself is such a program, so it also runs on ARM64.
 
 ```
+node tools/mosaic.mjs build examples/12_f64.hlir   --target arm64-linux -o float64
+node tools/mosaic.mjs run   examples/02_bytes.hlir --target arm64-linux --input FILE     (Linux, needs qemu-aarch64 on x64)
 node tools/mosaic.mjs build examples/02_bytes.hlir --target arm64-android -o libbytes.so
-node tools/mosaic.mjs run   examples/02_bytes.hlir --target arm64-android --input FILE     (Linux, needs qemu-aarch64 on x64)
-node tools/mosaic.mjs build source/arm64-growable-compiler-v1.hlir --target arm64-android -o libmosaiccompiler.so
 ```
 
-The target builds on Windows and Linux x64 hosts, with the native or the hosted compiler. The last
-command builds the compiler for ARM64.
+Both targets build on Windows and Linux x64 and on Linux ARM64, with the native compiler
+(`--engine native`) or the hosted one (the default), and give the same bytes. `--refusal-exit N`
+works for `arm64-linux` as for `armv7-linux` ([ARMV7-TARGET.md](ARMV7-TARGET.md)).
 
-**Status.** Everything below was tested under `qemu-aarch64`. No library of this target has been
-loaded by Android or run on a phone by these tests.
+**What has been tested:** everything below, under `qemu-aarch64`. These tests have not run a program
+on an ARM64 processor, and no Android system has loaded a library.
 
 ## What is compiled
 
-| | |
-|---|---|
-| Accepted | `(effects bounded_stream)` modules on `u8 u32 u64 i32 i64 bool`: checked and unchecked arithmetic, calls, `(depth N)`, loops, byte and record arenas, words, `data`, `copy` from `input` to `output` |
-| Refused, category 22 | `f64`; `(effects system)`, `(effects platform)` and `(bind ...)`; region parameters; record fields with a count; any other `copy` |
-| Refused, category 18 | a function with more than 255 parameters and locals, besides the limits of every target |
-| Not compiled, status 4 or 8 | a source beyond the fixed tables of this compiler (forms nested more than about 500 deep, more than 255 names in a function), or beyond its fuel |
-| The same as the other targets | every other refusal, with the same category; the halts and their codes; fuel and loop limits |
+| | `arm64-linux` | `arm64-android` |
+|---|---|---|
+| Accepted | every type and form of the language, `f64` included; `(effects bounded_stream)`; `(effects platform)` | the same |
+| `(effects system)` | `console_read`, `console_write`, `clock_ms`, `file_read`, `arg_read`, `file_write` | refused |
+| Refused, category 22 | `window_io`, `native_exec` | every system binding |
+| The same as the other targets | every other refusal, with the same category; the halts and their codes; fuel and loop limits | the same |
 
-`inspect` and `--refusal-exit` are not available for this target.
+## The compiler on ARM64 Linux
 
-## The library
+```
+node tools/mosaic.mjs build source/arm64-linux-growable-compiler-v1.hlir --target arm64-linux -o build/mosaic-compiler-linux
+./mosaic-compiler-linux < program.hlir > program
+```
+
+The program is the whole compiler: source on standard input, an ARM64 program on standard output, and
+refusals as the x64 Linux compiler gives them. It compiles its own source to the same bytes. On an
+ARM64 computer the command line uses it as the native compiler in `build/`.
+
+## The Linux program
 
 | Item | Value |
 |---|---|
-| File | ELF64, `EM_AARCH64`, `ET_DYN`, soname `libmosaiccompiler.so`; no imports, relocations or constructors |
+| Instruction set | ARMv8.0-A, A64, little-endian, with the scalar floating-point unit |
+| File | ELF64, `EM_AARCH64`; one `PT_LOAD` (read, execute) that holds the whole file at `0x400000`, aligned to 64 KiB, and `PT_GNU_STACK` (read, write) |
+| Entry | `0x401000` (file offset 4096) |
+| System calls | `mmap` (222) once, `read` (63), `write` (64), `exit_group` (94); the system bindings also `openat`, `close` and `clock_gettime` |
+| Exit status | 0 with the output written; a halt code (4 to 32) with nothing written; 2 for more than `(input N)` bytes; 3 when a system call fails |
+
+## The Android library
+
+| Item | Value |
+|---|---|
+| File | ELF64, `ET_DYN`, soname `libmosaiccompiler.so`; no imports, relocations or constructors |
 | Android | arm64-v8a, API 29 or later; segments aligned to 16 KiB |
 | C entry | `int64_t mosaic_compile(const uint8_t *source, uint64_t size, uint8_t *result, uint64_t capacity)` |
+| C entry with a host table | `int64_t mosaic_run(source, size, result, capacity, void *const *table)`, for `(effects platform)` modules |
 | JNI entry | `Java_com_mosaic_genesis_CompilerBridge_compile`: `static native long compile(ByteBuffer source, long size, ByteBuffer result)` of class `com.mosaic.genesis.CompilerBridge` |
-| Process entry | standard input to standard output, for Linux and `qemu-aarch64`; exit status 0, a halt code, 2 for too much input or a failed system call |
-| System calls | `mmap` (222) and `munmap` (215) for its memory; the process entry also `read`, `write`, `exit` |
+| Process entry | standard input to standard output with the exit codes above, for Linux and `qemu-aarch64` |
 
 Every library has the same soname and entry names, whatever program it holds: `source` is the
 program's input and `result` its output. A result of 0 or more is the number of output bytes. A
-negative one is a halt code: -2 for an input or buffer that does not fit, -3 when the output is
-larger than `capacity`, otherwise the codes of the language (-4 an index, -8 fuel, -12 to -31 a
-`require`, -32 a call too deep). Both JNI buffers must be direct; position and limit are ignored.
+negative one is a halt code: -2 for a missing buffer or an input above `(input N)`, -3 when the output
+is larger than `capacity` or there is no memory, otherwise the codes of the language (-4 an index, -5 a
+value that does not fit, -8 fuel, -11 an output above `(output N)`, -12 to -31 a `require`, -32 a call
+too deep). Both JNI buffers must be direct; position and limit are ignored.
 
-Memory comes from `mmap` in each call and is returned after it, so calls do not share state. Call
-from a thread with at least 4 MiB of stack.
+Memory comes from `mmap` in each call and is returned after it, also after a halt, so calls do not
+share state. Code and tables are addressed relative to the code. The registers a caller keeps, `d8` to
+`d15` and FPCR included, are restored. Call from a thread with at least 2 MiB of stack.
 
-## The compiler as a library
+The compiler for Android is such a library:
 
-`mosaic_compile` of the compiler's own library takes a Tessera source. A source that starts with the
-line `;arm64` is compiled for this target; the command line adds that line itself. Without it the
-library writes what the Linux x64 compiler writes, and after `(target wasm)` WebAssembly. Allow
-1,572,864 bytes for the result. The largest source is 524,288 bytes.
+```
+node tools/mosaic.mjs build source/arm64-android-growable-compiler-v1.hlir --target arm64-android -o libmosaiccompiler.so
+```
 
-## How the compiler is made
+`mosaic_compile` then takes a Tessera source and gives an Android library, and WebAssembly after
+`(target wasm)`. The source has no fixed limit; 1,572,864 bytes hold the result for the compiler's own.
+(In r030 this library covered a part of the language, had limits of its own, and compiled for ARM64 only
+after a first line `;arm64`. That line is now a comment like any other.)
 
-`source/arm64-growable-compiler-v1.hlir` is generated by `node tools/make-arm64.mjs` (`--check`
-compares) from `source/growable-compiler-v1.hlir`, `source/arm64-backend.hlir` and the fixed head of
-the library in `tools/arm64-image.mjs`. The reader, the type rules and the refusals are the x86-64
-compiler's.
+## How values are held
 
-This target began as a separate hand-off, also called r030, that was made for one application. Its
-library is not the one built here. Two faults were corrected: with `(depth N)` only N - 1 calls
-could be active, and a word read or written over a record of more than 585 bytes used wrong
-addresses. Valid programs outside the target are now refused with category 22.
+A value is one 64-bit register: `u8`, `u32` and `bool` zero-extended, `i32` sign-extended, as the x86-64
+compiler keeps them.
+
+| Registers | Use |
+|---|---|
+| `x0`, `x1`, `x2` | the value of an expression, the second operand, a third value |
+| `x3` to `x11`, `x16`, `x17` | scratch inside one operation |
+| `x19` to `x21` | the stack pointer, the function and FPCR during a host call |
+| `x26`, `x27`, `x28` | fuel; bytes of input; the first cell of the arenas |
+| `x29` | the frame |
+
+Locals are 8 bytes each below `x29`. Arguments are pushed by the caller, 16 bytes each, because the
+processor wants a stack pointer that is a multiple of 16. A conditional jump over 1 MiB or more goes by
+way of an unconditional one (128 MiB).
+
+An `f64` rests in a general register as its bits; `d0` to `d14` are used inside one operation. Every
+operation is the processor's own, except `fsin` and `fcos`, which are the operations of the other
+targets in the same order. A NaN result is replaced by the one the other targets give: the first NaN
+operand, made quiet, or `0xFFF8000000000000`.
+
+A host call follows AAPCS64: integers, pointers and lengths in `x0` to `x7`, `f64` in `d0` to `d7`, the
+others on the stack in order, 8 bytes each; the result in `x0` or `d0`. The host table holds one 8-byte
+address for each `bind`; without a table, or with 0 in it, a host call halts with 11.
+
+## How the compilers are made
+
+`node tools/make-arm64.mjs` (`--check` compares) joins `source/growable-compiler-v1.hlir`, the x86-64
+compiler, with `source/arm64-linux-backend.hlir` into `source/arm64-linux-growable-compiler-v1.hlir`, and
+with the layer `source/arm64-android-backend.hlir` on top into the Android one. Both backends are
+Tessera; the reader, the type rules and the refusals are the x86-64 compiler's.
 
 ## Tests
 
@@ -74,8 +120,12 @@ node tests/armv7/prepare.mjs OUT                      any host with Node
 bash tests/arm64/run.sh X86_64_COMPILER OUT           Linux x86-64 with qemu-aarch64 and Node
 ```
 
-- The compiler, as an ARM64 library, compiles its own source to the same bytes; so does the JNI
-  entry, called with two simulated direct buffers.
-- The example programs, the cases of the ARMv7 target and `tests/arm64/make-cases.mjs`, compiled for
-  x86-64 and ARM64 and run on the same inputs: the output and exit code must be equal.
-- The 32,440 arithmetic records of `tests/armv7/arith.sh`.
+For each target, compared with x86-64 on the same inputs:
+
+- the compiler, run on ARM64, compiles its own source to the same bytes;
+- the example programs, the cases of the other targets and `tests/arm64/make-cases.mjs`: output and exit
+  code;
+- the 32,440 arithmetic records and the 260,000 floating-point records, bit for bit;
+- Linux: the system programs with their files and exit codes, and where the arguments of host calls are;
+- Android: the JNI entry with two simulated direct buffers, buffers it must refuse, the registers a
+  caller keeps, and a host table.

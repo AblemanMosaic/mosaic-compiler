@@ -9,7 +9,7 @@
 #   riscv32: the same for the RISC-V Linux target under qemu-riscv32 (tests/riscv32);
 #   xtensa:  the same for the Xtensa LX6 Linux target under qemu-xtensa (tests/xtensa);
 #   esp32:   ESP32 firmware in a model of the chip written in Tessera (tests/esp32);
-#   arm64:   the same for the ARM64 Android target under qemu-aarch64 (tests/arm64);
+#   arm64:   the same for the ARM64 Linux and Android targets under qemu-aarch64 (tests/arm64);
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
 # No secrets. Go, GHC and Guile are pinned for independent reference tests.
 name: CI
@@ -297,7 +297,7 @@ jobs:
         run: bash tests/riscv32/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
 
   arm64:
-    name: ARM64 Android target (qemu-aarch64 against x86-64)
+    name: ARM64 Linux and Android targets (qemu-aarch64 against x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -310,7 +310,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user
           qemu-aarch64 --version | head -1
-      - name: The ARM64 compiler source is what its two sources give
+      - name: The ARM64 compiler sources are what their sources give
         run: node tools/make-arm64.mjs --check
       - name: Build the x86-64 Linux compiler and prepare the cases
         run: |
@@ -318,11 +318,48 @@ jobs:
           node tests/armv7/prepare.mjs "$RUNNER_TEMP/cases"
       - name: Cross-target tests
         run: bash tests/arm64/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/cases"
-      - name: The command line, hosted and native compilers compared, writes the same library
+      - name: The command line, hosted and native compilers compared, writes the same files
         run: |
           cc="$RUNNER_TEMP/linux-kit/mosaic-compiler-linux"
-          node tools/mosaic.mjs build source/arm64-growable-compiler-v1.hlir --target arm64-android --engine compare --compiler "$cc" -o "$RUNNER_TEMP/lib.so"
-          cmp "$RUNNER_TEMP/lib.so" "$RUNNER_TEMP/cases/work-arm64/lib.so"
+          for t in linux android; do
+            node tools/mosaic.mjs build source/arm64-$t-growable-compiler-v1.hlir --target arm64-$t --engine compare --compiler "$cc" -o "$RUNNER_TEMP/$t"
+            cmp "$RUNNER_TEMP/$t" "$RUNNER_TEMP/cases/work-arm64-$t/native"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-float
+          path: ${{ runner.temp }}/cases/work-arm64-linux/float
+          retention-days: 3
+
+  arm64-native:
+    name: The compiler on an ARM64 Linux computer
+    needs: arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the compiler here, hosted, and let it build itself
+        run: |
+          s=source/arm64-linux-growable-compiler-v1.hlir; mkdir -p build
+          node tools/mosaic.mjs build $s --target arm64-linux -o build/mosaic-compiler-linux
+          chmod +x build/mosaic-compiler-linux
+          build/mosaic-compiler-linux < $s | cmp - build/mosaic-compiler-linux
+      - name: The native compiler through the command line, for four targets
+        run: |
+          for t in arm64-linux arm64-android linux armv7-linux; do
+            node tools/mosaic.mjs build examples/12_f64.hlir --target $t --engine compare -o "$RUNNER_TEMP/f64-$t"
+          done
+          printf abc > "$RUNNER_TEMP/abc"
+          node tools/mosaic.mjs run examples/02_bytes.hlir --input "$RUNNER_TEMP/abc" | od -An -tx1
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-float
+          path: ${{ runner.temp }}/float
+      - name: The examples' recorded outputs and the floating-point bits, on this processor
+        run: node tests/arm64/examples.mjs "$RUNNER_TEMP/float"
 
   xtensa:
     name: Xtensa LX6 Linux target (qemu-xtensa against x86-64)
