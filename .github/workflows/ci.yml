@@ -527,7 +527,7 @@ jobs:
           sh "$RUNNER_TEMP/kits/arm64-linux/check.sh"
           sh "$RUNNER_TEMP/kits/arm64-object/check.sh"
       - name: Android libraries, loaded by this system's loader and as programs
-        run: MOSAIC_RUN="bash tests/device/android-run.sh" sh "$RUNNER_TEMP/kits/arm64-android/check.sh"
+        run: MOSAIC_RUN="bash $PWD/tests/device/android-run.sh" sh "$RUNNER_TEMP/kits/arm64-android/check.sh"
 
   xtensa:
     name: Xtensa LX6 Linux target (qemu-xtensa against x86-64)

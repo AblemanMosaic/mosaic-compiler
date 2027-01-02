@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # For MOSAIC_RUN, to run an arm64-android kit without Android:
-#   MOSAIC_RUN="bash tests/device/android-run.sh" sh KIT/check.sh
+#   MOSAIC_RUN="bash $PWD/tests/device/android-run.sh" sh KIT/check.sh       (a full path: check.sh changes the folder)
 # On an ARM64 Linux computer the loader of its C library loads the libraries. Elsewhere, under qemu-aarch64
 # without such a loader, the kit's loader program is joined with its library first (prelink in loader.mjs).
 if [ "$(uname -m)" = aarch64 ]; then
