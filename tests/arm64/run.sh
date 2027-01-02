@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The tests of the ARM64 targets, Linux, Android, macOS and Windows (Linux x86-64, needs qemu-aarch64 and Node).
-#   bash run.sh X86_64_LINUX_COMPILER OUT [linux|android|macos|windows ...]     all without a name
+# The tests of the ARM64 targets, Linux, Android, macOS, Windows and object files (object.sh) (Linux x86-64, needs qemu-aarch64 and Node).
+#   bash run.sh X86_64_LINUX_COMPILER OUT [linux|android|macos|windows|object ...]     all without a name
 # OUT is made by: node tests/armv7/prepare.mjs OUT
 # For each target:
 # 1. the x86-64 compiler builds the compiler for the target from its source, which compiles that source
@@ -18,7 +18,7 @@
 # OUT/results-TARGET gets every run for that test.
 # Linux and Android are tested at the same time, then macOS and Windows. Exit status 0: everything equal.
 set -u
-X86=$(readlink -f "$1"); OUT=$(readlink -f "$2"); shift 2; export TARGET_RUN=qemu-aarch64 OUT; T=" ${*:-linux android macos windows} "
+X86=$(readlink -f "$1"); OUT=$(readlink -f "$2"); shift 2; export TARGET_RUN=qemu-aarch64 OUT; T=" ${*:-linux android macos windows object} "
 group() { # linux|android|macos|windows
   local T=$1 bad=0 W="$OUT/work-arm64-$1" SRC="$OUT/arm64-$1-growable-compiler-v1.hlir" f s
   export TARGET_NAME="ARM64 $T"; mkdir -p "$W"; fail() { echo "FAIL $T: $*"; bad=1; }
@@ -72,9 +72,10 @@ EOS
 }
 mkdir -p "$OUT/refused-android"; cp "$OUT"/system/*.hlir "$OUT/refused-android/"
 for t in linux macos windows; do mkdir -p "$OUT/sys-$t"; cp -r "$OUT/system" "$OUT/sys-$t/"; done
-for t in $T; do case "$t" in linux|android|macos|windows) ;; *) echo "no target $t"; exit 2 ;; esac; done
+for t in $T; do case "$t" in linux|android|macos|windows|object) ;; *) echo "no target $t"; exit 2 ;; esac; done
 all=0
 start() { case "$T" in *" $1 "*) group "$1" > "$OUT/arm64-$1.log" 2>&1 ;; esac; }
 start linux & l=$!; start android & a=$!; wait $l || all=1; wait $a || all=1; start macos & l=$!; start windows & a=$!; wait $l || all=1; wait $a || all=1
+case "$T" in *" object "*) bash "$OUT/object.sh" "$X86" "$OUT" || all=1 ;; esac
 for t in linux android macos windows; do case "$T" in *" $t "*) cat "$OUT/arm64-$t.log" ;; esac; done
 exit $all

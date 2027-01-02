@@ -69,4 +69,6 @@ In r044 it was captured again for the Calima front end and its refusal locator i
 
 In r045 it was captured again for the Calima front end in `native/`, which now reads whole files. The laws are those of r044.
 
+In r046 it was captured again for the `arm64-object` target in `tools/mosaic.mjs`.
+
 This path does not change host selection. To roll back, continue using the admitted r025 paths. No registration, deployment, publication or new execution permission is implied.

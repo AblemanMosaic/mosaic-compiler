@@ -10,7 +10,7 @@
 #   xtensa:  the same for the Xtensa LX6 Linux target under qemu-xtensa (tests/xtensa);
 #   esp32:   ESP32 firmware in a model of the chip written in Tessera (tests/esp32);
 #   pico2:   Pico 2 firmware: a model of the chip, and its Thumb-2 code under qemu-arm (tests/pico2);
-#   arm64:   the same for the ARM64 Linux, Android and macOS targets under qemu-aarch64 (tests/arm64),
+#   arm64:   the same for the ARM64 targets under qemu-aarch64, and a C kernel (tests/arm64),
 #            then on an ARM64 Linux computer and on a Mac;
 #   same-compiler: the Windows compiler built on both systems has the same sha256.
 # No secrets. Go, GHC and Guile are pinned for independent reference tests.
@@ -326,7 +326,7 @@ jobs:
           cmp "$RUNNER_TEMP/riscv64" "$RUNNER_TEMP/cases/work-riscv64/native"
 
   arm64:
-    name: ARM64 Linux, Android, macOS and Windows targets (qemu-aarch64 against x86-64)
+    name: ARM64 Linux, Android, macOS, Windows and object targets (qemu-aarch64 against x86-64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -334,10 +334,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install qemu-aarch64
+      - name: Install qemu-aarch64, and a C compiler and a whole emulated computer for the kernel
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user
+          sudo apt-get install -y --no-install-recommends qemu-user qemu-system-arm gcc-aarch64-linux-gnu
           qemu-aarch64 --version | head -1
       - name: The ARM64 compiler sources are what their sources give
         run: node tools/make-arm64.mjs --check
@@ -354,6 +354,12 @@ jobs:
             node tools/mosaic.mjs build source/arm64-$t-growable-compiler-v1.hlir --target arm64-$t --engine compare --compiler "$cc" -o "$RUNNER_TEMP/$t"
             cmp "$RUNNER_TEMP/$t" "$RUNNER_TEMP/cases/work-arm64-$t/native"
           done
+      - name: Two objects in a C kernel without an operating system, on an emulated Cortex-A72
+        run: bash tests/arm64/kernel.sh "$RUNNER_TEMP/kernel"
+      - name: The display and key programs, hosted and native compilers compared
+        run: |
+          mkdir -p build; cp "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" build/
+          MOSAIC_QEMU_AARCH64=qemu-aarch64 node tests/pi_streams.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: arm64-float

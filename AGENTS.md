@@ -8,7 +8,7 @@ For production changes follow [the recovery checks](production/README.md). Prese
 
 ## What this is
 
-- Mosaic Compiler r038 is a self-hosted compiler for **Tessera** (profile
+- Mosaic Compiler is a self-hosted compiler for **Tessera** (profile
   `sh2`), the S-expression core of the Mosaic HLIR family. Sources end in `.hlir`.
 - One source compiles to a Windows x64 program or to a WebAssembly module with the same
   observable behaviour: output bytes, halt code, fuel spent, platform calls. A Linux x64 build
@@ -38,6 +38,8 @@ For production changes follow [the recovery checks](production/README.md). Prese
   shared libraries (`ARM64-TARGET.md`): `source/arm64-linux-backend.hlir` and the layers
   `source/arm64-macos-backend.hlir`, `source/arm64-windows-backend.hlir` and
   `source/arm64-android-backend.hlir`, `node tools/make-arm64.mjs`.
+- `--target arm64-object` writes an object file with one routine for a C program or a kernel
+  (`ARM64-OBJECT-TARGET.md`): `source/arm64-object-backend.hlir`, the same tool; `--header FILE` writes its C header.
 - `TARGETS.md` says for every target where its programs have really run. Change it, and the target's own
   page, when a CI job or a device gives new evidence; never raise a level for a run under emulation.
 - A new refusal category goes in `tools/refusals.json`, `native/refusal-categories.tsv`,

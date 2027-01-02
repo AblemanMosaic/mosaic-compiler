@@ -1546,7 +1546,7 @@
    {
     "category": 22,
     "title": "not in this target",
-    "message": "The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets."
+    "message": "The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos, arm64-windows or arm64-object does not write this. The source may be valid Tessera for the other targets."
    }
   ]
  },

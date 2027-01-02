@@ -29,6 +29,8 @@ the input bytes, the output bytes or the halt code, and the fuel spent, all take
 | `21_regions.hlir` | region parameters: one routine for two byte arenas, two record arenas and two data forms; halt 4 at each arena's own end |
 | `22_records.hlir` | array fields with `geta` and `puta`; `copy` of a whole record, in one arena and between two, and of bytes; a record shape with an array as a region parameter |
 | `23_multi_bind.hlir` | a binding with several regions: `(writes keys vals)`, `(reads title keys sums)`; the result of a bind with two writes regions is a plain number; its host is `23_multi_bind.host.mjs` |
+| `pi/pi_display.hlir` | a row of a display: a table of records, and pixels packed into 16 bits; for [`arm64-object`](../ARM64-OBJECT-TARGET.md) too |
+| `pi/pi_keys.hlir` | a system module: keys read with their times, and a history moved by an overlapping `copy` |
 | `broken/b1_reserved_name.hlir` | refused, category 13: a local named by a reserved word |
 | `broken/b2_if_without_else.hlir` | refused, category 16: an `if` with one branch |
 | `broken/b3_for_variable.hlir` | refused, category 15: a `for` whose variable is an f64, not an integer |
@@ -39,6 +41,8 @@ the input bytes, the output bytes or the halt code, and the fuel spent, all take
 node examples/run.mjs                       all checks; uses build/mosaic-compiler.exe if it exists
 node examples/run.mjs path\to\compiler.exe  the same with another compiler
 ```
+
+The two programs in `pi/` have their own test, `node tests/pi_streams.mjs`, which needs the native compiler.
 
 Without a compiler the script checks everything it can with the JS target alone (Node 22, no
 other dependency): output, halt code and fuel of every case, the host calls of the platform

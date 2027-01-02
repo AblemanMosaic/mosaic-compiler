@@ -1,0 +1,390 @@
+; The ARM64 object file: a layer on source/arm64-linux-backend.hlir, which writes the code of the
+; program. tools/make-arm64.mjs joins both with source/growable-compiler-v1.hlir into
+; source/arm64-object-growable-compiler-v1.hlir. Here are the routine that a C program calls, its
+; checks, and the ELF64 relocatable file; see ARM64-OBJECT-TARGET.md.
+;
+; The code makes no system call, needs no relocation and may stand at any multiple of 16: an address
+; in it is relative to the instruction (adr), not to a page. .text is at file offset 64.
+; A call: x24 is the stack pointer after the saved registers; there are the arguments:
+;   0 the input, 8 its size, 16 the output, 24 its capacity, 32 the host table, 40 FPCR
+; A halt sets the stack pointer back and gives the negative code. A program that has no
+; floating-point instruction gets none here either, and no access to FPCR: they become nop, so the
+; routine runs where the floating-point unit is off.
+
+;;; arena
+ ; of this file: the entry; the places of what is nop without floating point (fpa: 2 words, fpb: 4,
+ ; fpc: 4, fpd: 2); the start of the functions; the constant bytes (0: none); the stack in use where
+ ; the code is now, in 16 bytes, its largest value in this function, and that of the functions;
+ ; the bytes of stack of the routine itself
+ (arena oj 1 (record (start u64) (fpa u64) (fpb u64) (fpc u64) (fpd u64) (code u64) (data u64) (cur u64) (high u64) (most u64) (base u64)))
+ ; of each function: the bytes of its frame, with what it pushes
+ (arena fs 97 (record (own u64)))
+
+;;; replace aadr
+ (fn aadr (params (at u64) (rd u64) (v u64)) (locals (z u64) (discard u64)) (returns u64)
+  (block
+  ; register rd = the address of the file offset v, in the code: adr, nop
+  (assign z (sub v at))
+  (require (lt (add z #1048576) #2097152) 18)
+  [patch at (bor (bor $10000000 (shl (band z #3) #29)) (bor (shl (band (lshr z #2) #524287) #5) rd)) #4]
+  [patch (add at #4) $D503201F #4]
+  (return #0)))
+
+;;; replace push
+ (fn push (params (r u64)) (locals (rt u64) (discard u64)) (returns u64)
+  (block
+  (assign rt (call vr64 r))
+  (require (not (eq rt #31)) 22)
+  [grown #1]
+  (return (call aw (bor $F81F0FE0 rt)))))
+
+;;; replace pop
+ (fn pop (params (r u64)) (locals (rt u64)) (returns u64)
+  (block
+  (assign rt (call vr64 r))
+  (require (not (eq rt #31)) 22)
+  (put oj cur #0 (sub (get oj cur #0) #1))
+  (return (call aw (bor $F84107E0 rt)))))
+
+;;; replace callfin
+ (fn callfin (params (f u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  (assign i (get funs words f))
+  [dcall f]
+  (if (lt #0 i) (block
+   (put oj cur #0 (sub (get oj cur #0) i))
+   [aim #0 #31 #31 (mul #16 i)]) (block))
+  (return #0)))
+
+;;; patch hcall
+;;; old
+  (if (lt (u64 0) area) (block
+;;; new
+  ; the stack of the arguments; the host's own is not counted
+  [grown (udiv area #16)]
+  (put oj cur #0 (sub (get oj cur #0) (add (udiv area #16) n)))
+  (if (lt #0 area) (block
+;;; end
+
+;;; replace aframesize
+ (fn aframesize (params (at u64) (size u64)) (locals (own u64) (discard u64)) (returns u64)
+  (block
+  (require (lt size #65536) 18)
+  [patch at (bor $D2800010 (shl size #5)) #4]
+  ; the function is complete: what it pushed it has taken back
+  (require (eq (get oj cur #0) #0) 22)
+  (assign own (add (add size #16) (mul (get oj high #0) #16)))
+  (put fs own (get st current #0) own)
+  (if (lt (get oj most #0) own) (block
+   (put oj most #0 own)) (block))
+  (put oj high #0 #0)
+  (return #0)))
+
+;;; patch ntail
+;;; old
+  (assign start (get st pos (u64 0)))
+;;; new
+  (assign start (get st pos #0))
+  (put oj data #0 start)
+;;; end
+
+;;; patch ntail
+;;; old
+  (assign discard (call le (sub start (u64 4096)) (u64 8)))
+  (assign discard (call le (sub list (u64 4096)) (u64 8)))
+;;; new
+  [le (sub start #64) #8]
+  [le (sub list #64) #8]
+;;; end
+
+;;; replace runtime_dynamic
+ (fn runtime_dynamic (params ) (locals ) (returns u64)
+  (block
+  ; the compiler itself: its tables grow, which needs a system
+  (require false 22)
+  (return #0)))
+
+;;; replace runtime_legacy
+ (fn runtime_legacy (params ) (locals (abort u64) (finish u64) (k u64) (j u64) (loop u64) (done u64) (total u64) (discard u64)) (returns u64)
+  (block
+  (require (eq (add (get wp system #0) (add (get wp window #0) (get wp nativeexec #0))) #0) 22)
+  (put st pos #0 #64)
+  (assign total (mul (get st cells #0) #8))
+  (require (not (lt #40000000 total)))
+  ; abort: x0 is the halt code. finish: x20 is the result
+  (assign abort (get st pos #0))
+  [aw $CB0003F4]
+  (assign finish (get st pos #0))
+  [aim #0 #31 #24 #0]
+  (put oj fpa #0 (get st pos #0))
+  [als #0 #3 #1 #24 #40]
+  [aw $D51B4401]
+  [a3 $AA0003E0 #0 #0 #20]
+  [aim #0 #31 #31 #48]
+  (put oj fpb #0 (get st pos #0))
+  [lpairs $6CC103E0 #8 #4 false]
+  [lpairs $A8C103E0 #19 #6 false]
+  [aw $D65F03C0]
+  (while 33 (lt k #33) (block
+   (put halts offset k (get st pos #0))
+   [ali #0 k]
+   [fix (call branch #233) abort]
+   (assign k (add k #1))))
+  ; the routine (input, size, output, capacity, workspace, its size, host table)
+  (put oj start #0 (get st pos #0))
+  [lpairs $A9BF03E0 #19 #6 true]
+  (put oj fpc #0 (get st pos #0))
+  [lpairs $6DBF03E0 #8 #4 true]
+  (put oj fpd #0 (get st pos #0))
+  [aw $D53B4407]
+  [aw $D51B441F]
+  ; stp x6, x7; stp x2, x3; stp x0, x1
+  [aw $A9BF1FE6]
+  [aw $A9BF0FE2]
+  [aw $A9BF07E0]
+  [aim #0 #24 #31 #0]
+  ; -2: an address of 0, an input larger than (input N), a workspace that is not at a multiple of 16
+  [ali #20 #18446744073709551614]
+  (assign k #0)
+  (while 3 (lt k #3) (block
+   [acmpi (mul k #2) #0]
+   [fix (call ajc #0) finish]
+   (assign k (add k #1))))
+  [acmpi #1 (get st ni #0)]
+  [fix (call ajc #8) finish]
+  ; tst x4, 15
+  [aw $F2400C9F]
+  [fix (call ajc #1) finish]
+  ; and a span that goes past the end of the addresses, x8 to x10 the ends, or meets another one
+  (assign k #0)
+  (while 3 (lt k #3) (block
+   [a3 $AB000000 (add #8 k) (mul k #2) (add (mul k #2) #1)]
+   [fix (call ajc #2) finish]
+   (assign k (add k #1))))
+  (assign k #0)
+  (while 3 (lt k #3) (block
+   ; 0 and 1, 1 and 2, 2 and 0
+   (assign j (add k #1))
+   (if (eq j #3) (block (assign j #0)) (block))
+   [a3 $EB00001F #0 (mul k #2) (add #8 j)]
+   (assign done (call ajc #2))
+   [a3 $EB00001F #0 (mul j #2) (add #8 k)]
+   [fix (call ajc #3) finish]
+   [fix done (get st pos #0)]
+   (assign k (add k #1))))
+  ; -3: a workspace that is too small
+  [ali #20 #18446744073709551613]
+  [ali #16 total]
+  [a3 $EB00001F #0 #5 #16]
+  [fix (call ajc #3) finish]
+  [a3 $AA0003E0 #28 #0 #4]
+  [a3 $AA0003E0 #27 #0 #1]
+  ; each input byte to its cell, then 0 to all the others
+  [a3 $AA0003E0 #1 #0 #0]
+  [mov #0 #12]
+  [ali #4 #0]
+  (assign loop (get st pos #0))
+  [a3 $EB00001F #0 #4 #27]
+  (assign done (call ajc #2))
+  [aw $38646823]
+  [aw $F8247803]
+  [aim #0 #4 #4 #1]
+  [fix (call branch #233) loop]
+  [fix done (get st pos #0)]
+  [ali #5 (get st cells #0)]
+  (assign loop (get st pos #0))
+  [aw $F824781F]
+  [aim #0 #4 #4 #1]
+  [a3 $EB00001F #0 #4 #5]
+  [fix (call ajc #3) loop]
+  (if (eq (get wp platform #0) #1) (block
+   [als #0 #3 #0 #24 #32]
+   [als #1 #3 #0 #28 (mul (get wp hostcell #0) #8)]) (block))
+  [ali #26 (get st budget #0)]
+  (put st entryfix #0 (call branch #232))
+  ; the result is the number of output bytes: above (output N) is halt 11, above the capacity -3
+  [acmpi #0 (get st no #0)]
+  [ahalt #8 #11]
+  [als #0 #3 #1 #24 #24]
+  [a3 $EB00001F #0 #0 #1]
+  [ahalt #8 #3]
+  [a3 $AA0003E0 #20 #0 #0]
+  [ali #16 (get rg base #2)]
+  [a3 $8B000000 #0 #28 #16]
+  [als #0 #3 #1 #24 #16]
+  [ali #4 #0]
+  (assign loop (get st pos #0))
+  [a3 $EB00001F #0 #4 #20]
+  [fix (call ajc #2) finish]
+  [aw $F8647803]
+  [aw $38246823]
+  [aim #0 #4 #4 #1]
+  [fix (call branch #233) loop]
+  (put oj code #0 (get st pos #0))
+  (return #0)))
+
+;;; add
+ ; n more places of 16 bytes on the stack
+ (fn grown (params (n u64)) (locals ) (returns u64)
+  (block
+  (put oj cur #0 (add (get oj cur #0) n))
+  (if (lt (get oj high #0) (get oj cur #0)) (block
+   (put oj high #0 (get oj cur #0))) (block))
+  (return #0)))
+ ; n pairs of registers from r on the stack: op the first instruction of a pair
+ (fn lpairs (params (op u64) (r u64) (n u64) (down bool)) (locals (i u64) (k u64) (discard u64)) (returns u64)
+  (block
+  (while 8 (lt i n) (block
+   (assign k (add r (mul i #2)))
+   (if down (block (assign k (add r (mul (sub (sub n i) #1) #2)))) (block))
+   [aw (bor op (bor (shl (add k #1) #10) k))]
+   (assign i (add i #1))))
+  (return #0)))
+ ; n instructions at at become nop
+ (fn nops (params (at u64) (n u64)) (locals (i u64) (discard u64)) (returns u64)
+  (block
+  (while 8 (lt i n) (block
+   [patch (add at (mul i #4)) $D503201F #4]
+   (assign i (add i #1))))
+  (return #0)))
+ ; without an instruction on floating-point registers in the functions, none anywhere. A host call
+ ; keeps FPCR: those two instructions alone are no use of them
+ (fn nofloat (params (end u64)) (locals (i u64) (j u64) (v u64) (used bool) (discard u64)) (returns u64)
+  (block
+  (while 2 (and (lt j #2) (not used)) (block
+   (assign i (get oj code #0))
+   (while 150000000 (lt i end) (block
+    ; the bits 24 to 31 of the word; the accesses to FPCR are D53B44xx and D51B44xx
+    (assign v (cast u64 (get output byte (add i #3))))
+    (if (eq j #0) (block
+     ; bits 27 and 26: an operation, load or store of the floating-point registers
+     (if (eq (band v #12) #12) (block
+      (assign used true)) (block))) (block
+     (if (and (eq v #213) (eq (get output byte (add i #1)) (u8 68))) (block
+      [nops i #1]) (block))))
+    (assign i (add i #4))))
+   (assign j (add j #1))))
+  (put oj base #0 #208)
+  (if (not used) (block
+   (put oj base #0 #144)
+   [nops (get oj fpa #0) #2]
+   [nops (get oj fpb #0) #4]
+   [nops (get oj fpc #0) #4]
+   [nops (get oj fpd #0) #2]) (block))
+  (return #0)))
+ ; the bytes of stack a call takes: those of the routine, 64 more with the floating-point registers, and those of the longest way through the
+ ; functions; with (depth N) at most N calls are active, each counted as the largest function
+ (fn stackuse (params ) (locals (f u64) (n u64) (d u64) (v u64) (changed bool)) (returns u64)
+  (block
+  (assign f (call find_fn (get st entryname #0)))
+  (if (lt #0 (get wp depthn #0)) (block
+   (return (add (add (get oj base #0) (get fs own f)) (mul (get wp depthn #0) (get oj most #0))))) (block))
+  (assign n #1)
+  (while 150000000 (not (lt (get st funcs #0) n)) (block
+   (put funs distance n (get fs own n))
+   (assign n (add n #1))))
+  (assign changed true)
+  (while 150000000 changed (block
+   (assign changed false)
+   (assign n #1)
+   (while 150000000 (not (lt (get st nodes #0) n)) (block
+    (if (eq (get anno binding n) #4) (block
+     (assign d (get anno caller n))
+     (assign v (add (get fs own d) (get funs distance (get anno ref n))))
+     (if (lt (get funs distance d) v) (block
+      (put funs distance d v)
+      (assign changed true)) (block))) (block))
+    (assign n (add n #1))))))
+  (return (add (get oj base #0) (get funs distance f)))))
+ ; the name of the module
+ (fn mname (params ) (locals (n u64) (i u64) (discard u64)) (returns u64)
+  (block
+  (assign n #1)
+  (if (not (eq (get wm root2 #0) #0)) (block (assign n (get wm root2 #0))) (block))
+  (assign n (call nth n #1))
+  ; "mosaic_"
+  [le $5F636961736F6D #7]
+  (while 150000000 (lt i (get tr extent n)) (block
+   [le (cast u64 (call byte (add (get tr start n) i))) #1]
+   (assign i (add i #1))))
+  (return #0)))
+ (fn align8 (params ) (locals (discard u64)) (returns u64)
+  (block
+  (while 8 (not (eq (band (get st pos #0) #7) #0)) (block [le #0 #1]))
+  (return (get st pos #0))))
+ ; a symbol: its name, its kind and section, its address and its size
+ (fn osym (params (name u64) (kind u64) (value u64) (size u64)) (locals (discard u64)) (returns u64)
+  (block
+  [le (bor name (shl kind #32)) #8]
+  [le value #8]
+  [le size #8]
+  (return #0)))
+ ; a section: its name, type and flags, its place and size, link and info, alignment, entry size
+ (fn osec (params (name u64) (typ u64) (flags u64) (at u64) (size u64) (link u64) (align u64) (each u64)) (locals (discard u64)) (returns u64)
+  (block
+  [le (bor name (shl typ #32)) #8]
+  [le flags #8]
+  [le #0 #8]
+  [le at #8]
+  [le size #8]
+  [le link #8]
+  [le align #8]
+  [le each #8]
+  (return #0)))
+
+;;; replace elf_header
+ (fn elf_header (params ) (locals (end u64) (code u64) (info u64) (syms u64) (strs u64) (second u64) (names u64) (secs u64) (discard u64)) (returns u64)
+  (block
+  (assign end (get st pos #0))
+  (assign code end)
+  (if (lt #0 (get oj data #0)) (block
+   (assign code (get oj data #0))) (block))
+  [nofloat code]
+  ; .rodata: the workspace, the stack, (input N), (output N) and the number of host functions
+  (assign info (call align8))
+  [le (mul (get st cells #0) #8) #8]
+  [le (call stackuse) #8]
+  [le (get st ni #0) #8]
+  [le (get st no #0) #8]
+  [le (get wp binds #0) #8]
+  ; .strtab: $x, $d, mosaic_NAME, mosaic_NAME_info
+  (assign strs (get st pos #0))
+  [le $00642400782400 #7]
+  [mname]
+  [le #0 #1]
+  (assign second (sub (get st pos #0) strs))
+  [mname]
+  [le $006F666E695F #6]
+  ; .shstrtab
+  (assign names (get st pos #0))
+  [le $0000747865742E00 #7]
+  [le $00617461646F722E #8]
+  [le $006261746D79732E #8]
+  [le $006261747274732E #8]
+  [le $617472747368732E #8]
+  [le $0062 #2]
+  [le $4E472E65746F6E2E #8]
+  [le $006B636174732D55 #8]
+  ; .symtab
+  (assign syms (call align8))
+  [osym #0 #0 #0 #0]
+  [osym #1 #65536 #0 #0]
+  [osym #4 #65536 (sub code #64) #0]
+  [osym #7 #65554 (sub (get oj start #0) #64) (sub (get oj code #0) (get oj start #0))]
+  [osym second #131089 #0 #40]
+  ; the sections
+  (assign secs (get st pos #0))
+  [osec #0 #0 #0 #0 #0 #0 #0 #0]
+  [osec #1 #1 #6 #64 (sub end #64) #0 #16 #0]
+  [osec #7 #1 #2 info #40 #0 #8 #0]
+  [osec #15 #2 #0 syms #120 (bor #4 (shl #3 #32)) #8 #24]
+  [osec #23 #3 #0 strs (sub names strs) #0 #1 #0]
+  [osec #31 #3 #0 names #57 #0 #1 #0]
+  [osec #41 #1 #0 names #0 #0 #1 #0]
+  ; the head: ET_REL, EM_AARCH64, 7 sections
+  [patch #0 $00010102464C457F #8]
+  [patch #16 $0000000100B70001 #8]
+  [patch #40 secs #8]
+  [patch #48 $0000004000000000 #8]
+  [patch #56 $0005000700400000 #8]
+  (return (get st pos #0))))

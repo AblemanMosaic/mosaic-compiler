@@ -45,10 +45,11 @@ Nothing here is promised. The order is the order of intent.
 
 ## Targets
 
-Thirteen targets are written; [TARGETS.md](TARGETS.md) has their state. A target is finished when it gives what
+Fourteen targets are written; [TARGETS.md](TARGETS.md) has their state. A target is finished when it gives what
 x64 gives on the whole test set, its CI passes, and its programs have run on a real device.
 
-- **Left for that:** runs on an ESP32 and a Pico 2 board, an Android phone, and ARMv7, RISC-V and Xtensa
+- **Left for that:** runs on an ESP32 and a Pico 2 board, a 64-bit Raspberry Pi without an
+  operating system, an Android phone, and ARMv7, RISC-V and Xtensa
   Linux computers.
 - **Later, in no fixed order:** a compiler for a small part of Tessera that fits on a microcontroller, other
   Cortex-M chips on top of `pico2`, and iOS on top of `arm64-macos`.

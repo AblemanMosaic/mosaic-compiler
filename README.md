@@ -26,7 +26,7 @@ stated limits, tables of declared size, and no other effect unless the module de
 source compiles to a Windows x64 program, a Linux x64 program, an [ARM64 Linux, macOS or Windows](ARM64-TARGET.md) or ARMv7 Linux program,
 a [64-bit](RISCV64-TARGET.md) or [32-bit RISC-V](RISCV32-TARGET.md) or [Xtensa](XTENSA-TARGET.md) Linux program,
 [ESP32](ESP32-TARGET.md) or [Pico 2](PICO2-TARGET.md) firmware, an
-[ARM64 Android library](ARM64-TARGET.md) or a WebAssembly module, and the
+[ARM64 Android library](ARM64-TARGET.md), an [ARM64 object file](ARM64-OBJECT-TARGET.md) for a C program or kernel, or a WebAssembly module, and the
 targets are held to the same observable behaviour: output, halt code, fuel used and every call
 to the platform.
 

@@ -5,7 +5,7 @@ import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
-import {compilerEngine, ENGINES, TARGETS, hasRefusalExit, refusalExit as withRefusalExit} from "./compiler-engine.mjs";
+import {compilerEngine, ENGINES, TARGETS, hasRefusalExit, refusalExit as withRefusalExit, objectHeader} from "./compiler-engine.mjs";
 import {checkProfile, declaresNativeExec, hasSh2Profile, profiles} from "./profile.mjs";
 import {compileFrontend, languageFor, originAt} from "./frontend.mjs";
 import {sourceLocations} from "./source-locations.mjs";
@@ -16,9 +16,9 @@ import {withPeStackReserve} from "./pe-stack.mjs";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const node = process.execPath;
 const usage = () => {
-  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [-o FILE]");
-  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|wasm] [--engine hosted|native|compare] [--profile NAME]");
-  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
+  console.error("usage: node tools/mosaic.mjs build FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|arm64-object|wasm] [--engine hosted|native|compare] [--compiler PATH] [--pe-stack-mib N] [--profile core|core-f64|platform|system] [--trusted-native-exec] [--refusal-exit N] [--header FILE] [-o FILE]");
+  console.error("       node tools/mosaic.mjs check FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|arm64-object|wasm] [--engine hosted|native|compare] [--profile NAME]");
+  console.error("       node tools/mosaic.mjs run FILE [--language NAME] [--target win64|linux|armv7-linux|riscv32-linux|riscv64-linux|xtensa-linux|esp32|pico2|arm64-linux|arm64-android|arm64-macos|arm64-windows|arm64-object|wasm] [--engine hosted|native|compare] [--pe-stack-mib N] [--input FILE | --arg VALUE ...]");
   console.error("       node tools/mosaic.mjs explain FILE [--language NAME] [--engine hosted|native|compare]");
   console.error("       node tools/mosaic.mjs inspect FILE [--language NAME] [--target win64|linux|wasm] [--engine hosted|native|compare] [--fine] [--json]");
   console.error("       node tools/mosaic.mjs mxw2 PIPELINE.json -o MODULE.mxw");
@@ -53,17 +53,18 @@ async function main() {
   }
   if (!["build", "check", "run", "inspect", "explain"].includes(command)) return usage();
   let file, output, inputFile, profile, languageOption, compilerPath, stackMiB, engineMode = "hosted", target = defaultTarget,
-    fine = false, json = false, trustedNativeExec = false, refusalExit;
+    fine = false, json = false, trustedNativeExec = false, refusalExit, header;
   const values = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (["--target", "--language", "--profile", "--engine", "--compiler", "--pe-stack-mib", "--refusal-exit", "-o", "--output", "--input", "--arg"].includes(a) &&
+    if (["--target", "--language", "--profile", "--engine", "--compiler", "--pe-stack-mib", "--refusal-exit", "--header", "-o", "--output", "--input", "--arg"].includes(a) &&
         (i + 1 >= args.length || args[i + 1].startsWith("--"))) return usage();
     if (a === "--target") target = args[++i];
     else if (a === "--engine") engineMode = args[++i];
     else if (a === "--compiler") compilerPath = args[++i];
     else if (a === "--pe-stack-mib") stackMiB = Number(args[++i]);
     else if (a === "--refusal-exit") refusalExit = Number(args[++i]);
+    else if (a === "--header") header = args[++i];
     else if (a === "--language") languageOption = args[++i];
     else if (a === "--profile") profile = args[++i];
     else if (a === "-o" || a === "--output") output = args[++i];
@@ -76,6 +77,7 @@ async function main() {
     else return usage();
   }
   if (!file || !TARGETS.includes(target) || !ENGINES.includes(engineMode) ||
+      (header !== undefined && (target !== "arm64-object" || command !== "build")) ||
       (refusalExit !== undefined && (!hasRefusalExit(target) || !["build", "run"].includes(command))) ||
       (profile && !profiles[profile]) || (compilerPath && engineMode === "hosted") ||
       (stackMiB !== undefined && (target !== "win64" || !["build", "run"].includes(command)))) return usage();
@@ -175,7 +177,7 @@ async function main() {
     console.log(`ok: ${file} -> ${target}, ${result.output.length} bytes`);
     return 0;
   }
-  const extension = target === "wasm" ? ".wasm" : target === "win64" || target === "arm64-windows" ? ".exe" : target === "arm64-android" ? ".so" : target === "esp32" ? ".bin" : target === "pico2" ? ".uf2" : target === "arm64-macos" ? ".macho" : ".elf";
+  const extension = target === "wasm" ? ".wasm" : target === "win64" || target === "arm64-windows" ? ".exe" : target === "arm64-android" ? ".so" : target === "arm64-object" ? ".o" : target === "esp32" ? ".bin" : target === "pico2" ? ".uf2" : target === "arm64-macos" ? ".macho" : ".elf";
   const sourceExtension = path.extname(sourcePath);
   const stem = sourceExtension ? sourcePath.slice(0, -sourceExtension.length) : sourcePath;
   const destination = path.resolve(output || (command === "run" ?
@@ -184,11 +186,13 @@ async function main() {
   fs.mkdirSync(path.dirname(destination), {recursive: true});
   if (command === "run" && ["esp32", "pico2"].includes(target))
     return fail(`this program runs on a board: see ${target.toUpperCase()}-TARGET.md`, 2);
+  if (command === "run" && target === "arm64-object") return fail("an object is linked into a program: see ARM64-OBJECT-TARGET.md", 2);
   if (refusalExit !== undefined) {
     try { result.output = withRefusalExit(result.output, refusalExit, target); }
     catch (error) { return fail(error.message); }
   }
   fs.writeFileSync(destination, stackMiB === undefined ? result.output : withPeStackReserve(result.output, stackMiB));
+  if (header !== undefined) fs.writeFileSync(path.resolve(header), objectHeader(Buffer.from(result.output)));
   if (command === "build") {
     console.log(`${destination}: ${result.output.length} bytes (${target})`);
     return 0;

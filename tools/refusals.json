@@ -165,11 +165,11 @@
     },
     "22": {
       "title": "not in this target",
-      "message": "The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos or arm64-windows does not write this. The source may be valid Tessera for the other targets.",
+      "message": "The compiler for armv7-linux, riscv32-linux, riscv64-linux, xtensa-linux, esp32, pico2, arm64-linux, arm64-android, arm64-macos, arm64-windows or arm64-object does not write this. The source may be valid Tessera for the other targets.",
       "causes": [
         "(bind window_io ...): only win64 and linux have a window",
         "(effects system) or (effects platform): riscv32-linux, xtensa-linux, esp32 and pico2 have programs over standard input and output only",
-        "(effects system): an arm64-android library has no console, files or arguments; (effects platform) with a host table is in the target",
+        "(effects system): an arm64-android library or an arm64-object routine has no console, files or arguments; (effects platform) with a host table is in the target",
         "(bind native_exec ...): the machine code it runs is x64",
         "a module named native_compiler: the compiler itself does not run on 32-bit ARM, RISC-V or Xtensa"
       ]

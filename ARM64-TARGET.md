@@ -2,7 +2,8 @@
 
 The Mosaic Compiler writes ARM64 (AArch64) machine code for the whole of Tessera, with no assembler,
 linker or C library: static programs for Linux (64-bit Raspberry Pi systems, servers), signed
-programs for macOS on Apple silicon, programs for Windows on ARM, and shared libraries for Android. The
+programs for macOS on Apple silicon, programs for Windows on ARM, and shared libraries for Android. Object
+files for C programs and kernels have [a page of their own](ARM64-OBJECT-TARGET.md). The
 compiler itself is such a program, so it also runs on ARM64.
 
 ```
@@ -152,8 +153,8 @@ address for each `bind`; without a table, or with 0 in it, a host call halts wit
 
 `node tools/make-arm64.mjs` (`--check` compares) joins `source/growable-compiler-v1.hlir`, the x86-64
 compiler, with `source/arm64-linux-backend.hlir` into `source/arm64-linux-growable-compiler-v1.hlir`, and
-with a layer on top, `source/arm64-android-backend.hlir`, `source/arm64-macos-backend.hlir` or
-`source/arm64-windows-backend.hlir`, into the other three. The backends are Tessera, the SHA-256 of the signature included; the reader, the type rules and the refusals are the x86-64 compiler's.
+with a layer on top, `source/arm64-android-backend.hlir`, `source/arm64-macos-backend.hlir`,
+`source/arm64-windows-backend.hlir` or `source/arm64-object-backend.hlir`, into the other four. The backends are Tessera, the SHA-256 of the signature included; the reader, the type rules and the refusals are the x86-64 compiler's.
 
 ## Tests
 

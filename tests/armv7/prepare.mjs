@@ -7,6 +7,7 @@
 // OUT/system          the system programs (system.sh); hostcall.mjs makes its own program
 // OUT/float           the floating-point program and its records (make-float.mjs)
 // OUT/arith           the arithmetic program and its records (make-arith.mjs; --full: every pair)
+// OUT/object          the programs and arguments of the arm64-object target (tests/arm64/object)
 // OUT/arm64           the cases of the ARM64 targets alone (tests/arm64/make-cases.mjs)
 // The RISC-V, Xtensa and ARM64 targets use the same cases and records (run.sh in tests/riscv32, riscv64, xtensa, arm64).
 // Then, on Linux x86-64 with qemu-arm:  bash tests/armv7/run.sh X86_64_LINUX_COMPILER OUT
@@ -42,7 +43,7 @@ fs.copyFileSync(path.join(here, "system/probe.hlir"), path.join(system, "probe.h
 for (const f of ["console", "clock", "file", "args", "save", "sparse"]) fs.copyFileSync(path.join(root, `tests/system_${f}.hlir`), path.join(system, `system_${f}.hlir`));
 fs.copyFileSync(path.join(root, "tests/system-file-data.txt"), path.join(system, "system-file-data.txt"));
 for (const f of ["difftest.sh", "arith.sh", "float.sh", "system.sh", "hostcall.mjs", "run.sh"]) fs.copyFileSync(path.join(here, f), path.join(out, f));
-for (const t of ["armv7", "riscv32", "riscv64", "xtensa", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
+for (const t of ["armv7", "riscv32", "riscv64", "xtensa", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows", "arm64-object"]) fs.copyFileSync(path.join(root, `source/${t}-growable-compiler-v1.hlir`), path.join(out, `${t}-growable-compiler-v1.hlir`));
 // the Thumb-2 code of the pico2 target without the chip, for tests/pico2/thumb.sh
 makeTarget("thumb", ["armv7", "softfloat"], path.resolve(out, "thumb-growable-compiler-v1.hlir"));
 fs.copyFileSync(path.join(here, "../riscv32/run.sh"), path.join(out, "run-riscv32.sh"));
@@ -53,6 +54,14 @@ for (const [f, to] of [["run.sh", "run-xtensa.sh"], ["strict.sh", "strict-xtensa
 fs.copyFileSync(path.join(here, "../arm64/run.sh"), path.join(out, "run-arm64.sh"));
 fs.copyFileSync(path.join(here, "../arm64/jni-probe.mjs"), path.join(out, "jni-probe.mjs"));
 for (const f of ["macho.mjs", "winpe.mjs"]) fs.copyFileSync(path.join(here, "../arm64", f), path.join(out, f));
+for (const f of ["objlink.mjs", "object.sh"]) fs.copyFileSync(path.join(here, "../arm64", f), path.join(out, f));
+const object = path.join(out, "object"); fs.mkdirSync(object, {recursive: true});
+for (const f of fs.readdirSync(path.join(here, "../arm64/object"))) fs.copyFileSync(path.join(here, "../arm64/object", f), path.join(object, f));
+// a row of a display, and what the conversion gives, worked out here
+const row = Buffer.from(Array.from({length: 5120}, (_, i) => i * 71 + (i >> 4) * 13 & 255)), pixels = Buffer.alloc(640);
+for (let i = 0; i < 320; i++) pixels.writeUInt16LE(row[16 * i + 2] >> 3 << 11 | row[16 * i + 1] >> 2 << 5 | row[16 * i] >> 3, 2 * i);
+fs.copyFileSync(path.join(root, "examples/pi/pi_display.hlir"), path.join(object, "display.hlir"));
+fs.writeFileSync(path.join(object, "display.in"), row); fs.writeFileSync(path.join(object, "display.out"), pixels);
 fs.copyFileSync(path.join(here, "../arm64/hostcall.mjs"), path.join(out, "hostcall-arm64.mjs"));
 const arm64 = spawnSync(process.execPath, [path.join(here, "../arm64/make-cases.mjs"), path.join(out, "arm64")], {stdio: "inherit"});
 if (arm64.status) process.exit(arm64.status);

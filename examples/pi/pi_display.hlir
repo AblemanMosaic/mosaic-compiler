@@ -1,0 +1,19 @@
+(module pi_display (profile sh2) (entry main)
+ (fuel 100000) (effects bounded_stream) (input 5120) (output 640)
+ (arena row 320 (record (r u8) (g u8) (b u8)))
+ (fn main (params) (locals (i u64) (p u64) (g u8)) (returns u64)
+  (block
+   (require (eq (len input) (u64 5120)) 12)
+   (for 320 i (u64 0) (u64 320) (block
+    (assign p (mul i (u64 16)))
+    (put row b i (get input byte p))
+    (put row g i (get input byte (add p (u64 1))))
+    (put row r i (get input byte (add p (u64 2))))))
+   (for 320 i (u64 0) (u64 320) (block
+    (assign p (mul i (u64 2)))
+    (assign g (get row g i))
+    (put output byte p
+     (bor (lshr (get row b i) (u8 3)) (shl (lshr g (u8 2)) (u8 5))))
+    (put output byte (add p (u64 1))
+     (bor (lshr g (u8 5)) (band (get row r i) (u8 248))))))
+   (return (u64 640)))))

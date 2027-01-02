@@ -9,7 +9,7 @@ import {wasmCompiler, compileWith, SOURCE} from "./bootstrap.mjs";
 
 const sha256 = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 export const ENGINES = Object.freeze(["native", "hosted", "compare"]);
-export const TARGETS = Object.freeze(["win64", "linux", "armv7-linux", "riscv32-linux", "riscv64-linux", "xtensa-linux", "esp32", "pico2", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows", "wasm"]);
+export const TARGETS = Object.freeze(["win64", "linux", "armv7-linux", "riscv32-linux", "riscv64-linux", "xtensa-linux", "esp32", "pico2", "arm64-linux", "arm64-android", "arm64-macos", "arm64-windows", "arm64-object", "wasm"]);
 // The compiler source that writes each target. All but the one of win64 and linux are generated, by
 // tools/make-armv7.mjs, make-riscv32.mjs, make-riscv64.mjs, make-xtensa.mjs, make-esp32.mjs,
 // make-pico2.mjs and make-arm64.mjs.
@@ -23,7 +23,8 @@ const writerSource = target => target === "linux" ? "source/growable-compiler-v1
   target === "arm64-linux" ? "source/arm64-linux-growable-compiler-v1.hlir" :
   target === "arm64-android" ? "source/arm64-android-growable-compiler-v1.hlir" :
   target === "arm64-macos" ? "source/arm64-macos-growable-compiler-v1.hlir" :
-  target === "arm64-windows" ? "source/arm64-windows-growable-compiler-v1.hlir" : SOURCE;
+  target === "arm64-windows" ? "source/arm64-windows-growable-compiler-v1.hlir" :
+  target === "arm64-object" ? "source/arm64-object-growable-compiler-v1.hlir" : SOURCE;
 // The target of the programs this computer runs, and so of the native compiler in build/.
 export const nativeHostTarget = () => process.platform === "win32" ? process.arch === "arm64" ? "arm64-windows" : "win64" :
   process.platform === "darwin" && process.arch === "arm64" ? "arm64-macos" :
@@ -68,7 +69,7 @@ function outputMagic(input, target) {
     target === "esp32" ? Buffer.from([0xe9]) :
     target === "pico2" ? Buffer.from("UF2\n") :
     target === "arm64-macos" ? Buffer.from([0xcf, 0xfa, 0xed, 0xfe]) :
-    target.endsWith("linux") || target === "arm64-android" ? Buffer.from([0x7f, 0x45, 0x4c, 0x46]) : Buffer.from([0, 97, 115, 109]);
+    target.endsWith("linux") || ["arm64-android", "arm64-object"].includes(target) ? Buffer.from([0x7f, 0x45, 0x4c, 0x46]) : Buffer.from([0, 97, 115, 109]);
 }
 
 // The targets for small systems: --refusal-exit N makes every halt of a program's own require
@@ -95,6 +96,34 @@ export function refusalExit(program, status, target) {
     if (code >= 12 && code <= 31) out.writeUInt32LE(load(status), at);
   }
   return out;
+}
+
+// The C header for an object of the arm64-object target: the declaration of its routine and the sizes
+// that the object holds in mosaic_NAME_info (ARM64-OBJECT-TARGET.md).
+export function objectHeader(object) {
+  const u64 = p => Number(object.readBigUInt64LE(p)), section = i => { const p = u64(40) + 64 * i; return [u64(p + 24), u64(p + 32)]; };
+  const [data] = section(2), [symbols] = section(3), [names] = section(4), at = names + object.readUInt32LE(symbols + 72);
+  const name = object.toString("latin1", at, object.indexOf(0, at)), up = name.toUpperCase(), [workspace, stack, input, output, hosts] = [0, 8, 16, 24, 32].map(k => u64(data + k));
+  return `/* ${name}: compiled from Tessera by the Mosaic Compiler. Generated: build it again with the object. */
+#ifndef ${up}_H
+#define ${up}_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define ${up}_WORKSPACE ${workspace}  /* bytes, at a multiple of 16; the contents do not matter */
+#define ${up}_STACK ${stack}  /* bytes of the caller's stack${hosts ? ", without what the host functions use" : ""} */
+#define ${up}_INPUT ${input}  /* the most input bytes */
+#define ${up}_OUTPUT ${output}  /* the most output bytes */
+/* The number of output bytes, or a negative code with nothing written to the output:
+   -2 an argument, -3 a capacity or workspace that is too small, else the halt code of the program. */
+int64_t ${name}(const void *input, uint64_t size, void *output, uint64_t capacity,
+  void *workspace, uint64_t workspace_size${hosts ? `, void *const host[${hosts}]` : ""});
+#ifdef __cplusplus
+}
+#endif
+#endif
+`;
 }
 
 function crossWriter(root, hostCompiler, target) {

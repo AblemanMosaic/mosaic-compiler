@@ -1,5 +1,15 @@
 # Mosaic Compiler changelog
 
+## r046
+
+- The compilers and everything they write for the earlier targets are those of r041.
+- **New target `arm64-object`:** an ELF64 object file with one routine that a C program or a kernel calls, without an operating
+  system, a library or relocations. The caller gives the memory. The compiler works out the stack a call
+  needs, and `--header FILE` writes a C header with the declaration and the sizes. See [ARM64-OBJECT-TARGET.md](ARM64-OBJECT-TARGET.md).
+- Its tests run the cases and records of the other targets, and a C kernel on an emulated Cortex-A72 with the
+  floating-point unit off. It has not run on a board.
+- New examples `examples/pi/`: a row of a display, and key events with their times. Test: `tests/pi_streams.mjs`.
+
 ## r045
 
 - The compilers and everything they write for Tessera are those of r041.

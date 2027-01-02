@@ -19,6 +19,7 @@ change when that changes.
 | [`arm64-macos`](ARM64-TARGET.md) | signed macOS programs | everything but windows and `native_exec` | Real machines | a Mac with Apple silicon in CI |
 | [`arm64-windows`](ARM64-TARGET.md) | Windows on ARM programs | everything but windows and `native_exec` | Real machines | a Windows on ARM computer in CI |
 | [`arm64-android`](ARM64-TARGET.md) | Android libraries | stream and platform modules | Emulated | `qemu-aarch64`, with a simulated JNI caller; not on a phone |
+| [`arm64-object`](ARM64-OBJECT-TARGET.md) | an object file with one routine, for C programs and kernels | stream and platform modules | Emulated | `qemu-aarch64`, and a C kernel on an emulated Cortex-A72; not on a board |
 | [`armv7-linux`](ARMV7-TARGET.md) | static Linux programs | everything but windows and `native_exec` | Emulated | `qemu-arm` |
 | [`riscv64-linux`](RISCV64-TARGET.md) | static Linux programs | everything but windows and `native_exec` | Emulated | `qemu-riscv64` |
 | [`riscv32-linux`](RISCV32-TARGET.md) | static Linux programs | stream modules | Emulated | `qemu-riscv32` |

@@ -1,0 +1,8 @@
+; The double of a number, which the host's function gives.
+(module hosted (profile sh2) (entry main)
+ (fuel 100) (effects platform) (input 8) (output 8)
+ (bind twice (class source) (params (x u64)) (returns u64))
+ (fn main (params) (locals) (returns u64)
+  (block
+   (putword output byte (u64 0) (host twice (getword input byte (u64 0))))
+   (return (u64 8)))))
