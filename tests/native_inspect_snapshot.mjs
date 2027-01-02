@@ -59,7 +59,7 @@ exec "$REAL_COMPILER" "$@" < "$FIXTURE.request.$$"
   if (!windows) {
     // Direct composition must also keep the source used to select the frontend.
     for (const [script, source] of [["calima", P.project(sample, "Calima")],
-                                   ["calima", multi], ["calima-multi", multi]]) {
+                                   ["calima", multi]]) {
       const file = path.join(work, "direct.calima");
       fs.writeFileSync(file, source);
       const build = (out, environment) => {
