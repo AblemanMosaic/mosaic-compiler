@@ -15,6 +15,21 @@ import { fileURLToPath } from "node:url";
 import { request, answers, ready } from "../tools/esp32-serial.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// a module that writes over all its n cells, in steps, recurses to its limit, and sums
+export const fullModule = (n, step) => `(module full (profile sh2) (entry main) (fuel 200000) (effects bounded_stream) (input 8) (output 8) (depth 60)
+ (arena a ${n} (record (v u64)))
+ (data d (hex "0102030405060708090a0b"))
+ (fn down (params (k u64)) (locals (x u64) (y u64)) (returns u64)
+  (block (assign x (mul k (u64 77777))) (assign y (bxor x (u64 255)))
+   (if (lt (u64 0) k) (block (assign x (add x (call down (sub k (u64 1)))))) (block))
+   (return (add x (mul y k)))))
+ (fn main (params) (locals (i u64) (at u64) (s u64)) (returns u64)
+  (block
+   (for ${n} i (u64 0) (udiv (cap a) (u64 ${step})) (block (assign at (mul i (u64 ${step}))) (require (eq (get a v at) (u64 0)) 12) (put a v at (add i (cast u64 (get d byte (band i (u64 7))))))))
+   (assign s (call down (u64 58)))
+   (for 1000 i (sub (cap a) (u64 1000)) (cap a) (block (put a v i (add (get a v i) i)) (assign s (add (mul s (u64 3)) (bxor (get a v i) (get a v (sub (sub (cap a) (u64 1)) i)))))))
+   (putword output byte (u64 0) s) (return (u64 8)))))
+`;
 // chip: target, name, cells (more than the largest module has), step (that module writes every step-th
 // cell and the last 1000), and wrong(image, build): images the model must stop on, each
 // [what, image, halt code]
@@ -93,25 +108,11 @@ if (mine === 0) { // the model itself must stop on wrong images
   }
 }
 if (mine === 1 % parts) { // the largest module that fits: it writes over all its cells, recurses to its limit, and sums
-  const module = n => `(module full (profile sh2) (entry main) (fuel 200000) (effects bounded_stream) (input 8) (output 8) (depth 60)
- (arena a ${n} (record (v u64)))
- (data d (hex "0102030405060708090a0b"))
- (fn down (params (k u64)) (locals (x u64) (y u64)) (returns u64)
-  (block (assign x (mul k (u64 77777))) (assign y (bxor x (u64 255)))
-   (if (lt (u64 0) k) (block (assign x (add x (call down (sub k (u64 1)))))) (block))
-   (return (add x (mul y k)))))
- (fn main (params) (locals (i u64) (at u64) (s u64)) (returns u64)
-  (block
-   (for ${n} i (u64 0) (udiv (cap a) (u64 ${step})) (block (assign at (mul i (u64 ${step}))) (require (eq (get a v at) (u64 0)) 12) (put a v at (add i (cast u64 (get d byte (band i (u64 7))))))))
-   (assign s (call down (u64 58)))
-   (for 1000 i (sub (cap a) (u64 1000)) (cap a) (block (put a v i (add (get a v i) i)) (assign s (add (mul s (u64 3)) (bxor (get a v i) (get a v (sub (sub (cap a) (u64 1)) i)))))))
-   (putword output byte (u64 0) s) (return (u64 8)))))
-`;
   let low = 1000, high = cells;
-  if (build(esp, module(low), "x.bin").refused || build(esp, module(high), "x.bin").refused !== 18) fail("the memory limit is not where it should be");
-  while (high - low > 1) { const n = (low + high) >> 1, b = build(esp, module(n), "x.bin"); if (b.refused && b.refused !== 18) fail("memory: refused " + b.refused); if (b.refused) high = n; else low = n; }
-  const a = run(build(host, module(low), "full" + exe).file, Buffer.alloc(0));
-  const r = session(build(esp, module(low), "full.bin").bytes, Buffer.concat([request(Buffer.alloc(0)), request(Buffer.alloc(0))]));
+  if (build(esp, fullModule(low, step), "x.bin").refused || build(esp, fullModule(high, step), "x.bin").refused !== 18) fail("the memory limit is not where it should be");
+  while (high - low > 1) { const n = (low + high) >> 1, b = build(esp, fullModule(n, step), "x.bin"); if (b.refused && b.refused !== 18) fail("memory: refused " + b.refused); if (b.refused) high = n; else low = n; }
+  const a = run(build(host, fullModule(low, step), "full" + exe).file, Buffer.alloc(0));
+  const r = session(build(esp, fullModule(low, step), "full.bin").bytes, Buffer.concat([request(Buffer.alloc(0)), request(Buffer.alloc(0))]));
   const got = r.stopped ? [] : answers(r.sent);
   if (a.status !== 0 || got.length !== 2 || got.some(g => g.status !== 0 || !g.out.equals(a.out))) fail(`the largest module, ${low} cells: ${r.stopped ?? got.map(g => g.status)}`);
   else { runs += 2; console.log(`the largest module: ${low} cells of 8 bytes and 60 calls deep`); }

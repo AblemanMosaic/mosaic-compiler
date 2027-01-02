@@ -484,6 +484,51 @@ jobs:
       - name: The examples' recorded outputs and the floating-point bits, on this processor
         run: node tests/arm64/examples.mjs "$RUNNER_TEMP/float"
 
+  device-kits:
+    name: Device kits (qemu-user and models of the chips)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install qemu-user
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Make every kit, run it, and change it so that it must fail
+        run: |
+          node tools/make-linux.mjs . "$RUNNER_TEMP/linux-kit"
+          bash tests/device/run.sh "$RUNNER_TEMP/linux-kit/mosaic-compiler-linux" "$RUNNER_TEMP/kits"
+      - name: Make the ARM64 kits again, with the hosted compiler, for a real computer
+        run: |
+          for t in arm64-linux arm64-object arm64-android; do
+            node tools/device-kit.mjs --target $t -o "$RUNNER_TEMP/arm64/$t" | tee "$RUNNER_TEMP/$t.txt"
+            grep -qF "$(tail -n 1 "$RUNNER_TEMP/$t.txt")" "$RUNNER_TEMP/kits/$t.out"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-device-kits
+          path: ${{ runner.temp }}/arm64
+          retention-days: 7
+
+  arm64-device-kits:
+    name: The ARM64 device kits on an ARM64 Linux computer
+    needs: device-kits
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-device-kits
+          path: ${{ runner.temp }}/kits
+      - name: Programs and linked objects, as on a Raspberry Pi
+        run: |
+          sh "$RUNNER_TEMP/kits/arm64-linux/check.sh"
+          sh "$RUNNER_TEMP/kits/arm64-object/check.sh"
+      - name: Android libraries, loaded by this system's loader and as programs
+        run: MOSAIC_RUN="bash tests/device/android-run.sh" sh "$RUNNER_TEMP/kits/arm64-android/check.sh"
+
   xtensa:
     name: Xtensa LX6 Linux target (qemu-xtensa against x86-64)
     runs-on: ubuntu-24.04

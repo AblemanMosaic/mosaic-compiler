@@ -170,6 +170,7 @@ form at fault; `tools/explain.mjs` turns that into a line, a column and a senten
 | `LANGUAGE.md` | the Tessera reference: every form, type rule, halt and limit, each checked by running it |
 | `LANGUAGE.json` | the same facts for tools |
 | [Upgrading](UPGRADING.md) | pin a revision, what a new one may change, check your programs before you upgrade |
+| [Checking a device](DEVICE-CHECK.md) | a folder that checks a target on your own phone, Raspberry Pi, router or board |
 | [Targets](TARGETS.md) | every target, what it accepts, and where its programs have really run |
 | `examples/` | twenty-four small programs, from the smallest to declared file input, with expected results |
 | `calima/README.md` | Calima: grammar, typing, how each form lowers to Tessera |

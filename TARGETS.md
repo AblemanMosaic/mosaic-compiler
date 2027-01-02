@@ -7,6 +7,7 @@ change when that changes.
 **Levels**
 
 - **Real machines:** the compiler's CI builds and runs the programs on a computer of that kind.
+- **Device:** a kit of [DEVICE-CHECK.md](DEVICE-CHECK.md) passed on a device of that kind, and its record is listed below.
 - **Emulated:** the programs run under an emulator or in a model of the chip, and give what x64 gives. No
   result from a device is recorded here.
 
@@ -26,6 +27,9 @@ change when that changes.
 | [`xtensa-linux`](XTENSA-TARGET.md) | static Linux programs | stream modules | Emulated | `qemu-xtensa` |
 | [`esp32`](ESP32-TARGET.md) | ESP32 firmware for RAM or flash | stream modules that fit the chip | Emulated | a model of the chip; not on a board |
 | [`pico2`](PICO2-TARGET.md) | Raspberry Pi Pico 2 firmware for RAM | stream modules that fit the chip | Emulated | a model of the chip, and its instructions under `qemu-arm`; not on a board |
+
+**Records from devices:** none yet. [DEVICE-CHECK.md](DEVICE-CHECK.md) says how to make one; it needs a few commands and no
+programming.
 
 `f64` is in every target, with the same bits. The pages of the targets have the details: what is refused,
 the file formats, and each test.

@@ -1,5 +1,14 @@
 # Mosaic Compiler changelog
 
+## r047
+
+- The compilers and everything they write are those of r046.
+- **New `tools/device-kit.mjs`:** makes a folder that checks a target on a real device. It repeats there what x64 did, about 800
+  runs on a Linux system and 1,550 on Android, compares exit codes and bytes, and writes a record that can be
+  passed on. Boards are checked over their serial port, from RAM. See [DEVICE-CHECK.md](DEVICE-CHECK.md).
+- New in the CI: the kits of `arm64-linux`, `arm64-object` and `arm64-android` run on an ARM64 Linux computer.
+- No device has given a record yet.
+
 ## r046
 
 - The compilers and everything they write for the earlier targets are those of r041.
